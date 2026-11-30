@@ -141,7 +141,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
         ),
       RadialMenuItem(
         icon: Icons.badge_outlined,
-        label: 'Visitor Desk',
+        label: 'Visitors',
         backgroundColor: itemBgColor,
         foregroundColor: isDark ? goldColor : const Color(0xFFC5A059),
         onTap: () {

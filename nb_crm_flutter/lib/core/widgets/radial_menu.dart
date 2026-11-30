@@ -122,10 +122,13 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
   }
 
   Widget _buildItem(RadialMenuItem item, int index, int total, BuildContext context) {
-    const double startAngle = pi + 0.25; 
-    const double endAngle = 1.5 * pi;
-    final double angle = startAngle + (endAngle - startAngle) * (index / (total > 1 ? total - 1 : 1));
-    const double distance = 140.0;
+    final bool isMulti = total >= 4;
+    final double distance = isMulti ? 172.0 : 142.0;
+    final double startAngle = isMulti ? (pi + 0.08) : (pi + 0.22);
+    final double endAngle = isMulti ? (1.45 * pi) : (1.48 * pi);
+    final double angle = total > 1
+        ? startAngle + (endAngle - startAngle) * (index / (total - 1))
+        : (startAngle + endAngle) / 2;
 
     return AnimatedBuilder(
       animation: _controller,
@@ -146,8 +149,8 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
                 child: Opacity(
                   opacity: _controller.value.clamp(0.0, 1.0),
                   child: Container(
-                    width: 52,
-                    height: 52,
+                    width: 50,
+                    height: 50,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
@@ -180,7 +183,7 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
                         child: Center(
                           child: NbIcon(
                             item.icon,
-                            size: 24,
+                            size: 22,
                             color: item.foregroundColor ?? Theme.of(context).colorScheme.primary,
                           ),
                         ),
@@ -191,37 +194,42 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
               ),
               if (item.label.isNotEmpty)
                 Positioned(
-                  top: 60,
+                  top: 54,
                   child: Transform.scale(
                     scale: _controller.value,
                     child: Opacity(
                       opacity: _controller.value.clamp(0.0, 1.0),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        constraints: const BoxConstraints(maxWidth: 70),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
                         decoration: BoxDecoration(
                           color: Theme.of(context).brightness == Brightness.dark
                               ? const Color(0xFF1E1E1E)
                               : Colors.white,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.08),
                               blurRadius: 6,
-                              offset: const Offset(0, 3),
+                              offset: const Offset(0, 2),
                             ),
                           ],
                           border: Border.all(
-                            color: Theme.of(context).dividerColor.withValues(alpha: 0.05),
+                            color: Theme.of(context).dividerColor.withValues(alpha: 0.06),
                             width: 1,
                           ),
                         ),
                         child: Text(
                           item.label,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            fontSize: 11,
-                            letterSpacing: 0.3,
-                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8),
+                            fontSize: 10,
+                            height: 1.15,
+                            letterSpacing: 0.2,
+                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.85),
                           ),
                         ),
                       ),

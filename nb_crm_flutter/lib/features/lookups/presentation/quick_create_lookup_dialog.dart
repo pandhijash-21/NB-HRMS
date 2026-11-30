@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/realtime/app_event_bus.dart';
+import '../../../core/router/app_navigation_service.dart';
 import '../data/lookup_repository.dart';
 import '../domain/lookup_models.dart';
 
@@ -38,8 +39,10 @@ Future<LookupOption?> showQuickCreateLookupDialog(
   var saving = false;
   String? error;
 
+  final dialogContext = AppNavigationService.currentContext ?? context;
   final result = await showDialog<LookupOption>(
-    context: context,
+    context: dialogContext,
+    useRootNavigator: true,
     barrierDismissible: !saving,
     builder: (ctx) {
       return StatefulBuilder(

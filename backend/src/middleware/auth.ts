@@ -31,7 +31,17 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
     try {
       await connectRedis();
-      const sessionToken = await redis.get(`session:${userId}`);
+      let sessionToken: string | null = null;
+      if (decoded.isImpersonation && decoded.impersonatedBy) {
+        sessionToken = await redis.get(`impersonate:${userId}:${decoded.impersonatedBy}`);
+        const superAdminSession = await redis.get(`session:${decoded.impersonatedBy}`);
+        if (!superAdminSession) {
+          return res.status(401).json(fail('Superadmin session has expired. Please log in again.'));
+        }
+      } else {
+        sessionToken = await redis.get(`session:${userId}`);
+      }
+
       if (!sessionToken || sessionToken !== token) {
         const isDisplaced = Boolean(sessionToken && sessionToken !== token);
         return res.status(401).json(
@@ -42,10 +52,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
           ),
         );
       } else {
-        // Sliding expiration window: extend active session TTL (30 days for Remember Me, 8h default)
-        const isRememberMe = Boolean(decoded.rememberMe);
-        const sessionTtl = isRememberMe ? 30 * 24 * 60 * 60 : SESSION_TTL;
-        await redis.expire(`session:${userId}`, sessionTtl);
+        // Sliding expiration window: extend active session TTL
+        if (decoded.isImpersonation && decoded.impersonatedBy) {
+          await redis.expire(`impersonate:${userId}:${decoded.impersonatedBy}`, SESSION_TTL);
+        } else {
+          const isRememberMe = Boolean(decoded.rememberMe);
+          const sessionTtl = isRememberMe ? 30 * 24 * 60 * 60 : SESSION_TTL;
+          await redis.expire(`session:${userId}`, sessionTtl);
+        }
       }
     } catch (err) {
       // Fail closed: exclusive sessions require Redis. Do not accept bare JWTs.
@@ -113,6 +127,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       permissions,
       rememberMe: Boolean(decoded.rememberMe),
       token,
+      isImpersonation: Boolean(decoded.isImpersonation),
+      impersonatedBy: decoded.impersonatedBy as string | undefined,
     };
 
     return next();

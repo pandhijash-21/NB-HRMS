@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
 import 'package:nb_crm_flutter/features/admin/domain/admin_models.dart';
 import 'package:nb_crm_flutter/features/lookups/presentation/lookup_dropdown.dart';
 import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_lookup_keys.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
+import 'package:nb_crm_flutter/features/visitors/presentation/widgets/manage_buildings_sheet.dart';
 
 /// Gold and dark theme palette matching NB-HRMS standard design language.
 class _VmsTheme {
@@ -56,6 +58,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   List<CourierLog> _couriers = [];
   VisitorDeskConfig _config = const VisitorDeskConfig();
   List<EmployeeNameOption> _employees = [];
+  DeskScopeInfo _deskScope = const DeskScopeInfo();
+  List<VisitorBuilding> _buildings = [];
+  VisitorBuilding? _selectedBuilding;
 
   bool _loading = true;
   String? _errorMessage;
@@ -140,20 +145,41 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        _visitorRepo.getStats(),
-        _visitorRepo.listVisitors(),
-        _visitorRepo.listCouriers(),
+        _visitorRepo.getMyDeskScope().catchError((_) => const DeskScopeInfo(isAdmin: true)),
+        _visitorRepo.listBuildings().catchError((_) => <VisitorBuilding>[]),
         _visitorRepo.getConfig(),
         _adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
       ]);
 
+      final deskScope = results[0] as DeskScopeInfo;
+      final buildings = results[1] as List<VisitorBuilding>;
+      VisitorBuilding? selectedB;
+
+      if (deskScope.isOperator && !deskScope.isAdmin) {
+        selectedB = deskScope.assignedBuilding;
+      }
+
+      final dataResults = await Future.wait([
+        _visitorRepo.getStats(buildingId: selectedB?.id),
+        _visitorRepo.listVisitors(buildingId: selectedB?.id),
+        _visitorRepo.listCouriers(buildingId: selectedB?.id),
+      ]);
+
       if (!mounted) return;
       setState(() {
-        _stats = results[0] as VisitorStats;
-        _visitors = results[1] as List<VisitorLog>;
-        _couriers = results[2] as List<CourierLog>;
-        _config = results[3] as VisitorDeskConfig;
-        _employees = results[4] as List<EmployeeNameOption>;
+        _deskScope = deskScope;
+        _buildings = buildings;
+        _selectedBuilding = selectedB;
+        _config = results[2] as VisitorDeskConfig;
+        _employees = (results[3] as List<EmployeeNameOption>)
+            .where((e) =>
+                !e.fullName.toLowerCase().contains('superadmin') &&
+                e.userId.toLowerCase() != 'superadmin' &&
+                (e.employeeCode?.toLowerCase() != 'superadmin'))
+            .toList();
+        _stats = dataResults[0] as VisitorStats;
+        _visitors = dataResults[1] as List<VisitorLog>;
+        _couriers = dataResults[2] as List<CourierLog>;
         _loading = false;
         _errorMessage = null;
       });
@@ -170,9 +196,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     if (!silent) setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        _visitorRepo.getStats(),
-        _visitorRepo.listVisitors(),
-        _visitorRepo.listCouriers(),
+        _visitorRepo.getStats(buildingId: _selectedBuilding?.id),
+        _visitorRepo.listVisitors(buildingId: _selectedBuilding?.id),
+        _visitorRepo.listCouriers(buildingId: _selectedBuilding?.id),
       ]);
       if (!mounted) return;
       setState(() {
@@ -249,6 +275,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'assetsDeclared': _declaredAssets.isNotEmpty ? _declaredAssets.join(', ') : null,
         'vehicleNumber': _vehicleCtrl.text.trim().isNotEmpty ? _vehicleCtrl.text.trim().toUpperCase() : null,
         'remarks': _remarksCtrl.text.trim().isNotEmpty ? _remarksCtrl.text.trim() : null,
+        'buildingId': _selectedBuilding?.id,
+        'buildingName': _selectedBuilding?.name,
       };
 
       final checkedInVisitor = await _visitorRepo.checkIn(payload);
@@ -384,21 +412,27 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
     return Scaffold(
       backgroundColor: _VmsTheme.darkBg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopAppBar(),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator(color: _VmsTheme.gold))
-                  : _errorMessage != null
-                      ? _buildErrorView()
-                      : isDesktop
-                          ? _buildDesktopLayout()
-                          : _buildMobileLayout(),
+      body: Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (ctx) => SafeArea(
+              child: Column(
+                children: [
+                  _buildTopAppBar(),
+                  Expanded(
+                    child: _loading
+                        ? const Center(child: CircularProgressIndicator(color: _VmsTheme.gold))
+                        : _errorMessage != null
+                            ? _buildErrorView()
+                            : isDesktop
+                                ? _buildDesktopLayout()
+                                : _buildMobileLayout(),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -470,17 +504,103 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                'Headquarters Reception • Main Gate Terminal',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  color: _VmsTheme.textMuted,
+              const SizedBox(height: 4),
+              if (_deskScope.isAdmin)
+                Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: _VmsTheme.darkSurface,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: _VmsTheme.darkBorder),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String?>(
+                      value: _selectedBuilding?.id,
+                      hint: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.gold, fontWeight: FontWeight.w600)),
+                      icon: const Icon(Icons.arrow_drop_down_rounded, color: _VmsTheme.gold, size: 18),
+                      dropdownColor: _VmsTheme.darkCard,
+                      style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.textPrimary),
+                      items: [
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.gold, fontWeight: FontWeight.bold)),
+                        ),
+                        ..._buildings.map((b) => DropdownMenuItem<String?>(
+                              value: b.id,
+                              child: Text('🏢 ${b.displayName}', style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.textPrimary)),
+                            )),
+                      ],
+                      onChanged: (val) {
+                        setState(() {
+                          if (val == null) {
+                            _selectedBuilding = null;
+                          } else {
+                            _selectedBuilding = _buildings.firstWhere((b) => b.id == val);
+                          }
+                        });
+                        _refreshData();
+                      },
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _VmsTheme.gold.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: _VmsTheme.gold.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.location_on_rounded, size: 13, color: _VmsTheme.gold),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: _VmsTheme.gold),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
           const Spacer(),
+          if (_deskScope.isAdmin) ...[
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _VmsTheme.gold.withValues(alpha: 0.15),
+                foregroundColor: _VmsTheme.gold,
+                side: const BorderSide(color: _VmsTheme.gold, width: 1.2),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () {
+                ManageBuildingsSheet.show(
+                  context,
+                  visitorRepo: _visitorRepo,
+                  employees: _employees,
+                  buildings: _buildings,
+                  onBuildingsChanged: (updated) {
+                    setState(() {
+                      _buildings = updated;
+                      if (_selectedBuilding != null && !updated.any((b) => b.id == _selectedBuilding!.id)) {
+                        _selectedBuilding = null;
+                      }
+                    });
+                    _refreshData();
+                  },
+                );
+              },
+              icon: const Icon(Icons.apartment_rounded, size: 18),
+              label: Text(
+                'Buildings & Operators',
+                style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
@@ -1009,6 +1129,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     category: kVisitorType,
                     label: 'Visitor Category',
                     value: _selectedVisitorType,
+                    fallback: kDefaultVisitorTypes,
                     required: true,
                     onChanged: (v) {
                       setState(() => _selectedVisitorType = v);
@@ -1038,6 +1159,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               category: kVisitorPurpose,
                               label: 'Purpose',
                               value: _selectedPurpose,
+                              fallback: kDefaultVisitorPurposes,
                               required: true,
                               onChanged: (v) {
                                 setState(() => _selectedPurpose = v);
@@ -1057,6 +1179,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               category: kVisitorMeetingLocation,
                               label: 'Meeting Room',
                               value: _selectedMeetingLocation,
+                              fallback: kDefaultVisitorMeetingLocations,
                               onChanged: (v) {
                                 setState(() => _selectedMeetingLocation = v);
                               },
@@ -1081,6 +1204,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               category: kVisitorIdType,
                               label: 'ID Proof Type',
                               value: _selectedIdType,
+                              fallback: kDefaultVisitorIdTypes,
                               onChanged: (v) {
                                 setState(() => _selectedIdType = v);
                               },
@@ -1187,126 +1311,29 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Widget _buildHostEmployeeSelector() {
-    return InkWell(
-      onTap: _showHostPickerModal,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        decoration: BoxDecoration(
-          color: _VmsTheme.darkSurface,
+    return NbSearchableDropdown<EmployeeNameOption>(
+      items: _employees,
+      value: _selectedHost,
+      hint: 'Tap to choose Host Employee...',
+      prefixIcon: Icons.badge_outlined,
+      itemLabel: (e) => e.fullName,
+      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+      onChanged: (val) {
+        setState(() => _selectedHost = val);
+      },
+      decoration: InputDecoration(
+        filled: true,
+        fillColor: _VmsTheme.darkSurface,
+        hintStyle: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: _selectedHost != null ? _VmsTheme.gold : _VmsTheme.darkBorder),
+          borderSide: BorderSide(color: _selectedHost != null ? _VmsTheme.gold : _VmsTheme.darkBorder),
         ),
-        child: Row(
-          children: [
-            const Icon(Icons.badge_outlined, color: _VmsTheme.gold, size: 18),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _selectedHost != null
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _selectedHost!.fullName,
-                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _VmsTheme.textPrimary, fontSize: 13),
-                        ),
-                        Text(
-                          '${_selectedHost!.designationName ?? "Employee"} • #${_selectedHost!.employeeCode ?? _selectedHost!.employeeId}',
-                          style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 11),
-                        ),
-                      ],
-                    )
-                  : Text(
-                      'Tap to choose Host Employee...',
-                      style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13),
-                    ),
-            ),
-            const Icon(Icons.keyboard_arrow_down_rounded, color: _VmsTheme.textMuted),
-          ],
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: _VmsTheme.gold, width: 1.5),
         ),
-      ),
-    );
-  }
-
-  void _showHostPickerModal() {
-    final searchCtrl = TextEditingController();
-    List<EmployeeNameOption> filtered = List.from(_employees);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: _VmsTheme.darkCard,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.people_alt_rounded, color: _VmsTheme.gold),
-                    const SizedBox(width: 8),
-                    Text('Select Host Employee', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: _VmsTheme.textPrimary)),
-                    const Spacer(),
-                    IconButton(icon: const Icon(Icons.close_rounded, color: _VmsTheme.textMuted), onPressed: () => Navigator.pop(ctx)),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: searchCtrl,
-                  style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
-                  decoration: _inputDecoration(hint: 'Search by employee name or code...', prefixIcon: Icons.search_rounded),
-                  onChanged: (q) {
-                    final query = q.trim().toLowerCase();
-                    setModalState(() {
-                      filtered = _employees.where((e) {
-                        return e.fullName.toLowerCase().contains(query) ||
-                            (e.employeeCode?.toLowerCase().contains(query) ?? false) ||
-                            (e.designationName?.toLowerCase().contains(query) ?? false);
-                      }).toList();
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: filtered.isEmpty
-                      ? Center(child: Text('No matching employees found', style: GoogleFonts.inter(color: _VmsTheme.textMuted)))
-                      : ListView.separated(
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, __) => const Divider(color: _VmsTheme.darkBorder, height: 1),
-                          itemBuilder: (ctx, i) {
-                            final emp = filtered[i];
-                            return ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              leading: CircleAvatar(
-                                backgroundColor: _VmsTheme.gold.withValues(alpha: 0.2),
-                                child: Text(
-                                  emp.fullName.isNotEmpty ? emp.fullName[0].toUpperCase() : 'E',
-                                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _VmsTheme.gold),
-                                ),
-                              ),
-                              title: Text(emp.fullName, style: GoogleFonts.inter(fontWeight: FontWeight.w600, color: _VmsTheme.textPrimary)),
-                              subtitle: Text('${emp.designationName ?? "Employee"} • #${emp.employeeCode ?? emp.employeeId}', style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 12)),
-                              trailing: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: _VmsTheme.green.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text('Active', style: GoogleFonts.inter(fontSize: 10, color: _VmsTheme.green, fontWeight: FontWeight.bold)),
-                              ),
-                              onTap: () {
-                                setState(() => _selectedHost = emp);
-                                Navigator.pop(ctx);
-                              },
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
-          );
-        },
       ),
     );
   }
@@ -1772,6 +1799,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   category: kCourierCompany,
                   label: 'Courier Company',
                   value: courierCompany,
+                  fallback: kDefaultCourierCompanies,
                   required: true,
                   onChanged: (v) {
                     setDlgState(() => courierCompany = v);
@@ -1796,13 +1824,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 const SizedBox(height: 12),
                 Text('RECIPIENT EMPLOYEE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
                 const SizedBox(height: 6),
-                DropdownButtonFormField<EmployeeNameOption>(
+                NbSearchableDropdown<EmployeeNameOption>(
+                  items: _employees,
+                  value: recipient,
+                  itemLabel: (e) => e.fullName,
+                  itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
+                  itemValue: (e) => e.userId,
                   dropdownColor: _VmsTheme.darkSurface,
-                  style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
                   decoration: _inputDecoration(hint: 'Select recipient employee', prefixIcon: Icons.person_rounded),
-                  items: _employees.map((e) {
-                    return DropdownMenuItem(value: e, child: Text(e.fullName, overflow: TextOverflow.ellipsis));
-                  }).toList(),
                   onChanged: (v) => setDlgState(() => recipient = v),
                 ),
               ],
@@ -1827,6 +1856,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     'trackingNumber': trackingCtrl.text.trim().isNotEmpty ? trackingCtrl.text.trim() : null,
                     'senderName': senderCtrl.text.trim().isNotEmpty ? senderCtrl.text.trim() : null,
                     'recipientId': recipient!.employeeId,
+                    'buildingId': _selectedBuilding?.id,
                   });
                   if (!mounted) return;
                   _showToast('Courier logged successfully!');
@@ -1891,6 +1921,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     category: kVisitorType,
                     label: 'Visitor Category',
                     value: visitorType,
+                    fallback: kDefaultVisitorTypes,
                     onChanged: (v) {
                       setDlgState(() => visitorType = v);
                     },
@@ -1902,6 +1933,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     category: kVisitorPurpose,
                     label: 'Purpose',
                     value: purpose,
+                    fallback: kDefaultVisitorPurposes,
                     onChanged: (v) {
                       setDlgState(() => purpose = v);
                     },
@@ -1909,13 +1941,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   const SizedBox(height: 12),
                   Text('HOST EMPLOYEE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<EmployeeNameOption>(
+                  NbSearchableDropdown<EmployeeNameOption>(
+                    items: _employees,
+                    value: host,
+                    itemLabel: (e) => e.fullName,
+                    itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
+                    itemValue: (e) => e.userId,
                     dropdownColor: _VmsTheme.darkSurface,
-                    style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
                     decoration: _inputDecoration(hint: 'Select Host', prefixIcon: Icons.badge_outlined),
-                    items: _employees.map((e) {
-                      return DropdownMenuItem(value: e, child: Text(e.fullName, overflow: TextOverflow.ellipsis));
-                    }).toList(),
                     onChanged: (v) => setDlgState(() => host = v),
                   ),
                 ],
@@ -1943,6 +1976,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     'visitorType': visitorType,
                     'purpose': purpose,
                     'hostEmployeeId': host!.employeeId,
+                    'buildingId': _selectedBuilding?.id,
+                    'buildingName': _selectedBuilding?.name,
                   });
                   if (!mounted) return;
                   _showToast('Visitor ${nameCtrl.text.trim()} pre-registered!');

@@ -11,6 +11,7 @@ class VisitorRepository {
     String? status,
     String? search,
     String? subOrganization,
+    String? buildingId,
   }) async {
     return _dio.getEnvelope<List<VisitorLog>>(
       'visitors',
@@ -18,6 +19,7 @@ class VisitorRepository {
         if (status != null && status.isNotEmpty && status != 'ALL') 'status': status,
         if (search != null && search.isNotEmpty) 'search': search,
         if (subOrganization != null && subOrganization.isNotEmpty) 'subOrganization': subOrganization,
+        if (buildingId != null && buildingId.isNotEmpty && buildingId != 'ALL') 'buildingId': buildingId,
       },
       parse: (raw) {
         if (raw is! List) return const <VisitorLog>[];
@@ -28,11 +30,12 @@ class VisitorRepository {
     );
   }
 
-  Future<VisitorStats> getStats({String? subOrganization}) async {
+  Future<VisitorStats> getStats({String? subOrganization, String? buildingId}) async {
     return _dio.getEnvelope<VisitorStats>(
       'visitors/stats',
       queryParameters: {
         if (subOrganization != null && subOrganization.isNotEmpty) 'subOrganization': subOrganization,
+        if (buildingId != null && buildingId.isNotEmpty && buildingId != 'ALL') 'buildingId': buildingId,
       },
       parse: (raw) {
         if (raw is! Map) return const VisitorStats();
@@ -96,18 +99,79 @@ class VisitorRepository {
   Future<List<CourierLog>> listCouriers({
     String? status,
     String? subOrganization,
+    String? buildingId,
   }) async {
     return _dio.getEnvelope<List<CourierLog>>(
       'visitors/couriers',
       queryParameters: {
         if (status != null && status.isNotEmpty && status != 'ALL') 'status': status,
         if (subOrganization != null && subOrganization.isNotEmpty) 'subOrganization': subOrganization,
+        if (buildingId != null && buildingId.isNotEmpty && buildingId != 'ALL') 'buildingId': buildingId,
       },
       parse: (raw) {
         if (raw is! List) return const <CourierLog>[];
         return raw
             .map((e) => CourierLog.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList();
+      },
+    );
+  }
+
+  // ── Buildings & Desk Operators ───────────────────────────────────────────
+
+  Future<DeskScopeInfo> getMyDeskScope() async {
+    return _dio.getEnvelope<DeskScopeInfo>(
+      'visitors/my-desk',
+      parse: (raw) {
+        if (raw is! Map) return const DeskScopeInfo();
+        return DeskScopeInfo.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<List<VisitorBuilding>> listBuildings({String? subOrganization}) async {
+    return _dio.getEnvelope<List<VisitorBuilding>>(
+      'visitors/buildings',
+      queryParameters: {
+        if (subOrganization != null && subOrganization.isNotEmpty) 'subOrganization': subOrganization,
+      },
+      parse: (raw) {
+        if (raw is! List) return const <VisitorBuilding>[];
+        return raw
+            .map((e) => VisitorBuilding.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      },
+    );
+  }
+
+  Future<VisitorBuilding> createBuilding(Map<String, dynamic> data) async {
+    return _dio.postEnvelope<VisitorBuilding>(
+      'visitors/buildings',
+      data: data,
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid building response');
+        return VisitorBuilding.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<VisitorBuilding> updateBuilding(String id, Map<String, dynamic> data) async {
+    return _dio.patchEnvelope<VisitorBuilding>(
+      'visitors/buildings/$id',
+      data: data,
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid building response');
+        return VisitorBuilding.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<VisitorBuilding> deleteBuilding(String id) async {
+    return _dio.deleteEnvelope<VisitorBuilding>(
+      'visitors/buildings/$id',
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid building response');
+        return VisitorBuilding.fromJson(Map<String, dynamic>.from(raw));
       },
     );
   }

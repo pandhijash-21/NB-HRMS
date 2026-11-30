@@ -14,6 +14,8 @@ class AuthUser {
     this.softwareTourSeen = false,
     this.onTrip = false,
     this.enabledModules = const ['HRMS', 'CRM', 'ERP'],
+    this.isImpersonation = false,
+    this.impersonatedBy,
   });
 
   final String id;
@@ -32,6 +34,8 @@ class AuthUser {
   /// True while this employee has a trip that has not ended.
   final bool onTrip;
   final List<String> enabledModules;
+  final bool isImpersonation;
+  final String? impersonatedBy;
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     final rawMods = json['enabledModules'];
@@ -74,6 +78,8 @@ class AuthUser {
       softwareTourSeen: json['softwareTourSeen'] == true,
       onTrip: json['onTrip'] == true,
       enabledModules: mods,
+      isImpersonation: json['isImpersonation'] == true,
+      impersonatedBy: json['impersonatedBy']?.toString(),
     );
   }
 
@@ -91,6 +97,8 @@ class AuthUser {
     bool? softwareTourSeen,
     bool? onTrip,
     List<String>? enabledModules,
+    bool? isImpersonation,
+    String? impersonatedBy,
   }) {
     return AuthUser(
       id: id ?? this.id,
@@ -106,6 +114,8 @@ class AuthUser {
       softwareTourSeen: softwareTourSeen ?? this.softwareTourSeen,
       onTrip: onTrip ?? this.onTrip,
       enabledModules: enabledModules ?? this.enabledModules,
+      isImpersonation: isImpersonation ?? this.isImpersonation,
+      impersonatedBy: impersonatedBy ?? this.impersonatedBy,
     );
   }
 
@@ -123,6 +133,8 @@ class AuthUser {
         'softwareTourSeen': softwareTourSeen,
         'onTrip': onTrip,
         'enabledModules': enabledModules,
+        'isImpersonation': isImpersonation,
+        'impersonatedBy': impersonatedBy,
       };
 }
 

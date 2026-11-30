@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'radial_menu.dart';
 
+import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/domain/auth_user.dart';
 import '../../features/auth/domain/permissions.dart';
 import '../../features/auth/presentation/bloc/auth_bloc.dart';
 import '../../features/collaboration/presentation/chat_inbox.dart';
@@ -1199,10 +1201,17 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             ],
           ),
         ),
-        body: Stack(
+        body: Column(
           children: [
-            _tourPageChild(module, currentPath),
-            if (!isSuperAdmin) _buildSpeedDial(context, accessibleSuites),
+            if (auth.user?.isImpersonation == true) _buildImpersonationBanner(context, auth.user!),
+            Expanded(
+              child: Stack(
+                children: [
+                  _tourPageChild(module, currentPath),
+                  if (!isSuperAdmin) _buildSpeedDial(context, accessibleSuites),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1212,32 +1221,156 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
     return _wrapExitConfirm(
       context,
       Scaffold(
-      body: Stack(
+      body: Column(
         children: [
-          Row(
-            children: [
-              _buildSidebarContent(
-                context,
-                visible,
-                isSelected,
-                isGroupOpen,
-                goTo,
-                isDark,
-                brandTitle: brandTitle,
-                allowExpanded: allowExpandedSidebar,
-                alertCount: alertCount,
-                chatUnread: chatUnread,
-                module: module,
-                accessibleSuites: accessibleSuites,
-              ),
-              Expanded(child: _tourPageChild(module, currentPath)),
-            ],
+          if (auth.user?.isImpersonation == true) _buildImpersonationBanner(context, auth.user!),
+          Expanded(
+            child: Stack(
+              children: [
+                Row(
+                  children: [
+                    _buildSidebarContent(
+                      context,
+                      visible,
+                      isSelected,
+                      isGroupOpen,
+                      goTo,
+                      isDark,
+                      brandTitle: brandTitle,
+                      allowExpanded: allowExpandedSidebar,
+                      alertCount: alertCount,
+                      chatUnread: chatUnread,
+                      module: module,
+                      accessibleSuites: accessibleSuites,
+                    ),
+                    Expanded(child: _tourPageChild(module, currentPath)),
+                  ],
+                ),
+                if (!isSuperAdmin) _buildSpeedDial(context, accessibleSuites),
+              ],
+            ),
           ),
-          if (!isSuperAdmin) _buildSpeedDial(context, accessibleSuites),
         ],
       ),
     ),
     );
+  }
+
+  Widget _buildImpersonationBanner(BuildContext context, AuthUser user) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFD97706), Color(0xFFB45309)],
+        ),
+        boxShadow: [
+          BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2)),
+        ],
+      ),
+      child: SafeArea(
+        bottom: false,
+        top: false,
+        child: Row(
+          children: [
+            const Icon(Icons.remove_red_eye_rounded, color: Colors.white, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: RichText(
+                overflow: TextOverflow.ellipsis,
+                text: TextSpan(
+                  style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
+                  children: [
+                    const TextSpan(
+                      text: 'IMPERSONATION MODE: ',
+                      style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                    ),
+                    TextSpan(
+                      text: 'Viewing as ${user.name}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    TextSpan(
+                      text: ' (${user.role} • ${user.subOrganization ?? "Client Company"})',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            ElevatedButton.icon(
+              onPressed: () => _exitImpersonation(context),
+              icon: const Icon(Icons.exit_to_app_rounded, size: 15, color: Color(0xFFB45309)),
+              label: Text(
+                'Exit & Return to Superadmin',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFFB45309),
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                elevation: 2,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exitImpersonation(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        title: Row(
+          children: [
+            const Icon(Icons.exit_to_app_rounded, color: Color(0xFFF59E0B)),
+            const SizedBox(width: 8),
+            Text(
+              'Exit Impersonation?',
+              style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white),
+            ),
+          ],
+        ),
+        content: Text(
+          'Return to your master Superadmin session in the Platform Console?',
+          style: GoogleFonts.inter(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
+            child: const Text('Return to Superadmin'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    final authRepo = context.read<AuthRepository>();
+    final restored = await authRepo.restoreSuperadminSession();
+    if (restored) {
+      if (context.mounted) {
+        context.read<AuthBloc>().add(const AuthBootstrapRequested());
+        context.go('/platform');
+      }
+    } else {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not restore superadmin session. Please re-login.')),
+        );
+      }
+    }
   }
 
   void _signOut(BuildContext context) {

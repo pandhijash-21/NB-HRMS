@@ -283,6 +283,52 @@ class AuthRepository {
 
   Future<void> clearSession() => _storage.clearAuth();
 
+  Future<bool> isImpersonating() async {
+    return _storage.hasSuperadminVault();
+  }
+
+  Future<void> beginImpersonation({
+    required String token,
+    required AuthUser user,
+    required Map<String, List<String>> permissions,
+  }) async {
+    // 1. Read current active session (Superadmin session)
+    final currentToken = await _storage.readToken();
+    final currentSessionJson = await _storage.readSessionJson();
+
+    // 2. Stash superadmin session into vault if not already in vault
+    final alreadyHasVault = await _storage.hasSuperadminVault();
+    if (!alreadyHasVault && currentToken != null && currentSessionJson != null) {
+      await _storage.saveSuperadminVault(
+        token: currentToken,
+        sessionJson: currentSessionJson,
+      );
+    }
+
+    // 3. Persist impersonated target user session
+    await persistSession(
+      token: token,
+      user: user.copyWith(isImpersonation: true),
+      permissions: permissions,
+      isFirstLogin: false,
+      needsEmailVerification: false,
+      needsEmergencyContact: false,
+    );
+  }
+
+  Future<bool> restoreSuperadminSession() async {
+    final vault = await _storage.readSuperadminVault();
+    if (vault == null) return false;
+
+    // Restore master token and session
+    await _storage.writeToken(vault.token);
+    await _storage.writeSessionJson(vault.sessionJson);
+
+    // Clear vault
+    await _storage.clearSuperadminVault();
+    return true;
+  }
+
   Future<bool> readRememberMe() => _storage.readRememberMe();
 
   Future<({String identifier, String password})?>

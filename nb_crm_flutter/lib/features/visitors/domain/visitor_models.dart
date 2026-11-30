@@ -22,6 +22,8 @@ class VisitorLog {
   final String? vehicleNumber;
   final String? remarks;
   final String? receptionistId;
+  final String? buildingId;
+  final String? buildingName;
   final String? subOrganization;
 
   const VisitorLog({
@@ -48,6 +50,8 @@ class VisitorLog {
     this.vehicleNumber,
     this.remarks,
     this.receptionistId,
+    this.buildingId,
+    this.buildingName,
     this.subOrganization,
   });
 
@@ -78,6 +82,8 @@ class VisitorLog {
       vehicleNumber: json['vehicleNumber']?.toString() ?? json['vehicle_number']?.toString(),
       remarks: json['remarks']?.toString(),
       receptionistId: json['receptionistId']?.toString() ?? json['receptionist_id']?.toString(),
+      buildingId: json['buildingId']?.toString() ?? json['building_id']?.toString(),
+      buildingName: json['buildingName']?.toString() ?? json['building_name']?.toString(),
       subOrganization: json['subOrganization']?.toString() ?? json['sub_organization']?.toString(),
     );
   }
@@ -184,6 +190,7 @@ class CourierLog {
   final DateTime? collectedAt;
   final String status;
   final String? remarks;
+  final String? buildingId;
 
   const CourierLog({
     required this.id,
@@ -196,6 +203,7 @@ class CourierLog {
     this.collectedAt,
     required this.status,
     this.remarks,
+    this.buildingId,
   });
 
   factory CourierLog.fromJson(Map<String, dynamic> json) {
@@ -212,6 +220,7 @@ class CourierLog {
           : (json['collected_at'] != null ? DateTime.tryParse(json['collected_at'].toString()) : null),
       status: json['status']?.toString() ?? 'PENDING',
       remarks: json['remarks']?.toString(),
+      buildingId: json['buildingId']?.toString() ?? json['building_id']?.toString(),
     );
   }
 
@@ -244,6 +253,96 @@ class VisitorDeskConfig {
       overstayThresholdHours: (json['overstayThresholdHours'] ?? json['overstay_threshold_hours'] as num?)?.toInt() ?? 4,
       passNumberPrefix: json['passNumberPrefix']?.toString() ?? json['pass_number_prefix']?.toString() ?? 'NB-VIS-',
       autoNotifyHost: json['autoNotifyHost'] ?? json['auto_notify_host'] ?? true,
+    );
+  }
+}
+
+class VisitorBuilding {
+  final String id;
+  final String name;
+  final String? code;
+  final String? address;
+  final String? gateName;
+  final int? operatorEmployeeId;
+  final String? operatorUserId;
+  final String? operatorName;
+  final String? subOrganization;
+  final bool isActive;
+  final DateTime? createdAt;
+
+  const VisitorBuilding({
+    required this.id,
+    required this.name,
+    this.code,
+    this.address,
+    this.gateName,
+    this.operatorEmployeeId,
+    this.operatorUserId,
+    this.operatorName,
+    this.subOrganization,
+    this.isActive = true,
+    this.createdAt,
+  });
+
+  factory VisitorBuilding.fromJson(Map<String, dynamic> json) {
+    return VisitorBuilding(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Building',
+      code: json['code']?.toString(),
+      address: json['address']?.toString(),
+      gateName: json['gateName']?.toString() ?? json['gate_name']?.toString(),
+      operatorEmployeeId: (json['operatorEmployeeId'] ?? json['operator_employee_id'] as num?)?.toInt(),
+      operatorUserId: json['operatorUserId']?.toString() ?? json['operator_user_id']?.toString(),
+      operatorName: json['operatorName']?.toString() ?? json['operator_name']?.toString(),
+      subOrganization: json['subOrganization']?.toString() ?? json['sub_organization']?.toString(),
+      isActive: json['isActive'] ?? json['is_active'] ?? true,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'name': name,
+      if (code != null) 'code': code,
+      if (address != null) 'address': address,
+      if (gateName != null) 'gateName': gateName,
+      if (operatorEmployeeId != null) 'operatorEmployeeId': operatorEmployeeId,
+      if (operatorUserId != null) 'operatorUserId': operatorUserId,
+      if (operatorName != null) 'operatorName': operatorName,
+      if (subOrganization != null) 'subOrganization': subOrganization,
+      'isActive': isActive,
+    };
+  }
+
+  String get displayName {
+    if (gateName != null && gateName!.isNotEmpty) {
+      return '$name • $gateName';
+    }
+    return name;
+  }
+}
+
+class DeskScopeInfo {
+  final bool isAdmin;
+  final bool isOperator;
+  final VisitorBuilding? assignedBuilding;
+  final String? effectiveBuildingId;
+
+  const DeskScopeInfo({
+    this.isAdmin = false,
+    this.isOperator = false,
+    this.assignedBuilding,
+    this.effectiveBuildingId,
+  });
+
+  factory DeskScopeInfo.fromJson(Map<String, dynamic> json) {
+    return DeskScopeInfo(
+      isAdmin: json['isAdmin'] ?? false,
+      isOperator: json['isOperator'] ?? false,
+      assignedBuilding: json['assignedBuilding'] != null && json['assignedBuilding'] is Map
+          ? VisitorBuilding.fromJson(Map<String, dynamic>.from(json['assignedBuilding'] as Map))
+          : null,
+      effectiveBuildingId: json['effectiveBuildingId']?.toString(),
     );
   }
 }

@@ -4322,6 +4322,8 @@ model VisitorLog {
   remarks         String?
   
   receptionistId  String?   @map("receptionist_id")
+  buildingId      String?   @map("building_id")
+  buildingName    String?   @map("building_name")
   subOrganization String?   @map("sub_organization")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
@@ -4344,6 +4346,7 @@ model CourierLog {
   status          String    @default("PENDING") // PENDING, COLLECTED
   remarks         String?
   receivedById    String?   @map("received_by_id")
+  buildingId      String?   @map("building_id")
   subOrganization String?   @map("sub_organization")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
@@ -4366,4 +4369,24 @@ model VisitorDeskConfig {
   updatedAt              DateTime @updatedAt @map("updated_at")
 
   @@map("visitor_desk_configs")
+}
+
+model VisitorBuilding {
+  id                 String   @id @default(uuid())
+  name               String
+  code               String?
+  address            String?
+  gateName           String?  @map("gate_name")
+  operatorEmployeeId Int?     @map("operator_employee_id")
+  operatorUserId     String?  @map("operator_user_id")
+  operatorName       String?  @map("operator_name")
+  subOrganization    String?  @map("sub_organization")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([operatorEmployeeId])
+  @@index([operatorUserId])
+  @@index([subOrganization])
+  @@map("visitor_buildings")
 }

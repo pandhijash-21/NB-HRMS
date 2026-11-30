@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -275,10 +274,6 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
               deskId,
               pw,
             ),
-            onOpenConsole: () => _openRemoteConsole(
-              context,
-              ticket.activeRemoteSession!,
-            ),
           ),
           const SizedBox(height: 16),
         ],
@@ -495,13 +490,13 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
       );
       widgets.add(const SizedBox(height: 8));
 
-      // Request Remote Desktop Operator
+      // Request Remote Desktop Operator (AnyDesk)
       widgets.add(
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF2563EB)),
           onPressed: () => _requestRemoteOperator(context, ref, ticket),
           icon: const Icon(Icons.desktop_windows_rounded),
-          label: const Text('Request Remote PC Access (UAC Full Control)'),
+          label: const Text('Request Remote PC Access (AnyDesk)'),
         ),
       );
       widgets.add(const SizedBox(height: 8));
@@ -1085,36 +1080,6 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
       }
     }
   }
-
-  Future<void> _openRemoteConsole(
-      BuildContext context, SupportRemoteSession session) async {
-    try {
-      final tokenData = await ref
-          .read(supportRepositoryProvider)
-          .getRemoteToken(widget.ticketId);
-      if (!context.mounted) return;
-      context.push(
-        '/support/${widget.ticketId}/remote',
-        extra: {
-          'sessionId': session.id,
-          'roomName': session.roomName,
-          'token': tokenData['token'],
-          'livekitUrl': tokenData['livekitUrl'],
-        },
-      );
-    } catch (_) {
-      if (!context.mounted) return;
-      context.push(
-        '/support/${widget.ticketId}/remote',
-        extra: {
-          'sessionId': session.id,
-          'roomName': session.roomName,
-          'token': session.token,
-          'livekitUrl': session.livekitUrl,
-        },
-      );
-    }
-  }
 }
 
 class _StatusChip extends StatelessWidget {
@@ -1311,7 +1276,6 @@ class _RemoteAccessBanner extends StatefulWidget {
     required this.onReject,
     required this.onEndSession,
     required this.onShareCredentials,
-    required this.onOpenConsole,
   });
 
   final SupportRemoteSession session;
@@ -1321,7 +1285,6 @@ class _RemoteAccessBanner extends StatefulWidget {
   final VoidCallback onReject;
   final VoidCallback onEndSession;
   final Future<void> Function(String deskId, String? password) onShareCredentials;
-  final VoidCallback onOpenConsole;
 
   @override
   State<_RemoteAccessBanner> createState() => _RemoteAccessBannerState();
@@ -1370,39 +1333,37 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
     final deskId = _deskIdCtrl.text.trim();
     if (deskId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your Desk ID from NB-RemoteSupport.exe')),
+        const SnackBar(content: Text('Please enter your AnyDesk Address (9 or 10 digits)')),
       );
       return;
     }
     setState(() => _isSubmitting = true);
     try {
-      await widget.onShareCredentials(deskId, _passwordCtrl.text.trim());
+      final pw = _passwordCtrl.text.trim().isEmpty ? null : _passwordCtrl.text.trim();
+      await widget.onShareCredentials(deskId, pw);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
-  Future<void> _downloadSoftware() async {
-    final uri = Uri.parse('https://crm.nbsince1946.com/api/support/agent.exe');
+  Future<void> _downloadAnyDesk() async {
+    final uri = Uri.parse('https://download.anydesk.com/AnyDesk.exe');
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _launchNativeRustDesk(String deskId, String? password) async {
-    final pwText = (password != null && password.isNotEmpty) ? '\nPassword: $password' : '';
-    Clipboard.setData(ClipboardData(text: 'Desk ID: $deskId$pwText'));
+  Future<void> _launchAnyDesk(String anydeskId, String? password) async {
+    final cleanId = anydeskId.replaceAll(RegExp(r'\s+'), '');
+    final pwText = (password != null && password.isNotEmpty) ? ' (Password: $password)' : '';
+    Clipboard.setData(ClipboardData(text: '$cleanId$pwText'));
 
-    final query = (password != null && password.isNotEmpty)
-        ? '?password=${Uri.encodeComponent(password)}'
-        : '';
-    final uri = Uri.parse('rustdesk://$deskId$query');
-
+    final uri = Uri.parse('anydesk:$cleanId');
     try {
       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Credentials copied (Desk ID: $deskId)! Please open NB-RemoteSupport.exe to connect.'),
+              content: Text('AnyDesk Address ($cleanId) copied to clipboard! Please open AnyDesk to connect.'),
               duration: const Duration(seconds: 4),
             ),
           );
@@ -1410,10 +1371,10 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Opening NB Remote Support! Desk credentials copied to clipboard.'),
-              backgroundColor: Color(0xFF10B981),
-              duration: Duration(seconds: 3),
+            SnackBar(
+              content: Text('Launching AnyDesk for $cleanId... Address copied to clipboard.'),
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 3),
             ),
           );
         }
@@ -1422,7 +1383,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Desk ID $deskId copied! Open NB-RemoteSupport.exe and paste to connect.'),
+            content: Text('AnyDesk Address ($cleanId) copied! Open AnyDesk and paste to connect.'),
             duration: const Duration(seconds: 4),
           ),
         );
@@ -1436,7 +1397,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
     final isActive = widget.session.isActive || hasDeskId;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final primaryColor = isActive ? const Color(0xFF10B981) : const Color(0xFF2563EB);
+    final primaryColor = isActive ? const Color(0xFF10B981) : const Color(0xFFE53935);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1472,10 +1433,10 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                   children: [
                     Text(
                       hasDeskId
-                          ? '🖥️ Standalone Remote Desktop Ready'
+                          ? '🖥️ AnyDesk Remote Connection Ready'
                           : (widget.isOwner
-                              ? '🖥️ IT Support Requested Remote Access'
-                              : '🖥️ Standalone Remote Support Initiated'),
+                              ? '🖥️ IT Support Requested AnyDesk Remote Access'
+                              : '🖥️ AnyDesk Remote Support Initiated'),
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 15,
@@ -1484,8 +1445,8 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                     ),
                     Text(
                       hasDeskId
-                          ? 'Host Desk ID is ready for native 60 FPS remote connection.'
-                          : 'Zero web streaming. Powered by portable NB-RemoteSupport.exe.',
+                          ? 'Employee AnyDesk address is ready for secure remote assistance.'
+                          : 'Zero browser streaming. Fast, native remote desktop powered by AnyDesk.',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.white60 : Colors.black54,
@@ -1515,7 +1476,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
           ),
           const SizedBox(height: 14),
 
-          // If Host Desk ID has already been shared:
+          // If AnyDesk Address has already been shared:
           if (hasDeskId) ...[
             Container(
               padding: const EdgeInsets.all(14),
@@ -1530,7 +1491,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                   Row(
                     children: [
                       const Text(
-                        'Your Desk ID: ',
+                        'AnyDesk Address: ',
                         style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                       ),
                       const SizedBox(width: 8),
@@ -1541,17 +1502,17 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
-                          color: Color(0xFF2563EB),
+                          color: Color(0xFFE53935),
                         ),
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: 'Copy Desk ID',
+                        tooltip: 'Copy AnyDesk Address',
                         icon: const Icon(Icons.copy_rounded, size: 18),
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: widget.session.remoteDeskId!));
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Desk ID copied!'), duration: Duration(seconds: 2)),
+                            const SnackBar(content: Text('AnyDesk Address copied!'), duration: Duration(seconds: 2)),
                           );
                         },
                       ),
@@ -1563,7 +1524,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                     Row(
                       children: [
                         const Text(
-                          'One-Time Password: ',
+                          'Unattended Password: ',
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                         ),
                         const SizedBox(width: 8),
@@ -1610,37 +1571,25 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                 if (widget.isIt) ...[
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
+                      backgroundColor: const Color(0xFFE53935),
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
-                    onPressed: () => _launchNativeRustDesk(
+                    onPressed: () => _launchAnyDesk(
                       widget.session.remoteDeskId!,
                       widget.session.remoteDeskPassword,
                     ),
                     icon: const Icon(Icons.rocket_launch_rounded, size: 18),
                     label: const Text(
-                      '🚀 1-Click Launch & Connect',
+                      '🚀 Connect via AnyDesk',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: widget.onOpenConsole,
-                    icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-                    label: const Text('Open Remote Console (Option 1)'),
-                  ),
                 ],
                 OutlinedButton.icon(
-                  onPressed: _downloadSoftware,
+                  onPressed: _downloadAnyDesk,
                   icon: const Icon(Icons.download_rounded, size: 16),
-                  label: const Text('Download NB-RemoteSupport.exe'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final uri = Uri.parse('https://crm.nbsince1946.com/api/support/${widget.session.ticketId}/remote/agent.bat');
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  },
-                  icon: const Icon(Icons.terminal_rounded, size: 16),
-                  label: const Text('Download Agent (.bat)'),
+                  label: const Text('Download AnyDesk (.exe)'),
                 ),
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
@@ -1651,7 +1600,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
               ],
             ),
           ] else if (widget.isOwner) ...[
-            // Employee view when Desk ID hasn't been submitted yet
+            // Employee view: Download AnyDesk & share 9-digit address
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -1663,25 +1612,30 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Follow these 3 quick steps:',
+                    'Follow these 3 simple steps for remote assistance:',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   ),
+                  const SizedBox(height: 8),
+                  const Text('1. Download and run AnyDesk for Windows (portable, no install needed).'),
                   const SizedBox(height: 6),
-                  const Text('1. Download and run NB-RemoteSupport.exe (portable, no install needed).'),
-                  const Text('2. Copy your 9-digit Desk ID & Password shown in the app.'),
-                  const Text('3. Enter them below and share with IT Support:'),
-                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _downloadSoftware,
-                          icon: const Icon(Icons.download_rounded, size: 16),
-                          label: const Text('Download NB-RemoteSupport.exe'),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFE53935),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                         ),
+                        onPressed: _downloadAnyDesk,
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                        label: const Text('⬇️ Download AnyDesk for Windows (.exe)'),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  const Text('2. Open AnyDesk.exe and locate your 9-digit AnyDesk Address (e.g. 123 456 789).'),
+                  const SizedBox(height: 4),
+                  const Text('3. Enter your AnyDesk Address below and click "Share with IT":'),
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -1692,8 +1646,8 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
                             isDense: true,
-                            labelText: 'Your Desk ID (9 digits)',
-                            hintText: 'e.g. 123 456 789',
+                            labelText: 'Your AnyDesk Address (9 or 10 digits) *',
+                            hintText: 'e.g. 982 716 384',
                             prefixIcon: Icon(Icons.badge_outlined, size: 18),
                             border: OutlineInputBorder(),
                           ),
@@ -1706,8 +1660,8 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                           controller: _passwordCtrl,
                           decoration: const InputDecoration(
                             isDense: true,
-                            labelText: 'Password',
-                            hintText: 'Optional',
+                            labelText: 'Password (Optional)',
+                            hintText: 'If configured',
                             prefixIcon: Icon(Icons.lock_outline, size: 18),
                             border: OutlineInputBorder(),
                           ),
@@ -1730,7 +1684,7 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
                             : const Icon(Icons.send_rounded, size: 16),
-                        label: const Text('Share Credentials with IT'),
+                        label: const Text('Share AnyDesk Address with IT'),
                       ),
                       const SizedBox(width: 8),
                       OutlinedButton(
@@ -1763,14 +1717,14 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                       ),
                       SizedBox(width: 10),
                       Text(
-                        'Waiting for employee to launch app & share Desk ID...',
+                        'Waiting for employee to launch AnyDesk & share address...',
                         style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'The employee has been prompted to run NB-RemoteSupport.exe. When they submit their 9-digit Desk ID, connection credentials will appear here instantly.',
+                    'The employee has been prompted to run AnyDesk.exe. When they submit their AnyDesk Address, connection controls will appear here instantly.',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
@@ -1778,26 +1732,10 @@ class _RemoteAccessBannerState extends State<_RemoteAccessBanner> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF2563EB),
-                        ),
-                        onPressed: widget.onOpenConsole,
-                        icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-                        label: const Text('Open Remote Console (Option 1)'),
-                      ),
                       OutlinedButton.icon(
-                        onPressed: () async {
-                          final uri = Uri.parse('https://crm.nbsince1946.com/api/support/${widget.session.ticketId}/remote/agent.bat');
-                          await launchUrl(uri, mode: LaunchMode.externalApplication);
-                        },
-                        icon: const Icon(Icons.terminal_rounded, size: 16),
-                        label: const Text('Download Agent (.bat)'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _downloadSoftware,
+                        onPressed: _downloadAnyDesk,
                         icon: const Icon(Icons.download_rounded, size: 16),
-                        label: const Text('Download NB-RemoteSupport.exe'),
+                        label: const Text('Download AnyDesk (.exe)'),
                       ),
                       TextButton.icon(
                         style: TextButton.styleFrom(foregroundColor: Colors.redAccent),

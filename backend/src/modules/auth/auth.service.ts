@@ -543,6 +543,144 @@ export const authService = {
     return { message: 'Session released' } as const;
   },
 
+  /**
+   * Superadmin Impersonation: Bypass auth to log in as any admin or associated account
+   * without requiring credentials. Stores token under `impersonate:${targetUserId}:${superadminId}`
+   * without displacing or interrupting the target user's regular session.
+   */
+  async impersonate(superadminId: string, targetUserId: string) {
+    await connectRedis();
+
+    // 1. Verify superadmin caller
+    const superadmin = await prisma.user.findUnique({
+      where: { id: superadminId },
+      include: { role: true },
+    });
+    if (!superadmin || !isSuperAdminRole(superadmin.role?.name ?? superadmin.username)) {
+      return { error: 'Unauthorized: Only Superadmin can initiate impersonation.', status: 403 } as const;
+    }
+
+    // 2. Fetch target user
+    const targetUser = await prisma.user.findFirst({
+      where: { id: targetUserId, deletedAt: null },
+      include: {
+        role: {
+          include: { permissions: true },
+        },
+        employee: {
+          include: { generalInfo: true },
+        },
+      },
+    });
+
+    if (!targetUser) {
+      return { error: 'Target account not found or has been deleted.', status: 404 } as const;
+    }
+
+    const isTargetSuperAdmin =
+      targetUser.role?.name?.toUpperCase() === 'SUPERADMIN' ||
+      targetUser.role?.name?.toUpperCase() === 'SUPER_ADMIN' ||
+      targetUser.username?.toLowerCase() === 'superadmin';
+
+    const dbRoleName = targetUser.role?.name ?? (isTargetSuperAdmin ? 'SUPERADMIN' : 'STAFF');
+    const companyAdminGranted = targetUser.companyAdminGranted === true;
+    const effectiveRoleName = effectiveCompanyAdminRoleName(dbRoleName, companyAdminGranted);
+    const userSubOrg = (targetUser as { subOrganization?: string | null }).subOrganization;
+    let permissions = buildPermissionsMap(targetUser.role?.permissions ?? []);
+    let employeeViewScope: 'NONE' | 'SELF' | 'INSTITUTE' | 'UNIVERSITY' = 'NONE';
+    let organizationId: string | null = null;
+
+    if (isSystemAdminRole(effectiveRoleName) && !isSuperAdminRole(effectiveRoleName)) {
+      const orgLive = await resolveSystemAdminPermissions(userSubOrg);
+      permissions = orgLive?.permissions ?? {};
+      employeeViewScope = orgLive?.employeeViewScope ?? 'NONE';
+      organizationId = orgLive?.organizationId ?? null;
+    } else {
+      const rolePermissions = targetUser.role?.permissions ?? [];
+      permissions = buildPermissionsMap(rolePermissions);
+      const personalPerm = rolePermissions.find((p) => p.moduleKey === 'PERSONAL_INFO');
+      employeeViewScope = personalPerm?.employeeViewScope ?? 'NONE';
+      if (isSuperAdminRole(effectiveRoleName)) {
+        if (employeeViewScope === 'NONE' || employeeViewScope === 'SELF') {
+          employeeViewScope = 'UNIVERSITY';
+        }
+      }
+    }
+
+    const scopeSubOrg =
+      userSubOrg ??
+      (employeeViewScope === 'INSTITUTE'
+        ? targetUser.employee?.generalInfo?.subOrganization ?? null
+        : null);
+
+    const enabledModules = await resolveEnabledModules(scopeSubOrg, isTargetSuperAdmin);
+
+    // 3. Sign impersonation JWT
+    const token = jwt.sign(
+      {
+        sub: targetUser.id,
+        employeeId: targetUser.employeeId ?? null,
+        roleId: targetUser.roleId ?? targetUser.role?.id ?? '',
+        roleName: effectiveRoleName,
+        companyAdminGranted,
+        subOrganization: scopeSubOrg,
+        organizationId,
+        employeeViewScope,
+        permissions,
+        enabledModules,
+        isImpersonation: true,
+        impersonatedBy: superadminId,
+      },
+      env.JWT_SECRET,
+      { expiresIn: '8h' }
+    );
+
+    // 4. Store in Redis under impersonation key (does NOT displace target user's regular session)
+    const impersonateKey = `impersonate:${targetUser.id}:${superadminId}`;
+    await redis.set(impersonateKey, token, { EX: SESSION_TTL });
+
+    return {
+      token,
+      isFirstLogin: false,
+      needsEmailVerification: false,
+      needsEmergencyContact: false,
+      pendingEmails: [],
+      permissions,
+      exclusiveSession: true,
+      isImpersonation: true,
+      impersonatedBy: superadminId,
+      user: {
+        id: targetUser.id,
+        employeeId: targetUser.employeeId ?? null,
+        name:
+          targetUser.employeeId
+            ? (targetUser.employee?.generalInfo?.fullName ?? `Employee #${targetUser.employeeId}`)
+            : (targetUser.username ?? 'Account'),
+        role: effectiveRoleName,
+        jobRole: dbRoleName,
+        companyAdminGranted,
+        softwareTourSeen: true,
+        photoUrl: targetUser.employee?.photoUrl ?? null,
+        username: targetUser.username ?? null,
+        subOrganization: scopeSubOrg,
+        employeeViewScope,
+        permissions,
+        enabledModules,
+        onTrip: false,
+        isImpersonation: true,
+        impersonatedBy: superadminId,
+      },
+    };
+  },
+
+  /** Revert and invalidate active impersonation session */
+  async revertImpersonation(superadminId: string, targetUserId: string) {
+    await connectRedis();
+    const impersonateKey = `impersonate:${targetUserId}:${superadminId}`;
+    await redis.del(impersonateKey);
+    return { success: true };
+  },
+
   async changePassword(userId: string, input: ChangePasswordInput) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) return { error: 'User not found', status: 404 } as const;

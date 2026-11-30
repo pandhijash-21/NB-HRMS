@@ -18,6 +18,8 @@ export interface CheckInVisitorInput {
   remarks?: string;
   passNumber?: string;
   subOrganization?: string;
+  buildingId?: string;
+  buildingName?: string;
 }
 
 export const visitorService = {
@@ -52,6 +54,8 @@ export const visitorService = {
         checkInTime: new Date(),
         receptionistId: receptionistId || null,
         subOrganization: input.subOrganization || null,
+        buildingId: input.buildingId || null,
+        buildingName: input.buildingName || null,
       },
     });
 
@@ -115,6 +119,8 @@ export const visitorService = {
         checkInTime: new Date(),
         receptionistId: receptionistId || null,
         subOrganization: input.subOrganization || null,
+        buildingId: input.buildingId || null,
+        buildingName: input.buildingName || null,
       },
     });
 
@@ -156,6 +162,7 @@ export const visitorService = {
     status?: string;
     search?: string;
     subOrganization?: string;
+    buildingId?: string;
     limit?: number;
     offset?: number;
   }) {
@@ -167,6 +174,10 @@ export const visitorService = {
 
     if (query?.subOrganization) {
       where.subOrganization = query.subOrganization;
+    }
+
+    if (query?.buildingId) {
+      where.buildingId = query.buildingId;
     }
 
     if (query?.search?.trim()) {
@@ -188,11 +199,13 @@ export const visitorService = {
     });
   },
 
-  async getStats(subOrganization?: string) {
+  async getStats(subOrganization?: string, buildingId?: string) {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
-    const whereBase: any = subOrganization ? { subOrganization } : {};
+    const whereBase: any = {};
+    if (subOrganization) whereBase.subOrganization = subOrganization;
+    if (buildingId) whereBase.buildingId = buildingId;
 
     const [inBuilding, expectedToday, checkedOutToday, totalToday, couriersPending] = await Promise.all([
       (prisma as any).visitorLog.count({
@@ -253,6 +266,7 @@ export const visitorService = {
     remarks?: string;
     subOrganization?: string;
     receivedById?: string;
+    buildingId?: string;
   }) {
     const row = await (prisma as any).courierLog.create({
       data: {
@@ -264,6 +278,7 @@ export const visitorService = {
         status: 'PENDING',
         receivedById: data.receivedById || null,
         subOrganization: data.subOrganization || null,
+        buildingId: data.buildingId || null,
       },
     });
 
@@ -291,15 +306,128 @@ export const visitorService = {
     return row;
   },
 
-  async listCouriers(query?: { status?: string; subOrganization?: string }) {
+  async listCouriers(query?: { status?: string; subOrganization?: string; buildingId?: string }) {
     const where: any = {};
     if (query?.status && query.status !== 'ALL') where.status = query.status;
     if (query?.subOrganization) where.subOrganization = query.subOrganization;
+    if (query?.buildingId) where.buildingId = query.buildingId;
 
     return (prisma as any).courierLog.findMany({
       where,
       orderBy: { receivedAt: 'desc' },
       take: 100,
+    });
+  },
+
+  // ── Building & Desk Operator Management ──────────────────────────────────
+
+  async listBuildings(query?: { subOrganization?: string; includeInactive?: boolean }) {
+    const where: any = {};
+    if (!query?.includeInactive) where.isActive = true;
+    if (query?.subOrganization) where.subOrganization = query.subOrganization;
+
+    return (prisma as any).visitorBuilding.findMany({
+      where,
+      orderBy: { name: 'asc' },
+    });
+  },
+
+  async getBuilding(id: string) {
+    return (prisma as any).visitorBuilding.findUnique({
+      where: { id },
+    });
+  },
+
+  async createBuilding(data: {
+    name: string;
+    code?: string;
+    address?: string;
+    gateName?: string;
+    operatorEmployeeId?: number;
+    operatorUserId?: string;
+    operatorName?: string;
+    subOrganization?: string;
+  }) {
+    const row = await (prisma as any).visitorBuilding.create({
+      data: {
+        name: data.name.trim(),
+        code: data.code?.trim() || null,
+        address: data.address?.trim() || null,
+        gateName: data.gateName?.trim() || null,
+        operatorEmployeeId: data.operatorEmployeeId || null,
+        operatorUserId: data.operatorUserId || null,
+        operatorName: data.operatorName?.trim() || null,
+        subOrganization: data.subOrganization || null,
+        isActive: true,
+      },
+    });
+
+    try {
+      emitErpUpdate('visitors', 'buildings', 'create');
+    } catch (_) {}
+
+    return row;
+  },
+
+  async updateBuilding(
+    id: string,
+    data: {
+      name?: string;
+      code?: string;
+      address?: string;
+      gateName?: string;
+      operatorEmployeeId?: number | null;
+      operatorUserId?: string | null;
+      operatorName?: string | null;
+      isActive?: boolean;
+    }
+  ) {
+    const row = await (prisma as any).visitorBuilding.update({
+      where: { id },
+      data: {
+        ...(data.name ? { name: data.name.trim() } : {}),
+        ...(data.code !== undefined ? { code: data.code?.trim() || null } : {}),
+        ...(data.address !== undefined ? { address: data.address?.trim() || null } : {}),
+        ...(data.gateName !== undefined ? { gateName: data.gateName?.trim() || null } : {}),
+        ...(data.operatorEmployeeId !== undefined ? { operatorEmployeeId: data.operatorEmployeeId } : {}),
+        ...(data.operatorUserId !== undefined ? { operatorUserId: data.operatorUserId } : {}),
+        ...(data.operatorName !== undefined ? { operatorName: data.operatorName } : {}),
+        ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+      },
+    });
+
+    try {
+      emitErpUpdate('visitors', 'buildings', 'update');
+    } catch (_) {}
+
+    return row;
+  },
+
+  async deleteBuilding(id: string) {
+    // Non-destructive soft delete
+    const row = await (prisma as any).visitorBuilding.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    try {
+      emitErpUpdate('visitors', 'buildings', 'delete');
+    } catch (_) {}
+
+    return row;
+  },
+
+  async getOperatorAssignment(userId?: string, employeeId?: number) {
+    if (!userId && !employeeId) return null;
+    const orConditions: any[] = [];
+    if (userId) orConditions.push({ operatorUserId: userId });
+    if (employeeId) orConditions.push({ operatorEmployeeId: employeeId });
+
+    return (prisma as any).visitorBuilding.findFirst({
+      where: {
+        isActive: true,
+        OR: orConditions,
+      },
     });
   },
 

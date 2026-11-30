@@ -17,6 +17,8 @@ declare global {
         permissions: Record<string, string[]>;
         rememberMe?: boolean;
         token?: string;
+        isImpersonation?: boolean;
+        impersonatedBy?: string;
       };
       auditEntries?: AuditEntryInput[];
     }

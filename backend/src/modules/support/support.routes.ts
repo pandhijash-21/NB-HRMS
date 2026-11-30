@@ -86,21 +86,17 @@ const getStandaloneExePath = () => {
   return null;
 };
 
-// Standalone Remote Desktop binary (Option B - Native AnyDesk/RustDesk zero-streaming software)
+// Standalone Remote Desktop binary (Native AnyDesk zero-streaming software)
 supportRouter.get('/agent.exe', (req: Request, res: Response) => {
-  const exePath = getStandaloneExePath();
-  if (exePath) {
-    return res.download(exePath, 'NB-RemoteSupport.exe');
-  }
-  return res.redirect('https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.exe');
+  return res.redirect('https://download.anydesk.com/AnyDesk.exe');
+});
+
+supportRouter.get('/anydesk.exe', (req: Request, res: Response) => {
+  return res.redirect('https://download.anydesk.com/AnyDesk.exe');
 });
 
 supportRouter.get('/:id/remote/agent.exe', (req: Request, res: Response) => {
-  const exePath = getStandaloneExePath();
-  if (exePath) {
-    return res.download(exePath, 'NB-RemoteSupport.exe');
-  }
-  return res.redirect('https://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.exe');
+  return res.redirect('https://download.anydesk.com/AnyDesk.exe');
 });
 
 // Windows Native Support Agent endpoints (Option 1 - unauthenticated helper script & command polling)

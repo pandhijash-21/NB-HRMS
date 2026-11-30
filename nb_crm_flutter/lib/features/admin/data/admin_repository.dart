@@ -51,6 +51,10 @@ class AdminRepository {
         }
         return raw
             .map((e) => EmployeeNameOption.fromJson(Map<String, dynamic>.from(e as Map)))
+            .where((e) =>
+                !e.fullName.toLowerCase().contains('superadmin') &&
+                e.userId.toLowerCase() != 'superadmin' &&
+                (e.employeeCode?.toLowerCase() != 'superadmin'))
             .toList();
       },
     );

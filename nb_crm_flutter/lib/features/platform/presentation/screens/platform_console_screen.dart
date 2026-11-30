@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/bloc/bloc_async_value.dart';
 import '../../../../core/theme/nb_icon.dart';
 import '../../../../core/theme/theme_cubit.dart';
 import '../../../../core/widgets/backend_env_switcher.dart';
+import '../../../auth/data/auth_repository.dart';
+import '../../../auth/domain/auth_user.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/platform_repository.dart';
 import '../../domain/platform_models.dart';
@@ -47,6 +50,10 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
   late TabController _tabController;
   String _searchCompany = '';
   String _searchAdmin = '';
+  String _adminTabFilter = 'ADMINS'; // ALL_ACCOUNTS or ADMINS
+  List<PlatformAccountUser>? _allAccounts;
+  bool _loadingAllAccounts = false;
+  String? _accountsError;
   String _companyStatusFilter = 'ALL'; // ALL, ACTIVE, SUSPENDED
   String _trashFilter = 'ALL'; // ALL, COMPANIES, ADMINS
 
@@ -1281,16 +1288,65 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
       loading: () => const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator())),
       error: (e, _) => Center(child: Text('Error loading admins: $e', style: const TextStyle(color: Colors.red))),
       data: (admins) {
-        final filtered = admins.where((a) {
+        final filteredAdmins = admins.where((a) {
           if (_searchAdmin.isEmpty) return true;
           final q = _searchAdmin.toLowerCase();
           return a.username.toLowerCase().contains(q) ||
               a.companyName.toLowerCase().contains(q);
         }).toList();
 
+        final filteredAccounts = (_allAccounts ?? []).where((acc) {
+          if (_searchAdmin.isEmpty) return true;
+          final q = _searchAdmin.toLowerCase();
+          return acc.fullName.toLowerCase().contains(q) ||
+              acc.username.toLowerCase().contains(q) ||
+              acc.companyName.toLowerCase().contains(q) ||
+              acc.designation.toLowerCase().contains(q) ||
+              (acc.employeeCode?.toLowerCase().contains(q) ?? false);
+        }).toList();
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Sub-filter tabs & Refresh
+            Row(
+              children: [
+                _buildAdminSubFilterChip(
+                  label: 'System Admins (${admins.length})',
+                  value: 'ADMINS',
+                  isSelected: _adminTabFilter == 'ADMINS',
+                  isDark: isDark,
+                  surfaceColor: surfaceColor,
+                  borderColor: borderColor,
+                  textPrimary: textPrimary,
+                  onTap: () {
+                    setState(() => _adminTabFilter = 'ADMINS');
+                  },
+                ),
+                const SizedBox(width: 8),
+                _buildAdminSubFilterChip(
+                  label: 'All Associated Accounts (${_allAccounts?.length ?? "..."})',
+                  value: 'ALL_ACCOUNTS',
+                  isSelected: _adminTabFilter == 'ALL_ACCOUNTS',
+                  isDark: isDark,
+                  surfaceColor: surfaceColor,
+                  borderColor: borderColor,
+                  textPrimary: textPrimary,
+                  onTap: () {
+                    setState(() => _adminTabFilter = 'ALL_ACCOUNTS');
+                    _loadAllAccounts();
+                  },
+                ),
+                const Spacer(),
+                if (_adminTabFilter == 'ALL_ACCOUNTS')
+                  IconButton(
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    tooltip: 'Refresh accounts',
+                    onPressed: () => _loadAllAccounts(force: true),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Container(
               height: 44,
               decoration: BoxDecoration(
@@ -1307,31 +1363,129 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
                     child: TextField(
                       style: TextStyle(fontSize: 14, color: textPrimary),
                       decoration: InputDecoration(
-                        hintText: 'Search system admins by username or client company...',
+                        hintText: _adminTabFilter == 'ADMINS'
+                            ? 'Search system admins by username or client company...'
+                            : 'Search accounts by name, username, designation, code, company...',
                         hintStyle: TextStyle(fontSize: 13, color: textSecondary),
                         border: InputBorder.none,
                         isDense: true,
                       ),
-                      onChanged: (val) => setState(() => _searchAdmin = val),
+                      onChanged: (val) {
+                        setState(() => _searchAdmin = val);
+                        if (_adminTabFilter == 'ALL_ACCOUNTS' && _allAccounts == null) {
+                          _loadAllAccounts();
+                        }
+                      },
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: filtered.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final admin = filtered[index];
-                return _buildAdminCard(context, admin, isDark, surfaceColor, borderColor, textPrimary, textSecondary);
-              },
-            ),
+            if (_adminTabFilter == 'ADMINS') ...[
+              if (filteredAdmins.isEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text('No system admins match your search.', style: TextStyle(color: textSecondary)),
+                  ),
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: filteredAdmins.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final admin = filteredAdmins[index];
+                    return _buildAdminCard(context, admin, isDark, surfaceColor, borderColor, textPrimary, textSecondary);
+                  },
+                ),
+            ] else ...[
+              if (_loadingAllAccounts)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(40),
+                    child: CircularProgressIndicator(color: Color(0xFF6366F1)),
+                  ),
+                )
+              else if (_accountsError != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      children: [
+                        Text('Error loading accounts: $_accountsError', style: const TextStyle(color: Colors.red)),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          onPressed: () => _loadAllAccounts(force: true),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (filteredAccounts.isEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text('No associated accounts match your search.', style: TextStyle(color: textSecondary)),
+                  ),
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: filteredAccounts.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final account = filteredAccounts[index];
+                    return _buildAccountCard(context, account, isDark, surfaceColor, borderColor, textPrimary, textSecondary);
+                  },
+                ),
+            ],
           ],
         );
       },
+    );
+  }
+
+  Widget _buildAdminSubFilterChip({
+    required String label,
+    required String value,
+    required bool isSelected,
+    required bool isDark,
+    required Color surfaceColor,
+    required Color borderColor,
+    required Color textPrimary,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFF6366F1)
+              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF6366F1) : borderColor,
+            width: 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+            color: isSelected ? Colors.white : textPrimary,
+          ),
+        ),
+      ),
     );
   }
 
@@ -1490,6 +1644,24 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
               ],
             ),
           ),
+          FilledButton.icon(
+            onPressed: () => _impersonateUser(
+              context,
+              targetUserId: admin.id,
+              displayName: admin.username,
+              companyName: admin.companyName,
+              role: admin.role,
+            ),
+            icon: const Icon(Icons.flash_on_rounded, size: 15, color: Colors.amber),
+            label: const Text('Login As'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          ),
+          const SizedBox(width: 8),
           if (isLocked) ...[
             FilledButton.icon(
               onPressed: () => _unlockAdmin(admin),
@@ -1529,6 +1701,310 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
         ],
       ),
     );
+  }
+
+  Future<void> _loadAllAccounts({bool force = false}) async {
+    if (!force && _allAccounts != null) return;
+    setState(() {
+      _loadingAllAccounts = true;
+      _accountsError = null;
+    });
+    try {
+      final repo = context.read<PlatformRepository>();
+      final result = await repo.listAccounts(search: _searchAdmin);
+      if (mounted) {
+        setState(() {
+          _allAccounts = result.accounts;
+          _loadingAllAccounts = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _accountsError = e.toString();
+          _loadingAllAccounts = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildAccountCard(
+    BuildContext context,
+    PlatformAccountUser account,
+    bool isDark,
+    Color surfaceColor,
+    Color borderColor,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: account.isSystemAdmin
+                ? const Color(0xFF6366F1).withValues(alpha: 0.15)
+                : const Color(0xFF10B981).withValues(alpha: 0.15),
+            child: Icon(
+              account.isSystemAdmin
+                  ? Icons.admin_panel_settings_rounded
+                  : Icons.person_rounded,
+              color: account.isSystemAdmin
+                  ? const Color(0xFF818CF8)
+                  : const Color(0xFF10B981),
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      account.fullName,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: account.isSystemAdmin
+                            ? const Color(0xFF6366F1).withValues(alpha: 0.12)
+                            : const Color(0xFF10B981).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        account.isSystemAdmin ? 'ADMIN' : account.roleName,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: account.isSystemAdmin
+                              ? const Color(0xFF818CF8)
+                              : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: borderColor.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        account.companyName,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${account.designation}${account.employeeCode != null ? " • #${account.employeeCode}" : ""} • Username: ${account.username} • Last Active: ${account.lastLoginAt != null ? account.lastLoginAt!.split("T").first : "Never"}',
+                  style: TextStyle(fontSize: 12, color: textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+            onPressed: () => _impersonateUser(
+              context,
+              targetUserId: account.id,
+              displayName: account.fullName,
+              companyName: account.companyName,
+              role: account.roleName,
+            ),
+            icon: const Icon(Icons.flash_on_rounded, size: 15, color: Colors.amber),
+            label: const Text('Login As'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _impersonateUser(
+    BuildContext context, {
+    required String targetUserId,
+    required String displayName,
+    required String companyName,
+    required String role,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.flash_on_rounded, color: Color(0xFFF59E0B), size: 24),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Bypass Auth & Login As',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'You are about to sign in without entering an ID or password as:',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF334155)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayName,
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 15),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          role,
+                          style: const TextStyle(color: Color(0xFF818CF8), fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        companyName,
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(Icons.shield_outlined, color: Color(0xFF10B981), size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Your Superadmin master session remains securely vaulted. You can return to Superadmin anytime with one click.',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.flash_on_rounded, size: 16),
+            label: const Text('Login As Account'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    final repo = context.read<PlatformRepository>();
+    final authRepo = context.read<AuthRepository>();
+
+    // Show loading overlay
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: Color(0xFF6366F1)),
+      ),
+    );
+
+    try {
+      final res = await repo.impersonateUser(targetUserId);
+
+      final token = res['token'] as String;
+      final userMap = Map<String, dynamic>.from(res['user'] as Map);
+      final permsMap = Map<String, dynamic>.from(res['permissions'] as Map? ?? {});
+      final permissions = <String, List<String>>{};
+      permsMap.forEach((k, v) {
+        if (v is List) permissions[k] = v.map((e) => e.toString()).toList();
+      });
+      final authUser = AuthUser.fromJson(userMap);
+
+      await authRepo.beginImpersonation(
+        token: token,
+        user: authUser,
+        permissions: permissions,
+      );
+
+      if (context.mounted) {
+        Navigator.pop(context); // Dismiss loading
+        context.read<AuthBloc>().add(const AuthBootstrapRequested());
+        context.go('/home');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context); // Dismiss loading
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to impersonate: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

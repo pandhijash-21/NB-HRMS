@@ -143,57 +143,155 @@ class NotificationBellButton extends ConsumerWidget {
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
-                      child: Row(
-                        children: [
-                          Text(
-                            'Notifications',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
-                              color: isDark ? Colors.white : const Color(0xFF1E293B),
-                            ),
-                          ),
-                          if (unread > 0) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: Text(
-                                '$unread new',
-                                style: const TextStyle(
-                                  fontSize: 11,
+                      padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+                      child: Builder(
+                        builder: (headerCtx) {
+                          final isCompact = MediaQuery.sizeOf(headerCtx).width < 520;
+                          if (isCompact) {
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      'Notifications',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 18,
+                                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                    if (unread > 0) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(99),
+                                        ),
+                                        child: Text(
+                                          '$unread new',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFFEF4444),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    IconButton(
+                                      icon: const Icon(Icons.open_in_new_rounded, size: 19),
+                                      tooltip: 'Open inbox',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        Navigator.of(ctx).pop();
+                                        router.go('/notifications');
+                                      },
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 20),
+                                      tooltip: 'Close',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                    ),
+                                  ],
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Row(
+                                    children: [
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        ),
+                                        onPressed: items.isEmpty || unread == 0
+                                            ? null
+                                            : () => ref.read(appNotificationsProvider.notifier).markAllRead(),
+                                        icon: const Icon(Icons.done_all_rounded, size: 15),
+                                        label: const Text('Mark as read', style: TextStyle(fontSize: 12)),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        ),
+                                        onPressed: items.isEmpty
+                                            ? null
+                                            : () => ref.read(appNotificationsProvider.notifier).clearAll(),
+                                        icon: const Icon(Icons.clear_all_rounded, size: 15),
+                                        label: const Text('Clear', style: TextStyle(fontSize: 12)),
+                                      ),
+                                      const Spacer(),
+                                      if (items.isNotEmpty)
+                                        Text(
+                                          '${items.length} total',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                            color: isDark ? Colors.white38 : Colors.black38,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Text(
+                                'Notifications',
+                                style: TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFFEF4444),
+                                  fontSize: 18,
+                                  color: isDark ? Colors.white : const Color(0xFF1E293B),
                                 ),
                               ),
-                            ),
-                          ],
-                          const Spacer(),
-                          TextButton(
-                            onPressed: items.isEmpty || unread == 0
-                                ? null
-                                : () => ref.read(appNotificationsProvider.notifier).markAllRead(),
-                            child: const Text('Mark as read'),
-                          ),
-                          TextButton(
-                            onPressed: items.isEmpty
-                                ? null
-                                : () => ref.read(appNotificationsProvider.notifier).clearAll(),
-                            child: const Text('Clear'),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.of(ctx).pop();
-                              // Use captured router — sheet context is unsafe after pop.
-                              router.go('/notifications');
-                            },
-                            child: const Text('Open inbox'),
-                          ),
-                        ],
+                              if (unread > 0) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    '$unread new',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFEF4444),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const Spacer(),
+                              TextButton(
+                                onPressed: items.isEmpty || unread == 0
+                                    ? null
+                                    : () => ref.read(appNotificationsProvider.notifier).markAllRead(),
+                                child: const Text('Mark as read'),
+                              ),
+                              TextButton(
+                                onPressed: items.isEmpty
+                                    ? null
+                                    : () => ref.read(appNotificationsProvider.notifier).clearAll(),
+                                child: const Text('Clear'),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.of(ctx).pop();
+                                  // Use captured router — sheet context is unsafe after pop.
+                                  router.go('/notifications');
+                                },
+                                child: const Text('Open inbox'),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     Divider(height: 1, color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),

@@ -478,6 +478,12 @@ export const employeeService = {
         isActive: true,
         username: { not: null },
         positionSlot: null,
+        NOT: {
+          OR: [
+            { username: { in: ['superadmin', 'SUPERADMIN'], mode: 'insensitive' } },
+            { role: { name: { in: ['SUPERADMIN', 'SUPER_ADMIN', 'Platform Administrator'], mode: 'insensitive' } } },
+          ],
+        },
       },
       select: {
         id: true,
@@ -499,7 +505,12 @@ export const employeeService = {
       });
     }
 
-    const items = [...byUserId.values()];
+    const items = [...byUserId.values()].filter(
+      (item) =>
+        item.fullName.toLowerCase() !== 'superadmin' &&
+        item.employeeCode?.toLowerCase() !== 'superadmin' &&
+        item.userId.toLowerCase() !== 'superadmin'
+    );
     items.sort((a, b) => {
       if (a.type !== b.type) return a.type === 'POSITION' ? -1 : 1;
       return a.fullName.localeCompare(b.fullName);

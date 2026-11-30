@@ -139,6 +139,15 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             context.go('/crm/dashboard');
           },
         ),
+      RadialMenuItem(
+        icon: Icons.badge_outlined,
+        label: 'Visitor Desk',
+        backgroundColor: itemBgColor,
+        foregroundColor: isDark ? goldColor : const Color(0xFFC5A059),
+        onTap: () {
+          context.go('/frontdesk/visitors');
+        },
+      ),
     ];
 
     if (items.length <= 1) {
@@ -750,6 +759,14 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             Icons.payments,
             'Payroll',
             section: 'HR',
+          ),
+        if (Permissions.canReadVisitorDesk(auth.permissions, auth.user?.role))
+          const _Destination(
+            '/frontdesk/visitors',
+            Icons.badge_outlined,
+            Icons.badge_rounded,
+            'Visitor Desk',
+            section: 'Front Desk',
           ),
         if (hasWorkforce)
           const _Destination(

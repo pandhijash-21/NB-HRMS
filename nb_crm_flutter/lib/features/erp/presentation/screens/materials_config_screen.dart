@@ -19,6 +19,16 @@ import '../../domain/work_order_models.dart';
 import '../widgets/material_stock_logs_sheet.dart';
 import '../widgets/quick_create_masters.dart';
 
+enum KpiFilterType {
+  none,
+  allSkus,
+  totalStockIn,
+  totalConsumed,
+  availableStock,
+  todayUsed,
+  lowStock,
+}
+
 class MaterialsConfigScreen extends StatefulWidget {
   const MaterialsConfigScreen({super.key});
 
@@ -40,8 +50,21 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
 
   String? _selectedCategoryCode; // null = Category Hub overview; non-null = inside a category
   String _searchQuery = '';
-  bool _filterLowStockOnly = false;
+  KpiFilterType _activeKpiFilter = KpiFilterType.none;
   bool _showAddForm = false;
+
+  void _setKpiFilter(KpiFilterType filter) {
+    setState(() {
+      if (_activeKpiFilter == filter) {
+        _activeKpiFilter = KpiFilterType.none;
+      } else {
+        _activeKpiFilter = filter;
+        _selectedCategoryCode = null;
+        _searchQuery = '';
+        _searchCtrl.clear();
+      }
+    });
+  }
 
   List<ErpMaterial> _materials = [];
   List<ErpActivity> _activities = [];
@@ -331,8 +354,8 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                     const SizedBox(height: 16),
                     if (_searchQuery.isNotEmpty)
                       _buildSearchResults(isDark)
-                    else if (_filterLowStockOnly)
-                      _buildLowStockOnlyView(isDark)
+                    else if (_activeKpiFilter != KpiFilterType.none)
+                      _buildKpiFilteredView(isDark)
                     else if (_selectedCategoryCode == null)
                       _buildCategoryHub(isDark)
                     else
@@ -415,11 +438,11 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
               ),
             ),
             const Spacer(),
-            if (_filterLowStockOnly)
+            if (_activeKpiFilter != KpiFilterType.none)
               TextButton.icon(
                 icon: const Icon(Icons.filter_alt_off, size: 16),
-                label: const Text('Show All Inventory'),
-                onPressed: () => setState(() => _filterLowStockOnly = false),
+                label: const Text('Show All Categories'),
+                onPressed: () => setState(() => _activeKpiFilter = KpiFilterType.none),
                 style: TextButton.styleFrom(
                   foregroundColor: const Color(0xFFC5A059),
                   textStyle: const TextStyle(fontWeight: FontWeight.w700),
@@ -447,6 +470,8 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                   icon: Icons.inventory_2_outlined,
                   iconColor: const Color(0xFF3B82F6),
                   isDark: isDark,
+                  isActive: _activeKpiFilter == KpiFilterType.allSkus,
+                  onTap: () => _setKpiFilter(KpiFilterType.allSkus),
                 ),
                 _kpiCard(
                   title: 'Total Stock In',
@@ -455,6 +480,8 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                   icon: Icons.add_business_outlined,
                   iconColor: const Color(0xFF10B981),
                   isDark: isDark,
+                  isActive: _activeKpiFilter == KpiFilterType.totalStockIn,
+                  onTap: () => _setKpiFilter(KpiFilterType.totalStockIn),
                 ),
                 _kpiCard(
                   title: 'Total Consumed',
@@ -463,6 +490,8 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                   icon: Icons.construction_outlined,
                   iconColor: const Color(0xFF8B5CF6),
                   isDark: isDark,
+                  isActive: _activeKpiFilter == KpiFilterType.totalConsumed,
+                  onTap: () => _setKpiFilter(KpiFilterType.totalConsumed),
                 ),
                 _kpiCard(
                   title: 'Available Stock',
@@ -471,6 +500,8 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                   icon: Icons.check_circle_outline,
                   iconColor: const Color(0xFF059669),
                   isDark: isDark,
+                  isActive: _activeKpiFilter == KpiFilterType.availableStock,
+                  onTap: () => _setKpiFilter(KpiFilterType.availableStock),
                 ),
                 _kpiCard(
                   title: "Today's Used",
@@ -479,22 +510,15 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                   icon: Icons.today_outlined,
                   iconColor: const Color(0xFFF59E0B),
                   isDark: isDark,
+                  isActive: _activeKpiFilter == KpiFilterType.todayUsed,
+                  onTap: () => _setKpiFilter(KpiFilterType.todayUsed),
                 ),
                 _kpiAlertCard(
                   lowCount: lowStockItems.length,
                   outCount: outOfStockItems.length,
-                  isActive: _filterLowStockOnly,
+                  isActive: _activeKpiFilter == KpiFilterType.lowStock,
                   isDark: isDark,
-                  onTap: () {
-                    setState(() {
-                      _filterLowStockOnly = !_filterLowStockOnly;
-                      if (_filterLowStockOnly) {
-                        _selectedCategoryCode = null;
-                        _searchQuery = '';
-                        _searchCtrl.clear();
-                      }
-                    });
-                  },
+                  onTap: () => _setKpiFilter(KpiFilterType.lowStock),
                 ),
               ],
             );
@@ -511,58 +535,111 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
     required IconData icon,
     required Color iconColor,
     required bool isDark,
+    required bool isActive,
+    required VoidCallback onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: isDark ? 0.2 : 0.1),
-                  borderRadius: BorderRadius.circular(8),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: isActive
+              ? iconColor.withValues(alpha: isDark ? 0.28 : 0.12)
+              : (isDark ? const Color(0xFF1E1B18) : Colors.white),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isActive ? iconColor : (isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0)),
+            width: isActive ? 1.5 : 1.0,
+          ),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: iconColor.withValues(alpha: isDark ? 0.35 : 0.18),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: isDark ? 0.25 : 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, size: 16, color: iconColor),
                 ),
-                child: Icon(icon, size: 16, color: iconColor),
-              ),
-              const Spacer(),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? const Color(0xFFA8A8A8) : const Color(0xFF64748B),
+                const Spacer(),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+                    color: isActive ? iconColor : (isDark ? const Color(0xFFA8A8A8) : const Color(0xFF64748B)),
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: isDark ? const Color(0xFFE8E4DC) : const Color(0xFF0F172A),
-              letterSpacing: -0.5,
+              ],
             ),
-          ),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 10,
-              color: isDark ? const Color(0xFF707070) : const Color(0xFF94A3B8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: isActive ? (isDark ? const Color(0xFFFFFFFF) : iconColor) : (isDark ? const Color(0xFFE8E4DC) : const Color(0xFF0F172A)),
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                if (isActive) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: iconColor.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'ACTIVE',
+                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: iconColor, letterSpacing: 0.5),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    isActive ? 'Filtering · Tap to reset' : subtitle,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                      color: isActive ? iconColor : (isDark ? const Color(0xFF707070) : const Color(0xFF94A3B8)),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Icon(
+                  isActive ? Icons.filter_alt : Icons.touch_app_outlined,
+                  size: 11,
+                  color: isActive ? iconColor : (isDark ? const Color(0xFF505050) : const Color(0xFFCBD5E1)),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -580,7 +657,8 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: isActive
@@ -591,6 +669,15 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
             color: isActive ? alertColor : (hasAlert ? alertColor.withValues(alpha: 0.6) : (isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0))),
             width: isActive ? 1.5 : 1.0,
           ),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: alertColor.withValues(alpha: isDark ? 0.35 : 0.18),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -621,21 +708,53 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                 ),
               ],
             ),
-            Text(
-              hasAlert ? '$lowCount Items' : 'All Healthy',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: hasAlert ? alertColor : (isDark ? const Color(0xFFE8E4DC) : const Color(0xFF0F172A)),
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  hasAlert ? '$lowCount Items' : 'All Healthy',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: hasAlert ? alertColor : (isDark ? const Color(0xFFE8E4DC) : const Color(0xFF0F172A)),
+                  ),
+                ),
+                if (isActive) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: alertColor.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'ACTIVE',
+                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: alertColor, letterSpacing: 0.5),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            Text(
-              hasAlert ? '${isActive ? "Filtering" : "Tap to filter"} · $outCount empty' : 'No low stock',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.normal,
-                color: hasAlert ? alertColor : const Color(0xFF059669),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    hasAlert ? '${isActive ? "Filtering" : "Tap to filter"} · $outCount empty' : 'No low stock',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.normal,
+                      color: hasAlert ? alertColor : const Color(0xFF059669),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Icon(
+                  isActive ? Icons.filter_alt : Icons.touch_app_outlined,
+                  size: 11,
+                  color: isActive ? alertColor : (isDark ? const Color(0xFF505050) : const Color(0xFFCBD5E1)),
+                ),
+              ],
             ),
           ],
         ),
@@ -691,7 +810,7 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
             FilledButton.icon(
               onPressed: _showAddCategoryDialog,
               icon: const Icon(Icons.add_circle_outline, size: 16),
-              label: const Text('+ New Category'),
+              label: const Text('New Category'),
               style: FilledButton.styleFrom(
                 backgroundColor: isDark ? const Color(0xFFC5A059) : const Color(0xFF2563EB),
                 foregroundColor: isDark ? const Color(0xFF161616) : Colors.white,
@@ -949,7 +1068,7 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                 });
               },
               icon: Icon(_showAddForm ? Icons.expand_less : Icons.add, size: 16),
-              label: Text(_showAddForm ? 'Close Form' : '+ Add Material'),
+              label: Text(_showAddForm ? 'Close Form' : 'Add Material'),
               style: FilledButton.styleFrom(
                 backgroundColor: isDark ? const Color(0xFFC5A059) : const Color(0xFF2563EB),
                 foregroundColor: isDark ? const Color(0xFF161616) : Colors.white,
@@ -972,7 +1091,7 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
           subtitle: 'Available inventory, usage logs, and purchase entry for this category',
           materials: categoryMaterials,
           isDark: isDark,
-          emptyMessage: 'No materials under "$categoryLabel" yet. Tap "+ Add Material" above to add the first item.',
+          emptyMessage: 'No materials under "$categoryLabel" yet. Tap "Add Material" above to add the first item.',
         ),
       ],
     );
@@ -1503,10 +1622,77 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
     );
   }
 
-  // ── Low Stock Only View ───────────────────────────────────────────────────
+  // ── KPI Filtered Inventory View ───────────────────────────────────────────
 
-  Widget _buildLowStockOnlyView(bool isDark) {
-    final endangered = _materials.where(_isLowStock).toList();
+  Widget _buildKpiFilteredView(bool isDark) {
+    List<ErpMaterial> filtered;
+    String title;
+    String subtitle;
+    String emptyMsg;
+    Color accentColor;
+    IconData headerIcon;
+
+    switch (_activeKpiFilter) {
+      case KpiFilterType.allSkus:
+        filtered = List.of(_materials);
+        title = 'All Material SKUs Catalogue';
+        subtitle = 'Complete inventory catalog of ${_materials.length} SKUs across all categories';
+        emptyMsg = 'No materials found in inventory catalogue.';
+        accentColor = const Color(0xFF3B82F6);
+        headerIcon = Icons.inventory_2_outlined;
+        break;
+
+      case KpiFilterType.totalStockIn:
+        filtered = _materials.where((m) => m.qtyTotal > 0).toList()
+          ..sort((a, b) => b.qtyTotal.compareTo(a.qtyTotal));
+        title = 'Total Inward Stock Inventory';
+        subtitle = 'Showing ${filtered.length} materials with recorded purchase/inward receipts';
+        emptyMsg = 'No inward stock recorded yet. Tap "+ Add purchase stock" on any item to log inwards.';
+        accentColor = const Color(0xFF10B981);
+        headerIcon = Icons.add_business_outlined;
+        break;
+
+      case KpiFilterType.totalConsumed:
+        filtered = _materials.where((m) => m.qtyUsed > 0).toList()
+          ..sort((a, b) => b.qtyUsed.compareTo(a.qtyUsed));
+        title = 'Site Consumed Inventory';
+        subtitle = 'Showing ${filtered.length} materials consumed across DPRs and site tasks';
+        emptyMsg = 'No materials consumed yet. Consumption is updated automatically from Daily Progress Reports.';
+        accentColor = const Color(0xFF8B5CF6);
+        headerIcon = Icons.construction_outlined;
+        break;
+
+      case KpiFilterType.availableStock:
+        filtered = _materials.where((m) => m.qtyAvailable > 0).toList()
+          ..sort((a, b) => b.qtyAvailable.compareTo(a.qtyAvailable));
+        title = 'Available On-Hand Stock';
+        subtitle = 'Showing ${filtered.length} materials ready for site allocation and issue';
+        emptyMsg = 'No stock currently available on hand. Check Stock Alerts for depleted items.';
+        accentColor = const Color(0xFF059669);
+        headerIcon = Icons.check_circle_outline;
+        break;
+
+      case KpiFilterType.todayUsed:
+        filtered = _materials.where((m) => m.qtyUsedToday > 0).toList()
+          ..sort((a, b) => b.qtyUsedToday.compareTo(a.qtyUsedToday));
+        title = "Today's Consumed Materials";
+        subtitle = 'Showing ${filtered.length} materials consumed in DPR logs created today';
+        emptyMsg = "No materials consumed today. When DPRs are submitted today, consumed items will appear here.";
+        accentColor = const Color(0xFFF59E0B);
+        headerIcon = Icons.today_outlined;
+        break;
+
+      case KpiFilterType.lowStock:
+      default:
+        filtered = _materials.where(_isLowStock).toList()
+          ..sort((a, b) => a.qtyAvailable.compareTo(b.qtyAvailable));
+        title = 'Low Stock & Depleted Alerts';
+        subtitle = 'Showing ${filtered.length} materials requiring immediate purchase reorder or site replenishment';
+        emptyMsg = 'Great news! No materials are running low or out of stock.';
+        accentColor = const Color(0xFFDC2626);
+        headerIcon = Icons.warning_amber_rounded;
+        break;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1514,9 +1700,9 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xFFD97706).withValues(alpha: isDark ? 0.2 : 0.08),
+            color: accentColor.withValues(alpha: isDark ? 0.2 : 0.08),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.4)),
+            border: Border.all(color: accentColor.withValues(alpha: 0.4)),
           ),
           child: LayoutBuilder(
             builder: (context, c) {
@@ -1527,23 +1713,23 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 22),
+                        Icon(headerIcon, color: accentColor, size: 22),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Low Stock Alert',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFFD97706)),
+                            title,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: accentColor),
                           ),
                         ),
                         TextButton(
-                          onPressed: () => setState(() => _filterLowStockOnly = false),
+                          onPressed: () => setState(() => _activeKpiFilter = KpiFilterType.none),
                           child: const Text('Back'),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Showing ${endangered.length} materials requiring reorder or replenishment',
+                      subtitle,
                       style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFA8A8A8) : const Color(0xFF64748B)),
                     ),
                   ],
@@ -1551,27 +1737,29 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
               }
               return Row(
                 children: [
-                  const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 24),
+                  Icon(headerIcon, color: accentColor, size: 24),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Low Stock & Depleted Inventory Alert',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFFD97706)),
+                        Text(
+                          title,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: accentColor),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Showing ${endangered.length} materials requiring immediate purchase reorder or site replenishment',
+                          subtitle,
                           style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFA8A8A8) : const Color(0xFF64748B)),
                         ),
                       ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => setState(() => _filterLowStockOnly = false),
-                    child: const Text('Back to Categories'),
+                  TextButton.icon(
+                    icon: const Icon(Icons.arrow_back, size: 16),
+                    label: const Text('Back to Categories'),
+                    onPressed: () => setState(() => _activeKpiFilter = KpiFilterType.none),
+                    style: TextButton.styleFrom(foregroundColor: accentColor),
                   ),
                 ],
               );
@@ -1580,11 +1768,11 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
         ),
         const SizedBox(height: 14),
         _buildMaterialsTableCard(
-          title: 'Critical Materials Checklist',
-          subtitle: 'Items at or below 20% available stock threshold',
-          materials: endangered,
+          title: title,
+          subtitle: subtitle,
+          materials: filtered,
           isDark: isDark,
-          emptyMessage: 'Great news! No materials are running low or out of stock.',
+          emptyMessage: emptyMsg,
         ),
       ],
     );

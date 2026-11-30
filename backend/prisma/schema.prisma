@@ -4290,3 +4290,80 @@ model TrackingSetting {
 
   @@map("tracking_settings")
 }
+
+// =============================================================================
+// VISITOR MANAGEMENT & FRONT DESK (100% Dynamic & Configurable)
+// =============================================================================
+
+model VisitorLog {
+  id              String    @id @default(uuid())
+  passNumber      String?   @unique @map("pass_number")
+  visitorName     String    @map("visitor_name")
+  phoneNumber     String    @map("phone_number")
+  email           String?
+  companyName     String?   @map("company_name")
+  photoUrl        String?   @map("photo_url")
+  govIdType       String?   @map("gov_id_type")
+  govIdNumber     String?   @map("gov_id_number")
+  
+  visitorType     String    @default("CLIENT") @map("visitor_type")
+  purpose         String
+  meetingLocation String?   @map("meeting_location")
+  
+  hostEmployeeId  Int       @map("host_employee_id")
+  
+  status          String    @default("CHECKED_IN") // EXPECTED, CHECKED_IN, CHECKED_OUT, REJECTED
+  checkInTime     DateTime  @default(now()) @map("check_in_time")
+  checkOutTime    DateTime? @map("check_out_time")
+  durationMinutes Int?      @map("duration_minutes")
+  
+  assetsDeclared  String?   @map("assets_declared")
+  vehicleNumber   String?   @map("vehicle_number")
+  remarks         String?
+  
+  receptionistId  String?   @map("receptionist_id")
+  subOrganization String?   @map("sub_organization")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([phoneNumber])
+  @@index([status])
+  @@index([hostEmployeeId])
+  @@index([checkInTime])
+  @@map("visitor_logs")
+}
+
+model CourierLog {
+  id              String    @id @default(uuid())
+  courierCompany  String    @map("courier_company")
+  trackingNumber  String?   @map("tracking_number")
+  senderName      String?   @map("sender_name")
+  recipientId     Int       @map("recipient_id")
+  receivedAt      DateTime  @default(now()) @map("received_at")
+  collectedAt     DateTime? @map("collected_at")
+  status          String    @default("PENDING") // PENDING, COLLECTED
+  remarks         String?
+  receivedById    String?   @map("received_by_id")
+  subOrganization String?   @map("sub_organization")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([recipientId])
+  @@index([status])
+  @@map("courier_logs")
+}
+
+model VisitorDeskConfig {
+  id                     String   @id @default(uuid())
+  subOrganization        String?  @unique @map("sub_organization")
+  requirePhoto           Boolean  @default(false) @map("require_photo")
+  requireGovtId          Boolean  @default(false) @map("require_govt_id")
+  requireVehicle         Boolean  @default(false) @map("require_vehicle")
+  overstayThresholdHours Int      @default(4) @map("overstay_threshold_hours")
+  passNumberPrefix       String   @default("NB-VIS-") @map("pass_number_prefix")
+  autoNotifyHost         Boolean  @default(true) @map("auto_notify_host")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@map("visitor_desk_configs")
+}

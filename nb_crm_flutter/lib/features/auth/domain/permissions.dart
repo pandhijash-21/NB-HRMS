@@ -712,6 +712,19 @@ class Permissions {
         hasPermission(perms, 'FIN_CRM_POST_SALES', 'WRITE');
   }
 
+  static bool canReadVisitorDesk(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    if (role != null) {
+      final r = role.toUpperCase();
+      if (r.contains('RECEPTION') || r.contains('FRONT') || r.contains('ADMIN') || r.contains('HR') || r.contains('SECURITY')) {
+        return true;
+      }
+    }
+    return hasPermission(perms, 'VISITOR_DESK', 'READ') ||
+        hasPermission(perms, 'FRONT_DESK', 'READ') ||
+        hasPermission(perms, 'VISITORS', 'READ');
+  }
+
   static bool canReadCrmVisitorDesk(PermissionMap? perms, [String? role, String? scope]) {
     // Visitor desk is purely for Real Estate / site visits and completely excluded from Finserve CRM
     if (scope == 'NB_FINSERVE') return false;

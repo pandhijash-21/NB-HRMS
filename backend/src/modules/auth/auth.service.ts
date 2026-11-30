@@ -867,7 +867,7 @@ export const authService = {
     try {
       await sendOtpEmail(email, otp, {
         subject: 'Password reset OTP',
-        heading: 'NB CRM',
+        heading: 'NB INFRA PROJECTS LTD',
         purpose: 'Password reset',
       });
     } catch (err) {

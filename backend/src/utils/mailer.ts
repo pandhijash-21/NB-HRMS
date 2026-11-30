@@ -224,7 +224,7 @@ export async function sendOtpEmail(
   }
   if (!to) return;
 
-  const heading = opts?.heading || 'NB CRM';
+  const heading = opts?.heading || 'NB INFRA PROJECTS LTD';
   const purpose = opts?.purpose || 'Email verification';
   const subject = opts?.subject || 'Email verification code';
 

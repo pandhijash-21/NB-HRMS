@@ -64,6 +64,13 @@ export const LOOKUP_CATEGORIES = [
   { key: 'PAYMENT_TERMS', label: 'Payment Terms', description: 'Quotation / PO payment terms' },
   { key: 'DPR_GRADE', label: 'DPR Grade', description: 'Grade options for daily progress report lines' },
   { key: 'DPR_STATUS', label: 'DPR Status', description: 'Not Started, In Progress, Completed, …' },
+  // Visitor Management & Front Desk
+  { key: 'VISITOR_TYPE', label: 'Visitor Type', description: 'Client, Interview, Vendor, VIP, Personal, …' },
+  { key: 'VISITOR_PURPOSE', label: 'Visit Purpose', description: 'Business Meeting, Interview, Site Inspection, …' },
+  { key: 'VISITOR_MEETING_LOCATION', label: 'Meeting Location', description: 'Boardroom, Conf Room A, HR Cabin, Lobby, …' },
+  { key: 'VISITOR_ID_TYPE', label: 'Govt ID Type', description: 'Aadhaar, PAN, Driving License, Passport, …' },
+  { key: 'COURIER_COMPANY', label: 'Courier Company', description: 'Blue Dart, DTDC, Delhivery, Amazon, …' },
+  { key: 'VISITOR_ASSET_TYPE', label: 'Visitor Asset Type', description: 'Laptop, Tools, Camera, Demo Unit, …' },
 ] as const;
 
 export type LookupCategoryKey = (typeof LOOKUP_CATEGORIES)[number]['key'];

@@ -5,6 +5,7 @@ import { ok, fail } from '../../utils/response';
 import { platformService } from './platform.service';
 import { brandingService } from './branding.service';
 import { maintenanceService } from './maintenance.service';
+import { authService } from '../auth/auth.service';
 
 export const platformRouter = Router();
 
@@ -168,6 +169,65 @@ platformRouter.get('/admins', async (_req: Request, res: Response) => {
     return res.json(ok(admins));
   } catch (err: unknown) {
     return res.status(500).json(fail(err instanceof Error ? err.message : 'Failed to list admins'));
+  }
+});
+
+/**
+ * List all admins and associated company employee accounts for Superadmin inspection & auth bypass
+ */
+platformRouter.get('/accounts', async (req: Request, res: Response) => {
+  try {
+    const companyName = typeof req.query.companyName === 'string' ? req.query.companyName : undefined;
+    const roleType = req.query.roleType as 'ALL' | 'ADMIN' | 'STAFF' | undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const limit = req.query.limit ? Math.min(Math.max(Number(req.query.limit), 1), 200) : 100;
+    const offset = req.query.offset ? Math.max(Number(req.query.offset), 0) : 0;
+
+    const result = await platformService.listAllAccounts({
+      companyName,
+      roleType,
+      search,
+      limit,
+      offset,
+    });
+    return res.json(ok(result));
+  } catch (err: unknown) {
+    return res.status(500).json(fail(err instanceof Error ? err.message : 'Failed to list accounts'));
+  }
+});
+
+/**
+ * Superadmin Auth Bypass: Login as any admin or associated user account without ID / password
+ */
+platformRouter.post('/impersonate', async (req: Request, res: Response) => {
+  try {
+    const targetUserId = req.body?.targetUserId;
+    if (!targetUserId || typeof targetUserId !== 'string') {
+      return res.status(400).json(fail('targetUserId is required'));
+    }
+    const result = await authService.impersonate(req.user!.id, targetUserId);
+    if ('error' in result) {
+      return res.status((result as { status?: number }).status || 400).json(fail((result as { error: string }).error));
+    }
+    return res.json(ok(result));
+  } catch (err: unknown) {
+    return res.status(500).json(fail(err instanceof Error ? err.message : 'Failed to impersonate user'));
+  }
+});
+
+/**
+ * Revert / exit active impersonation session
+ */
+platformRouter.post('/revert-impersonation', async (req: Request, res: Response) => {
+  try {
+    const targetUserId = req.body?.targetUserId;
+    if (!targetUserId || typeof targetUserId !== 'string') {
+      return res.status(400).json(fail('targetUserId is required'));
+    }
+    const result = await authService.revertImpersonation(req.user!.id, targetUserId);
+    return res.json(ok(result));
+  } catch (err: unknown) {
+    return res.status(500).json(fail(err instanceof Error ? err.message : 'Failed to revert impersonation'));
   }
 });
 

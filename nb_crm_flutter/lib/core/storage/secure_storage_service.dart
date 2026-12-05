@@ -30,6 +30,8 @@ class SecureStorageService {
   static const _rememberMeKey = 'remember_me';
   static const _rememberIdentifierKey = 'remember_identifier';
   static const _rememberPasswordKey = 'remember_password';
+  static const _superadminVaultTokenKey = 'superadmin_vault_token';
+  static const _superadminVaultSessionKey = 'superadmin_vault_session_json';
 
   final FlutterSecureStorage _secure;
 
@@ -201,6 +203,53 @@ class SecureStorageService {
       await (await _webPrefs()).remove(key);
     } else {
       await _secure.delete(key: key);
+    }
+  }
+
+  Future<void> saveSuperadminVault({
+    required String token,
+    required String sessionJson,
+  }) async {
+    if (kIsWeb) {
+      final prefs = await _webPrefs();
+      await prefs.setString(_superadminVaultTokenKey, token);
+      await prefs.setString(_superadminVaultSessionKey, sessionJson);
+    } else {
+      await _secure.write(key: _superadminVaultTokenKey, value: token);
+      await _secure.write(key: _superadminVaultSessionKey, value: sessionJson);
+    }
+  }
+
+  Future<({String token, String sessionJson})?> readSuperadminVault() async {
+    String? token;
+    String? sessionJson;
+    if (kIsWeb) {
+      final prefs = await _webPrefs();
+      token = prefs.getString(_superadminVaultTokenKey);
+      sessionJson = prefs.getString(_superadminVaultSessionKey);
+    } else {
+      token = await _secure.read(key: _superadminVaultTokenKey);
+      sessionJson = await _secure.read(key: _superadminVaultSessionKey);
+    }
+    if (token != null && token.isNotEmpty && sessionJson != null && sessionJson.isNotEmpty) {
+      return (token: token, sessionJson: sessionJson);
+    }
+    return null;
+  }
+
+  Future<bool> hasSuperadminVault() async {
+    final vault = await readSuperadminVault();
+    return vault != null;
+  }
+
+  Future<void> clearSuperadminVault() async {
+    if (kIsWeb) {
+      final prefs = await _webPrefs();
+      await prefs.remove(_superadminVaultTokenKey);
+      await prefs.remove(_superadminVaultSessionKey);
+    } else {
+      await _secure.delete(key: _superadminVaultTokenKey);
+      await _secure.delete(key: _superadminVaultSessionKey);
     }
   }
 }

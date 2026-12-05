@@ -67,6 +67,59 @@ class PlatformRepository {
     );
   }
 
+  Future<({int total, List<PlatformAccountUser> accounts})> listAccounts({
+    String? companyName,
+    String? roleType,
+    String? search,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    return _dio.getEnvelope<({int total, List<PlatformAccountUser> accounts})>(
+      'platform/accounts',
+      queryParameters: {
+        if (companyName != null && companyName.isNotEmpty && companyName != 'ALL')
+          'companyName': companyName,
+        if (roleType != null && roleType.isNotEmpty && roleType != 'ALL')
+          'roleType': roleType,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+        'limit': limit,
+        'offset': offset,
+      },
+      parse: (raw) {
+        if (raw is! Map) {
+          return (total: 0, accounts: <PlatformAccountUser>[]);
+        }
+        final total = raw['total'] as int? ?? 0;
+        final list = (raw['accounts'] as List? ?? [])
+            .whereType<Map>()
+            .map((m) => PlatformAccountUser.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        return (total: total, accounts: list);
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> impersonateUser(String targetUserId) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'platform/impersonate',
+      data: {'targetUserId': targetUserId},
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Expected impersonation session response');
+        return Map<String, dynamic>.from(raw);
+      },
+    );
+  }
+
+  Future<void> revertImpersonation(String targetUserId) async {
+    try {
+      await _dio.postEnvelope<void>(
+        'platform/revert-impersonation',
+        data: {'targetUserId': targetUserId},
+        parse: (_) {},
+      );
+    } catch (_) {}
+  }
+
   Future<void> resetAdminPassword(String userId, String newPassword) async {
     await _dio.postEnvelope<void>(
       'platform/admins/$userId/reset-password',

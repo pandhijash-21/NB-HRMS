@@ -30,6 +30,7 @@ import '../../features/reimbursements/data/reimbursements_repository.dart';
 import '../../features/repository/data/repository_repository.dart';
 import '../../features/salary/data/salary_repository.dart';
 import '../../features/tasks/data/tasks_repository.dart';
+import '../../features/visitors/data/visitor_repository.dart';
 
 /// Container that holds all core singleton services and repositories.
 class AppRepositories {
@@ -140,6 +141,9 @@ class AppRepositories {
         ),
         RepositoryProvider<WorkOrderRepository>(
           create: (_) => WorkOrderRepository(dioClient: dioClient),
+        ),
+        RepositoryProvider<VisitorRepository>(
+          create: (_) => VisitorRepository(dioClient: dioClient),
         ),
       ],
       child: child,

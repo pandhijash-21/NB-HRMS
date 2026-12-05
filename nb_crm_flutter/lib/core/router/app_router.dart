@@ -91,6 +91,7 @@ import '../../features/rbac/presentation/screens/admin_users_screen.dart';
 import '../../features/rbac/presentation/screens/admin_roles_screen.dart';
 import '../../features/rbac/presentation/screens/admin_role_detail_screen.dart';
 import '../../features/org_tree/presentation/screens/employee_tree_screen.dart';
+import '../../features/visitors/presentation/screens/visitor_desk_screen.dart';
 import '../../features/erp/presentation/screens/erp_home_screen.dart';
 import '../../features/erp/presentation/screens/erp_configurations_screen.dart';
 import '../../features/erp/presentation/screens/payment_terms_config_screen.dart';
@@ -672,6 +673,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               return null;
             },
             builder: (context, state) => const CrmVisitorDeskScreen(),
+          ),
+          GoRoute(
+            path: '/frontdesk/visitors',
+            builder: (context, state) => const VisitorDeskScreen(),
           ),
           GoRoute(
             path: '/org-tree',

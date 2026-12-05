@@ -624,16 +624,41 @@ class _DprFormScreenState extends State<DprFormScreen> {
   }
 
   InputDecoration _dec(String label, {bool required = false, String? hint, bool readOnly = false}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InputDecoration(
       labelText: required ? '$label *' : label,
       hintText: hint,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(
+          color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0),
+        ),
+      ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderSide: BorderSide(
+          color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(
+          color: isDark ? const Color(0xFFC5A059) : const Color(0xFF2563EB),
+          width: 1.5,
+        ),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: Color(0xFFDC2626)),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
       ),
       filled: true,
-      fillColor: readOnly ? const Color(0xFFF1F5F9) : Colors.white,
+      fillColor: isDark
+          ? (readOnly ? const Color(0xFF161412) : const Color(0xFF252220))
+          : (readOnly ? const Color(0xFFF1F5F9) : Colors.white),
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     );
@@ -1265,6 +1290,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
                                         key: ValueKey('project_$_projectId'),
                                         isExpanded: true,
                                         initialValue: _projectId,
+                                        dropdownColor: isDark ? const Color(0xFF262626) : Colors.white,
                                         decoration: _dec('Project', required: true),
                                         hint: const Text('Select Project'),
                                         items: _projects

@@ -291,3 +291,52 @@ class PlatformTrashData {
     );
   }
 }
+
+class PlatformAccountUser {
+  const PlatformAccountUser({
+    required this.id,
+    required this.username,
+    required this.companyName,
+    required this.roleName,
+    required this.isSystemAdmin,
+    required this.isActive,
+    this.lastLoginAt,
+    required this.createdAt,
+    this.employeeId,
+    required this.fullName,
+    required this.designation,
+    this.employeeCode,
+  });
+
+  final String id;
+  final String username;
+  final String companyName;
+  final String roleName;
+  final bool isSystemAdmin;
+  final bool isActive;
+  final String? lastLoginAt;
+  final String createdAt;
+  final int? employeeId;
+  final String fullName;
+  final String designation;
+  final String? employeeCode;
+
+  factory PlatformAccountUser.fromJson(Map<String, dynamic> json) {
+    return PlatformAccountUser(
+      id: json['id']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      companyName: json['companyName']?.toString() ?? 'Unassigned',
+      roleName: json['roleName']?.toString() ?? 'STAFF',
+      isSystemAdmin: json['isSystemAdmin'] == true,
+      isActive: json['isActive'] != false,
+      lastLoginAt: json['lastLoginAt']?.toString(),
+      createdAt: json['createdAt']?.toString() ?? '',
+      employeeId: json['employeeId'] is int
+          ? json['employeeId'] as int
+          : int.tryParse('${json['employeeId'] ?? ''}'),
+      fullName: json['fullName']?.toString() ?? (json['username']?.toString() ?? 'User'),
+      designation: json['designation']?.toString() ?? 'Staff',
+      employeeCode: json['employeeCode']?.toString(),
+    );
+  }
+}

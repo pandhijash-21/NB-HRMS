@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../middleware/auth';
 import { requirePermission, type PermissionAction } from '../../middleware/rbac';
@@ -76,6 +78,27 @@ async function assertCanManageTicket(req: Request, ticketId: string) {
   }
 }
 
+const getStandaloneExePath = () => {
+  const p1 = path.resolve(__dirname, '../../../public/downloads/NB-RemoteSupport.exe');
+  if (fs.existsSync(p1)) return p1;
+  const p2 = path.resolve(process.cwd(), 'public/downloads/NB-RemoteSupport.exe');
+  if (fs.existsSync(p2)) return p2;
+  return null;
+};
+
+// Standalone Remote Desktop binary (Native AnyDesk zero-streaming software)
+supportRouter.get('/agent.exe', (req: Request, res: Response) => {
+  return res.redirect('https://download.anydesk.com/AnyDesk.exe');
+});
+
+supportRouter.get('/anydesk.exe', (req: Request, res: Response) => {
+  return res.redirect('https://download.anydesk.com/AnyDesk.exe');
+});
+
+supportRouter.get('/:id/remote/agent.exe', (req: Request, res: Response) => {
+  return res.redirect('https://download.anydesk.com/AnyDesk.exe');
+});
+
 // Windows Native Support Agent endpoints (Option 1 - unauthenticated helper script & command polling)
 supportRouter.get('/:id/remote/agent.bat', (req: Request, res: Response) => {
   const ticketId = p(req.params.id);
@@ -116,6 +139,35 @@ supportRouter.get('/:id/remote/agent-status', (req: Request, res: Response) => {
   const ticketId = p(req.params.id);
   const status = supportService.getAgentStatus(ticketId);
   return res.json(ok(status));
+});
+
+const latestFrameMap = new Map<string, { buffer: Buffer; timestamp: number }>();
+
+// Upload desktop screen frame from Windows Agent (Raw binary or base64)
+supportRouter.post('/:id/remote/frame', (req: Request, res: Response) => {
+  const ticketId = p(req.params.id);
+  const chunks: Buffer[] = [];
+  req.on('data', chunk => chunks.push(chunk));
+  req.on('end', () => {
+    const buf = Buffer.concat(chunks);
+    if (buf.length > 0) {
+      latestFrameMap.set(ticketId, { buffer: buf, timestamp: Date.now() });
+      supportService.touchAgentHeartbeat(ticketId);
+    }
+    return res.json(ok({ received: buf.length }));
+  });
+});
+
+// Stream/fetch current desktop screen frame for Remote Operator canvas
+supportRouter.get('/:id/remote/frame', (req: Request, res: Response) => {
+  const ticketId = p(req.params.id);
+  const frame = latestFrameMap.get(ticketId);
+  if (!frame || Date.now() - frame.timestamp > 15000) {
+    return res.status(404).send('No active frame');
+  }
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  return res.send(frame.buffer);
 });
 
 supportRouter.use(requireAuth);
@@ -511,7 +563,19 @@ supportRouter.get('/:id/remote/active', async (req: Request, res: Response) => {
     const session = await supportService.getActiveRemoteSession(ticketId);
     if (!session) return res.json(ok(null));
 
-    // Also issue livekit token so the caller can directly connect
+    let remoteDeskId: string | null = null;
+    let remoteDeskPassword: string | null = null;
+    if (session.roomName) {
+      try {
+        const parsed = JSON.parse(session.roomName);
+        if (parsed && parsed.deskId) {
+          remoteDeskId = String(parsed.deskId);
+          remoteDeskPassword = parsed.password ? String(parsed.password) : null;
+        }
+      } catch {}
+    }
+
+    // Also issue livekit token so the caller can directly connect if needed
     let tokenData: any = null;
     try {
       tokenData = await supportService.generateRemoteToken({
@@ -524,10 +588,31 @@ supportRouter.get('/:id/remote/active', async (req: Request, res: Response) => {
     return res.json(
       ok({
         ...session,
+        remoteDeskId,
+        remoteDeskPassword,
         token: tokenData?.token ?? null,
         livekitUrl: tokenData?.livekitUrl ?? null,
       }),
     );
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message));
+  }
+});
+
+supportRouter.post('/:id/remote/credentials', async (req: Request, res: Response) => {
+  try {
+    const ticketId = p(req.params.id);
+    const deskId = String(req.body?.deskId ?? req.body?.remoteDeskId ?? '').trim();
+    if (!deskId) {
+      return res.status(400).json(fail('Desk ID is required'));
+    }
+    const password = req.body?.password ?? req.body?.remoteDeskPassword;
+    const session = await supportService.updateRemoteCredentials({
+      ticketId,
+      deskId,
+      password: password != null ? String(password) : undefined,
+    });
+    return res.json(ok(session));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));
   }

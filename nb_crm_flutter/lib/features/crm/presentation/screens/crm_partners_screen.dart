@@ -1210,9 +1210,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   }
 
   Widget _buildFilterBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-      color: Colors.white,
+      color: isDark ? const Color(0xFF1E1B18) : Colors.white,
       child: Row(
         children: [
           // Filter Tabs
@@ -1235,7 +1236,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: 'Search firm, person, email, city, RERA...',
-                hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                hintStyle: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? const Color(0xFF707070) : Colors.grey.shade400,
+                ),
                 prefixIcon: const Icon(Icons.search, size: 18),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
@@ -1249,18 +1253,24 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide(
+                    color: isDark ? const Color(0xFF3D3834) : Colors.grey.shade300,
+                  ),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide(
+                    color: isDark ? const Color(0xFF3D3834) : Colors.grey.shade300,
+                  ),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: AppColors.primaryBlue),
+                  borderSide: BorderSide(
+                    color: isDark ? const Color(0xFFC5A059) : AppColors.primaryBlue,
+                  ),
                 ),
                 filled: true,
-                fillColor: const Color(0xFFF8FAFC),
+                fillColor: isDark ? const Color(0xFF252220) : const Color(0xFFF8FAFC),
               ),
               onChanged: (val) {
                 setState(() => _searchQuery = val.trim());

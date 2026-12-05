@@ -915,6 +915,126 @@ export const platformService = {
 
     return { success: true, message: 'All tenant and client data purged successfully. Fresh clean database active.' };
   },
+
+  /**
+   * List all admin and associated company accounts for Superadmin inspection & auth bypass.
+   * Excludes the superadmin master account itself.
+   */
+  async listAllAccounts(options?: {
+    companyName?: string;
+    roleType?: 'ALL' | 'ADMIN' | 'STAFF';
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }) {
+    const { companyName, roleType = 'ALL', search, limit = 100, offset = 0 } = options ?? {};
+
+    const where: Prisma.UserWhereInput = {
+      deletedAt: null,
+    };
+
+    // Exclude superadmin accounts from account listing
+    where.NOT = {
+      OR: [
+        { username: { equals: 'superadmin', mode: 'insensitive' } },
+        { role: { name: { in: ['SUPERADMIN', 'SUPER_ADMIN'] } } },
+      ],
+    };
+
+    if (companyName && companyName !== 'ALL') {
+      where.subOrganization = companyName;
+    }
+
+    if (roleType === 'ADMIN') {
+      where.OR = [
+        { role: { name: { in: ['SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR', 'ADMIN'] } } },
+        { companyAdminGranted: true },
+      ];
+    } else if (roleType === 'STAFF') {
+      where.AND = [
+        { role: { name: { notIn: ['SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR', 'ADMIN'] } } },
+        { companyAdminGranted: false },
+      ];
+    }
+
+    if (search && search.trim().length > 0) {
+      const q = search.trim();
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          OR: [
+            { username: { contains: q, mode: 'insensitive' } },
+            { subOrganization: { contains: q, mode: 'insensitive' } },
+            {
+              employee: {
+                OR: [
+                  { generalInfo: { fullName: { contains: q, mode: 'insensitive' } } },
+                  { generalInfo: { employeeCode: { contains: q, mode: 'insensitive' } } },
+                  { generalInfo: { designation: { contains: q, mode: 'insensitive' } } },
+                ],
+              },
+            },
+          ],
+        },
+      ];
+    }
+
+    const [total, users] = await Promise.all([
+      prisma.user.count({ where }),
+      prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          username: true,
+          subOrganization: true,
+          isActive: true,
+          companyAdminGranted: true,
+          lastLoginAt: true,
+          createdAt: true,
+          role: { select: { id: true, name: true } },
+          employee: {
+            select: {
+              id: true,
+              generalInfo: {
+                select: {
+                  fullName: true,
+                  designation: true,
+                  employeeCode: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ subOrganization: 'asc' }, { createdAt: 'desc' }],
+        take: limit,
+        skip: offset,
+      }),
+    ]);
+
+    return {
+      total,
+      accounts: users.map((u) => {
+        const isSystemAdmin =
+          ['SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR', 'ADMIN'].includes(u.role?.name?.toUpperCase() ?? '') ||
+          u.companyAdminGranted;
+
+        return {
+          id: u.id,
+          username: u.username,
+          companyName: u.subOrganization || 'Unassigned',
+          roleName: u.role?.name || (isSystemAdmin ? 'SYSTEM_ADMIN' : 'STAFF'),
+          isSystemAdmin,
+          isActive: u.isActive,
+          lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
+          createdAt: u.createdAt.toISOString(),
+          employeeId: u.employee?.id ?? null,
+          fullName: u.employee?.generalInfo?.fullName ?? u.username,
+          designation: u.employee?.generalInfo?.designation ?? (isSystemAdmin ? 'System Administrator' : 'Staff'),
+          employeeCode: u.employee?.generalInfo?.employeeCode ?? null,
+        };
+      }),
+    };
+  },
 };
 
 /** Superadmin Password Verification Helper */

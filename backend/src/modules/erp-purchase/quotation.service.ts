@@ -533,6 +533,41 @@ export const quotationService = {
     const poSgst =
       quoteGstExclusive && quote.gstTaxType === 'CGST_SGST' ? Number(quote.sgstRate ?? 0) : 0;
 
+    // Default shipping = project site; billing = organisation (editable later per PO)
+    const project = quote.purchaseRequest.projectId
+      ? await prisma.erpProject.findUnique({
+          where: { id: quote.purchaseRequest.projectId },
+          select: {
+            name: true,
+            address: true,
+            landmark: true,
+            cityCode: true,
+            stateCode: true,
+            pincode: true,
+          },
+        })
+      : null;
+    const org = await prisma.organization.findFirst({
+      where: { isActive: true, deletedAt: null },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const defaultShipping = [
+      project?.name,
+      [project?.address, project?.landmark].filter(Boolean).join(', '),
+      [project?.cityCode, project?.stateCode, project?.pincode].filter(Boolean).join(' '),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const defaultBilling = [
+      org?.name,
+      [org?.address1, org?.address2].filter(Boolean).join(', '),
+      [org?.city, org?.state, org?.pinCode].filter(Boolean).join(' '),
+      org?.gstNo ? `GSTIN: ${org.gstNo}` : null,
+      org?.panNo ? `PAN: ${org.panNo}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
     const result = await prisma.$transaction(async (tx) => {
       await tx.erpPurchaseQuotation.update({
         where: { id: quotationId },
@@ -566,6 +601,8 @@ export const quotationService = {
           status: 'OPEN',
           totalAmount: dec(totalAmount),
           termsAndConditions: terms,
+          shippingAddress: defaultShipping || null,
+          billingAddress: defaultBilling || null,
           cgstRate: poCgst,
           sgstRate: poSgst,
           remarks: [

@@ -297,6 +297,8 @@ export type PoExportInput = {
     cgstRate?: number | null;
     sgstRate?: number | null;
     termsAndConditions?: unknown;
+    shippingAddress?: string | null;
+    billingAddress?: string | null;
   };
   quotation?: {
     quotationNo?: string | null;
@@ -442,11 +444,24 @@ export async function buildPurchaseOrderXlsx(
     input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
   const vendorEmail = input.vendor?.email || '';
   const shipTo =
-    [input.project?.name, input.project?.address].filter(Boolean).join('\n') || companyAddr;
+    (po.shippingAddress || '').trim() ||
+    [input.project?.name, input.project?.address].filter(Boolean).join('\n') ||
+    companyAddr;
   const terms = parseTerms(po.termsAndConditions);
   const paymentTerms =
     q?.paymentTerms || input.vendor?.paymentTerms || '';
   const deliveryDays = q?.deliveryDays;
+  const billingOverride = (po.billingAddress || '').trim();
+  const billLines = billingOverride
+    ? billingOverride.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    : [
+        companyName,
+        companyAddr,
+        org?.contactPerson ? `Contact: ${org.contactPerson}` : '',
+        org?.phone ? `Phone: ${org.phone}` : '',
+        companyGst ? `GSTIN: ${companyGst}` : '',
+        companyPan ? `PAN: ${companyPan}` : '',
+      ].filter(Boolean);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = companyName;
@@ -618,15 +633,6 @@ export async function buildPurchaseOrderXlsx(
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
     paymentTerms ? `Payment Terms: ${paymentTerms}` : '',
-  ].filter(Boolean);
-
-  const billLines = [
-    companyName,
-    companyAddr,
-    org?.contactPerson ? `Contact: ${org.contactPerson}` : '',
-    org?.phone ? `Phone: ${org.phone}` : '',
-    companyGst ? `GSTIN: ${companyGst}` : '',
-    companyPan ? `PAN: ${companyPan}` : '',
   ].filter(Boolean);
 
   const addrRows = Math.max(vendorLines.length, billLines.length, 5);
@@ -890,10 +896,23 @@ export async function buildPurchaseOrderPdf(
     input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
   const vendorEmail = input.vendor?.email || '';
   const shipTo =
-    [input.project?.name, input.project?.address].filter(Boolean).join('\n') || companyAddr;
+    (po.shippingAddress || '').trim() ||
+    [input.project?.name, input.project?.address].filter(Boolean).join('\n') ||
+    companyAddr;
   const terms = parseTerms(po.termsAndConditions);
   const paymentTerms = q?.paymentTerms || input.vendor?.paymentTerms || '';
   const deliveryDays = q?.deliveryDays;
+  const billingOverride = (po.billingAddress || '').trim();
+  const billLines = billingOverride
+    ? billingOverride.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    : [
+        companyName,
+        companyAddr,
+        org?.contactPerson ? `Contact: ${org.contactPerson}` : '',
+        org?.phone ? `Phone: ${org.phone}` : '',
+        companyGst ? `GSTIN: ${companyGst}` : '',
+        companyPan ? `PAN: ${companyPan}` : '',
+      ].filter(Boolean);
 
   const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait' });
   const chunks: Buffer[] = [];
@@ -1010,14 +1029,6 @@ export async function buildPurchaseOrderPdf(
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
     paymentTerms ? `Payment Terms: ${paymentTerms}` : '',
-  ].filter(Boolean);
-  const billLines = [
-    companyName,
-    companyAddr,
-    org?.contactPerson ? `Contact: ${org.contactPerson}` : '',
-    org?.phone ? `Phone: ${org.phone}` : '',
-    companyGst ? `GSTIN: ${companyGst}` : '',
-    companyPan ? `PAN: ${companyPan}` : '',
   ].filter(Boolean);
 
   const bodyY = blockY + 20;

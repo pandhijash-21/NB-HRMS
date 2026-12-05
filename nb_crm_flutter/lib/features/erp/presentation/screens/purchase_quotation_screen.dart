@@ -178,6 +178,140 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
   }
 
   Future<void> _printPo(String purchaseOrderId) async {
+    final repo = context.read<PurchaseRepository>();
+    ErpPurchaseOrderDetail po;
+    try {
+      po = await repo.getPurchaseOrder(purchaseOrderId);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
+    if (!mounted) return;
+
+    // Confirm addresses before final print — CS approver can edit for this PO only
+    final confirm = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Confirm addresses · ${po.poNumber}'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Before printing the Purchase Order, confirm Delivery / Shipping and Billing addresses.',
+              ),
+              const SizedBox(height: 14),
+              Text('Delivery / Shipping', style: Theme.of(ctx).textTheme.labelLarge),
+              const SizedBox(height: 4),
+              Text(
+                po.effectiveShipping.isEmpty ? '—' : po.effectiveShipping,
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Text('Billing', style: Theme.of(ctx).textTheme.labelLarge),
+              const SizedBox(height: 4),
+              Text(
+                po.effectiveBilling.isEmpty ? '—' : po.effectiveBilling,
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Need changes for this PO only?',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'edit'),
+            child: const Text('Yes, edit'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'print'),
+            child: const Text('No, print as-is'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == null || !mounted) return;
+
+    if (confirm == 'edit') {
+      final shipCtrl = TextEditingController(text: po.effectiveShipping);
+      final billCtrl = TextEditingController(text: po.effectiveBilling);
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Edit addresses · ${po.poNumber}'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: shipCtrl,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Delivery / Shipping address',
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: billCtrl,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Billing address',
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Saved on this PO only. Future prints use these addresses.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save & continue'),
+            ),
+          ],
+        ),
+      );
+      if (saved != true || !mounted) {
+        shipCtrl.dispose();
+        billCtrl.dispose();
+        return;
+      }
+      try {
+        po = await repo.updatePurchaseOrder(
+          purchaseOrderId,
+          shippingAddress: shipCtrl.text.trim(),
+          billingAddress: billCtrl.text.trim(),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        shipCtrl.dispose();
+        billCtrl.dispose();
+        return;
+      }
+      shipCtrl.dispose();
+      billCtrl.dispose();
+      if (!mounted) return;
+    }
+
     final format = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -205,19 +339,10 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
     if (format == null || !mounted) return;
 
     try {
-      final repo = context.read<PurchaseRepository>();
       final bytes = format == 'pdf'
           ? await repo.exportPurchaseOrderPdf(purchaseOrderId)
           : await repo.exportPurchaseOrderExcel(purchaseOrderId);
-      ErpPurchaseQuotation? matched;
-      for (final x in _sheet?.quotations ?? const <ErpPurchaseQuotation>[]) {
-        if (x.purchaseOrderId == purchaseOrderId) {
-          matched = x;
-          break;
-        }
-      }
-      final poNo = matched?.purchaseOrderNo ?? purchaseOrderId;
-      final safe = poNo.replaceAll(RegExp(r'[^\w.-]+'), '_');
+      final safe = po.poNumber.replaceAll(RegExp(r'[^\w.-]+'), '_');
       await downloadBytes(
         bytes,
         'PO_$safe.${format == 'pdf' ? 'pdf' : 'xlsx'}',

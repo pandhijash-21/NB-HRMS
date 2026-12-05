@@ -61,7 +61,11 @@ class ErpPurchaseOrderDetail {
     this.cgstRate = 9,
     this.sgstRate = 9,
     this.termsAndConditions = const [],
+    this.shippingAddress,
+    this.billingAddress,
     this.remarks,
+    this.project,
+    this.organization,
   });
 
   final String id;
@@ -73,10 +77,39 @@ class ErpPurchaseOrderDetail {
   final double cgstRate;
   final double sgstRate;
   final List<String> termsAndConditions;
+  final String? shippingAddress;
+  final String? billingAddress;
   final String? remarks;
+  final Map<String, dynamic>? project;
+  final Map<String, dynamic>? organization;
+
+  /// Prefer saved PO shipping; else project site fallback for the editor.
+  String get effectiveShipping {
+    final saved = shippingAddress?.trim();
+    if (saved != null && saved.isNotEmpty) return saved;
+    final p = project;
+    if (p == null) return '';
+    return [p['name'], p['address']].whereType<String>().where((s) => s.trim().isNotEmpty).join('\n');
+  }
+
+  String get effectiveBilling {
+    final saved = billingAddress?.trim();
+    if (saved != null && saved.isNotEmpty) return saved;
+    final o = organization;
+    if (o == null) return '';
+    return [
+      o['name'],
+      [o['address1'], o['address2']].whereType<String>().where((s) => s.trim().isNotEmpty).join(', '),
+      [o['city'], o['state'], o['pinCode']].whereType<String>().where((s) => s.trim().isNotEmpty).join(' '),
+      if ((o['gstNo']?.toString() ?? '').isNotEmpty) 'GSTIN: ${o['gstNo']}',
+      if ((o['panNo']?.toString() ?? '').isNotEmpty) 'PAN: ${o['panNo']}',
+    ].whereType<String>().where((s) => s.trim().isNotEmpty).join('\n');
+  }
 
   factory ErpPurchaseOrderDetail.fromJson(Map<String, dynamic> json) {
     final termsRaw = json['termsAndConditions'];
+    final project = json['project'];
+    final organization = json['organization'];
     return ErpPurchaseOrderDetail(
       id: json['id']?.toString() ?? '',
       poNumber: json['poNumber']?.toString() ?? '',
@@ -91,7 +124,11 @@ class ErpPurchaseOrderDetail {
       termsAndConditions: termsRaw is List
           ? termsRaw.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList()
           : const [],
+      shippingAddress: json['shippingAddress']?.toString(),
+      billingAddress: json['billingAddress']?.toString(),
       remarks: json['remarks']?.toString(),
+      project: project is Map ? Map<String, dynamic>.from(project) : null,
+      organization: organization is Map ? Map<String, dynamic>.from(organization) : null,
     );
   }
 }

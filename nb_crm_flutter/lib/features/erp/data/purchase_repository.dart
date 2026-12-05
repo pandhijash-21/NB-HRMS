@@ -256,6 +256,8 @@ class PurchaseRepository {
     List<String>? termsAndConditions,
     double? cgstRate,
     double? sgstRate,
+    String? shippingAddress,
+    String? billingAddress,
   }) {
     return _dio.patchEnvelope(
       'erp/purchase/orders/$id',
@@ -263,6 +265,8 @@ class PurchaseRepository {
         if (termsAndConditions != null) 'termsAndConditions': termsAndConditions,
         if (cgstRate != null) 'cgstRate': cgstRate,
         if (sgstRate != null) 'sgstRate': sgstRate,
+        if (shippingAddress != null) 'shippingAddress': shippingAddress,
+        if (billingAddress != null) 'billingAddress': billingAddress,
       },
       parse: (raw) => ErpPurchaseOrderDetail.fromJson(Map<String, dynamic>.from(raw as Map)),
     );

@@ -3256,6 +3256,10 @@ model ErpPurchaseOrder {
   totalAmount         Decimal?               @map("total_amount") @db.Decimal(16, 2)
   /// Terms & Conditions lines (JSON string array) — editable before print.
   termsAndConditions  Json?                  @map("terms_and_conditions")
+  /// Per-PO delivery / shipping address (editable by CS approver before print).
+  shippingAddress     String?                @map("shipping_address") @db.Text
+  /// Per-PO billing address (editable by CS approver before print).
+  billingAddress      String?                @map("billing_address") @db.Text
   cgstRate            Decimal?               @default(9) @map("cgst_rate") @db.Decimal(6, 2)
   sgstRate            Decimal?               @default(9) @map("sgst_rate") @db.Decimal(6, 2)
   remarks             String?                @db.Text

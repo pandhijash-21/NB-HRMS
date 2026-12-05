@@ -335,12 +335,18 @@ export const purchaseService = {
           .filter(Boolean)
           .join(', ')
       : null;
+    const org = await prisma.organization.findFirst({
+      where: { isActive: true, deletedAt: null },
+      orderBy: { sortOrder: 'asc' },
+    });
     return {
       ...po,
       totalAmount: po.totalAmount != null ? Number(po.totalAmount) : null,
       cgstRate: po.cgstRate != null ? Number(po.cgstRate) : 9,
       sgstRate: po.sgstRate != null ? Number(po.sgstRate) : 9,
       termsAndConditions: parseTerms(po.termsAndConditions),
+      shippingAddress: po.shippingAddress ?? null,
+      billingAddress: po.billingAddress ?? null,
       vendor: po.vendor
         ? {
             id: po.vendor.id,
@@ -358,6 +364,20 @@ export const purchaseService = {
         : null,
       project: project
         ? { id: project.id, name: project.name, address: projectAddress || project.name }
+        : null,
+      organization: org
+        ? {
+            name: org.name,
+            address1: org.address1,
+            address2: org.address2,
+            city: org.city,
+            state: org.state,
+            pinCode: org.pinCode,
+            gstNo: org.gstNo,
+            panNo: org.panNo,
+            contactPerson: org.contactPerson,
+            phone: org.mobileNo || org.contactNo,
+          }
         : null,
       items: po.items.map((i) => ({
         ...i,
@@ -387,6 +407,8 @@ export const purchaseService = {
       data.sgstRate = r;
     }
     if ('remarks' in body) data.remarks = str(body.remarks);
+    if ('shippingAddress' in body) data.shippingAddress = str(body.shippingAddress);
+    if ('billingAddress' in body) data.billingAddress = str(body.billingAddress);
 
     await prisma.erpPurchaseOrder.update({ where: { id }, data });
     return this.getPurchaseOrder(id);
@@ -450,6 +472,8 @@ export const purchaseService = {
         cgstRate: po.cgstRate,
         sgstRate: po.sgstRate,
         termsAndConditions: po.termsAndConditions,
+        shippingAddress: po.shippingAddress ?? null,
+        billingAddress: po.billingAddress ?? null,
       },
       quotation: po.quotation
         ? {

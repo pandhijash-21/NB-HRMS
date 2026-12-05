@@ -783,7 +783,8 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                               TextField(
                                 controller: _lines[i].remarkCtrl,
                                 decoration: const InputDecoration(
-                                  labelText: 'Remark',
+                                  labelText: 'Remark (optional)',
+                                  hintText: 'Internal note — purchase can add vendor remarks after approval',
                                   border: OutlineInputBorder(),
                                 ),
                               ),

@@ -538,7 +538,7 @@ class _SettingsTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Unique link per approved PR. Vendors verify email with OTP, see item/qty only, submit quotation. Appears in CS as usual; staff can still edit.',
+                  'Unique link per approved PR. After approval, add item remarks on Quotations, then share the link. Vendors see item/qty/remarks and submit a quotation.',
                   style: TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 8),

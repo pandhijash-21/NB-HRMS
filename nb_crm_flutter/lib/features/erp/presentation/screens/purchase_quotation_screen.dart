@@ -323,6 +323,11 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
                   children: [
                     Column(
                       children: [
+                        if (pr != null)
+                          _VendorLineRemarksCard(
+                            purchaseRequest: pr,
+                            onSaved: _load,
+                          ),
                         _VendorPortalInviteCard(purchaseRequestId: widget.purchaseRequestId),
                         Expanded(
                           child: _QuotationsTab(
@@ -357,6 +362,173 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
                     ),
                   ],
                 ),
+    );
+  }
+}
+
+/// Edit per-item remarks after PR approval — these are what vendors see on the portal link.
+class _VendorLineRemarksCard extends StatefulWidget {
+  const _VendorLineRemarksCard({
+    required this.purchaseRequest,
+    required this.onSaved,
+  });
+
+  final ErpPurchaseRequest purchaseRequest;
+  final Future<void> Function() onSaved;
+
+  @override
+  State<_VendorLineRemarksCard> createState() => _VendorLineRemarksCardState();
+}
+
+class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
+  late Map<String, TextEditingController> _ctrls;
+  bool _expanded = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncCtrls();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VendorLineRemarksCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.purchaseRequest.lines != widget.purchaseRequest.lines) {
+      for (final c in _ctrls.values) {
+        c.dispose();
+      }
+      _syncCtrls();
+    }
+  }
+
+  void _syncCtrls() {
+    _ctrls = {
+      for (final l in widget.purchaseRequest.lines)
+        if (l.id != null)
+          l.id!: TextEditingController(text: l.remark ?? ''),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await context.read<PurchaseRepository>().updateLineRemarks(
+            widget.purchaseRequest.id,
+            lines: [
+              for (final e in _ctrls.entries)
+                {
+                  'id': e.key,
+                  'remark': e.value.text.trim().isEmpty ? null : e.value.text.trim(),
+                },
+            ],
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vendor remarks saved — visible on portal link'),
+          backgroundColor: Color(0xFF0F766E),
+        ),
+      );
+      await widget.onSaved();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = widget.purchaseRequest.lines.where((l) => l.id != null).toList();
+    if (lines.isEmpty) return const SizedBox.shrink();
+    final filled = lines.where((l) => (l.remark ?? '').trim().isNotEmpty).length;
+
+    return Material(
+      color: const Color(0xFFF0FDFA),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.notes_outlined, size: 18, color: Color(0xFF0F766E)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Item remarks for vendor'
+                      '${filled > 0 ? ' ($filled set)' : ' — add before sending link'}',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                  ),
+                  Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'These remarks are shown to vendors on the quotation portal (e.g. Any ISI brand).',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 10),
+                  for (final l in lines) ...[
+                    Text(
+                      '${l.itemName} · Qty ${l.qty}${l.unitCode != null ? ' ${l.unitCode}' : ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _ctrls[l.id!],
+                      decoration: const InputDecoration(
+                        labelText: 'Remark for vendor',
+                        hintText: 'e.g. Any ISI brand',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _save,
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.save_outlined, size: 18),
+                      label: Text(_saving ? 'Saving…' : 'Save remarks'),
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F766E)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -612,6 +784,7 @@ class _QuotationsTab extends StatelessWidget {
                 money.format(q.displayFinal),
                 if (q.gstMode == 'EXCLUSIVE') 'GST excl.',
                 if (q.freightMode == 'EXCLUSIVE') 'Freight excl.',
+                if (q.freightGstApplicable) 'GST on freight',
                 if (q.deliveryDays != null) '${q.deliveryDays}d',
                 if (q.rating != null) '★ ${q.rating}',
                 if (q.purchaseOrderNo != null) 'PO ${q.purchaseOrderNo}',
@@ -688,13 +861,21 @@ class _ComparisonTab extends StatelessWidget {
     // Collect unique PR line keys for rows
     final lineKeys = <String>[];
     final lineLabels = <String, String>{};
+    final prRemarkById = {
+      for (final l in sheet.purchaseRequest.lines)
+        if (l.id != null && (l.remark?.trim().isNotEmpty ?? false)) l.id!: l.remark!.trim(),
+    };
     for (final q in quotes) {
       for (final l in q.lines) {
         final key = l.purchaseRequestLineId ?? '${l.itemName}|${l.materialId ?? ''}';
         if (!lineKeys.contains(key)) {
           lineKeys.add(key);
+          final remark = l.purchaseRequestLineId != null
+              ? prRemarkById[l.purchaseRequestLineId]
+              : null;
           lineLabels[key] =
-              '${l.itemName}${l.unitCode != null ? ' (${l.unitCode})' : ''} · Qty ${l.qty}';
+              '${l.itemName}${l.unitCode != null ? ' (${l.unitCode})' : ''} · Qty ${l.qty}'
+              '${remark != null ? '\nRemark: $remark' : ''}';
         }
       }
     }
@@ -805,7 +986,7 @@ class _ComparisonTab extends StatelessWidget {
                 for (final q in quotes)
                   DataCell(Text(
                     q.freightMode == 'EXCLUSIVE'
-                        ? 'Extra ${money.format(q.freightAmount)}'
+                        ? 'Extra ${money.format(q.freightAmount)}${q.freightGstApplicable ? ' (GST on freight)' : ''}'
                         : 'Inclusive',
                   )),
               ],
@@ -883,6 +1064,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   String _gstMode = 'INCLUSIVE';
   String _gstTaxType = 'CGST_SGST'; // CGST_SGST | IGST
   String _freightMode = 'INCLUSIVE';
+  bool _freightGstApplicable = false;
   String? _paymentTerms;
   List<ErpContractor> _vendors = [];
   late List<ErpPurchaseQuotationLine> _lines;
@@ -902,6 +1084,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     _gstTaxType = e?.gstTaxType == 'IGST' ? 'IGST' : 'CGST_SGST';
     _vendorStateCode = e?.vendorStateCode;
     _freightMode = e?.freightMode ?? 'INCLUSIVE';
+    _freightGstApplicable = e?.freightGstApplicable ?? false;
     _paymentTerms = e?.paymentTerms;
     _cgstRateCtrl = TextEditingController(
       text: e?.cgstRate != null && e!.cgstRate! > 0 ? e.cgstRate!.toString() : '2.5',
@@ -975,21 +1158,26 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   double get _igstRate => double.tryParse(_igstRateCtrl.text.trim()) ?? 0;
   double get _freightAmt => double.tryParse(_freightAmtCtrl.text.trim()) ?? 0;
 
+  bool get _gstOnFreight =>
+      _gstMode == 'EXCLUSIVE' && _freightMode == 'EXCLUSIVE' && _freightGstApplicable;
+  double get _freightAdd => _freightMode == 'EXCLUSIVE' ? _freightAmt : 0;
+  double get _taxableBase =>
+      _gstOnFreight ? double.parse((_subtotal + _freightAdd).toStringAsFixed(2)) : _subtotal;
   double get _cgstAmount =>
       _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
-          ? double.parse(((_subtotal * _cgstRate) / 100).toStringAsFixed(2))
+          ? double.parse(((_taxableBase * _cgstRate) / 100).toStringAsFixed(2))
           : 0;
   double get _sgstAmount =>
       _gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST'
-          ? double.parse(((_subtotal * _sgstRate) / 100).toStringAsFixed(2))
+          ? double.parse(((_taxableBase * _sgstRate) / 100).toStringAsFixed(2))
           : 0;
   double get _igstAmount =>
       _gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST'
-          ? double.parse(((_subtotal * _igstRate) / 100).toStringAsFixed(2))
+          ? double.parse(((_taxableBase * _igstRate) / 100).toStringAsFixed(2))
           : 0;
-  double get _freightAdd => _freightMode == 'EXCLUSIVE' ? _freightAmt : 0;
-  double get _finalAmount =>
-      double.parse((_subtotal + _cgstAmount + _sgstAmount + _igstAmount + _freightAdd)
+  double get _finalAmount => _gstOnFreight
+      ? double.parse((_taxableBase + _cgstAmount + _sgstAmount + _igstAmount).toStringAsFixed(2))
+      : double.parse((_subtotal + _cgstAmount + _sgstAmount + _igstAmount + _freightAdd)
           .toStringAsFixed(2));
 
   void _setTaxTypeFromState(String? stateCode) {
@@ -1067,6 +1255,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
         'igstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST' ? _igstRate : null,
         'freightMode': _freightMode,
         'freightAmount': _freightAmt,
+        'freightGstApplicable': _freightMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
         'paymentTerms': _paymentTerms,
         'deliveryDays':
             _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
@@ -1216,6 +1405,24 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                             '${_lines[i].brand != null ? ' · ${_lines[i].brand}' : ''}',
                             style: const TextStyle(fontSize: 12),
                           ),
+                          Builder(builder: (_) {
+                            final prLine = widget.purchaseRequest.lines
+                                .where((l) => l.id == _lines[i].purchaseRequestLineId)
+                                .firstOrNull;
+                            final remark = prLine?.remark?.trim();
+                            if (remark == null || remark.isEmpty) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Remark: $remark',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.teal.shade800,
+                                ),
+                              ),
+                            );
+                          }),
                           const SizedBox(height: 8),
                           TextFormField(
                             initialValue: _lines[i].rate == 0 ? '' : _lines[i].rate.toString(),
@@ -1358,6 +1565,35 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                     ],
                     onChanged: (_) => setState(() {}),
                   ),
+                  if (_gstMode == 'EXCLUSIVE') ...[
+                    const SizedBox(height: 10),
+                    const Text('GST on freight', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Do not add GST on freight'),
+                          selected: !_freightGstApplicable,
+                          onSelected: (_) => setState(() => _freightGstApplicable = false),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Add GST on freight'),
+                          selected: _freightGstApplicable,
+                          onSelected: (_) => setState(() => _freightGstApplicable = true),
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        _freightGstApplicable
+                            ? 'GST calculated on (subtotal + freight)'
+                            : 'GST on subtotal only, then freight added',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 16),
                 lookupDropdown(
@@ -1409,14 +1645,16 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text('Subtotal: ${money.format(_subtotal)}'),
+                      if (_freightMode == 'EXCLUSIVE')
+                        Text('Freight: ${money.format(_freightAdd)}'),
+                      if (_gstOnFreight)
+                        Text('Taxable (subtotal + freight): ${money.format(_taxableBase)}'),
                       if (_gstMode == 'EXCLUSIVE' && _gstTaxType == 'CGST_SGST') ...[
                         Text('CGST: ${money.format(_cgstAmount)}'),
                         Text('SGST: ${money.format(_sgstAmount)}'),
                       ],
                       if (_gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST')
                         Text('IGST: ${money.format(_igstAmount)}'),
-                      if (_freightMode == 'EXCLUSIVE')
-                        Text('Freight: ${money.format(_freightAdd)}'),
                       const SizedBox(height: 4),
                       Text(
                         'Final amount: ${money.format(_finalAmount)}',

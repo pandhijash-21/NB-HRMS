@@ -46,26 +46,15 @@ class _DprFormScreenState extends State<DprFormScreen> {
   List<MultiDraftSummary> _savedDrafts = [];
   bool _isAutoSaving = false;
 
-  // Draft line
+  // Header selection
   String? _contractorId;
   String? _activityId;
   /// Multi-select work details (subtasks) under the chosen activity.
   final Set<String> _selectedSubtaskIds = {};
-  String? _towerId; // null after clear; '__ALL__' for all blocks
-  int? _floorNo; // null unset; -1 = ALL floors
-  String? _unitId; // null unset; '__ALL__' = ALL units
-  String? _unitCode;
-  final _consumedCtrl = TextEditingController();
-  String? _gradeCode;
-  final _remarksCtrl = TextEditingController();
-  String? _statusCode;
-  final _completionCtrl = TextEditingController();
-  DateTime? _actualStart;
-  DateTime? _actualEnd;
+  /// Per selected task: location, grade, remarks, labour, etc.
+  final Map<String, _PerTaskDraft> _taskDrafts = {};
 
   List<ErpDprMaterialLine> _draftMaterials = [];
-  /// Labour added on the main DPR form via dropdown (not the resource tabs).
-  List<ErpDprLabourLine> _draftLabour = [];
   List<ErpDprMachineLine> _draftMachines = [];
   final List<ErpDprLine> _lines = [];
   String? _editingDprId;
@@ -83,7 +72,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
   final Map<String, List<ErpProjectTower>> _projectTowers = {};
   bool _loadingInitial = true;
 
-  int _resourceTab = 0; // 0 material, 1 machinery (labour is on main form)
+  int _resourceTab = 0; // 0 material, 1 machinery
   bool _saving = false;
   FormDraftInfo? _draftInfo;
 
@@ -91,13 +80,37 @@ class _DprFormScreenState extends State<DprFormScreen> {
   static const _allFloor = -1;
   static const _allUnit = '__ALL__';
 
+  void _attachDraftListeners(_PerTaskDraft draft) {
+    draft.consumedCtrl.addListener(_autoSaveDraft);
+    draft.remarksCtrl.addListener(_autoSaveDraft);
+    draft.completionCtrl.addListener(_autoSaveDraft);
+  }
+
+  void _disposeAllTaskDrafts() {
+    for (final d in _taskDrafts.values) {
+      d.dispose();
+    }
+    _taskDrafts.clear();
+  }
+
+  /// Create drafts for newly selected task ids; dispose+remove deselected.
+  void _syncTaskDrafts() {
+    final removeIds = _taskDrafts.keys.where((id) => !_selectedSubtaskIds.contains(id)).toList();
+    for (final id in removeIds) {
+      _taskDrafts.remove(id)?.dispose();
+    }
+    for (final id in _selectedSubtaskIds) {
+      if (_taskDrafts.containsKey(id)) continue;
+      final draft = _PerTaskDraft();
+      _attachDraftListeners(draft);
+      _taskDrafts[id] = draft;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _editingDprId = widget.dprId;
-    _remarksCtrl.addListener(_autoSaveDraft);
-    _consumedCtrl.addListener(_autoSaveDraft);
-    _completionCtrl.addListener(_autoSaveDraft);
     _erpSub = AppEventBus.instance.on<ErpRealtimeEvent>().listen((e) {
       if (_editingDprId == null) return;
       if (e.module != 'dpr' && e.module != 'erp' && e.module != 'store-inward') return;
@@ -137,18 +150,11 @@ class _DprFormScreenState extends State<DprFormScreen> {
       'contractorId': _contractorId,
       'activityId': _activityId,
       'subtaskIds': _selectedSubtaskIds.toList(),
-      'towerId': _towerId,
-      'floorNo': _floorNo,
-      'unitId': _unitId,
-      'unitCode': _unitCode,
-      'consumed': _consumedCtrl.text.trim(),
-      'gradeCode': _gradeCode,
-      'remarks': _remarksCtrl.text.trim(),
-      'statusCode': _statusCode,
-      'completion': _completionCtrl.text.trim(),
+      'taskDrafts': {
+        for (final e in _taskDrafts.entries) e.key: e.value.toJson(),
+      },
       'lines': _lines.map((l) => l.toJson()).toList(),
       'draftMaterials': _draftMaterials.map((m) => m.toJson()).toList(),
-      'draftLabour': _draftLabour.map((l) => l.toJson()).toList(),
       'draftMachines': _draftMachines.map((m) => m.toJson()).toList(),
     };
 
@@ -229,6 +235,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
     }
     _contractorId = d['contractorId'] as String?;
     _activityId = d['activityId'] as String?;
+    _disposeAllTaskDrafts();
     _selectedSubtaskIds
       ..clear()
       ..addAll(
@@ -236,15 +243,52 @@ class _DprFormScreenState extends State<DprFormScreen> {
             ? (d['subtaskIds'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty)
             : (d['subtaskId'] != null ? [d['subtaskId'].toString()] : const <String>[]),
       );
-    _towerId = d['towerId'] as String?;
-    _floorNo = d['floorNo'] as int?;
-    _unitId = d['unitId'] as String?;
-    _unitCode = d['unitCode'] as String?;
-    if (d['consumed'] != null) _consumedCtrl.text = d['consumed'].toString();
-    _gradeCode = d['gradeCode'] as String?;
-    if (d['remarks'] != null) _remarksCtrl.text = d['remarks'].toString();
-    _statusCode = d['statusCode'] as String?;
-    if (d['completion'] != null) _completionCtrl.text = d['completion'].toString();
+
+    final legacyTowerId = d['towerId'] as String?;
+    final legacyFloorNo = d['floorNo'] is int ? d['floorNo'] as int : int.tryParse('${d['floorNo'] ?? ''}');
+    final legacyUnitId = d['unitId'] as String?;
+    final legacyUnitCode = d['unitCode'] as String?;
+    final legacyGradeCode = d['gradeCode'] as String?;
+    final legacyStatusCode = d['statusCode'] as String?;
+    final legacyConsumed = d['consumed']?.toString();
+    final legacyRemarks = d['remarks']?.toString();
+    final legacyCompletion = d['completion']?.toString();
+    List<ErpDprLabourLine> legacyLabour = const [];
+    if (d['draftLabour'] is List) {
+      try {
+        legacyLabour = (d['draftLabour'] as List)
+            .map((l) => ErpDprLabourLine.fromJson(l as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+    }
+
+    final rawTaskDrafts = d['taskDrafts'];
+    final taskDraftMap = rawTaskDrafts is Map
+        ? Map<String, dynamic>.from(rawTaskDrafts)
+        : <String, dynamic>{};
+
+    for (final id in _selectedSubtaskIds) {
+      _PerTaskDraft draft;
+      final raw = taskDraftMap[id];
+      if (raw is Map) {
+        draft = _PerTaskDraft.fromJson(Map<String, dynamic>.from(raw));
+      } else {
+        // Migrate old global tower/floor/etc into each selected task draft.
+        draft = _PerTaskDraft()
+          ..towerId = legacyTowerId
+          ..floorNo = legacyFloorNo
+          ..unitId = legacyUnitId
+          ..unitCode = legacyUnitCode
+          ..gradeCode = legacyGradeCode
+          ..statusCode = legacyStatusCode
+          ..labour = List.of(legacyLabour);
+        if (legacyConsumed != null) draft.consumedCtrl.text = legacyConsumed;
+        if (legacyRemarks != null) draft.remarksCtrl.text = legacyRemarks;
+        if (legacyCompletion != null) draft.completionCtrl.text = legacyCompletion;
+      }
+      _attachDraftListeners(draft);
+      _taskDrafts[id] = draft;
+    }
 
     if (d['lines'] is List) {
       try {
@@ -256,13 +300,6 @@ class _DprFormScreenState extends State<DprFormScreen> {
     if (d['draftMaterials'] is List) {
       try {
         _draftMaterials = (d['draftMaterials'] as List).map((m) => ErpDprMaterialLine.fromJson(m as Map<String, dynamic>)).toList();
-      } catch (_) {}
-    }
-    if (d['draftLabour'] is List) {
-      try {
-        _draftLabour = (d['draftLabour'] as List)
-            .map((l) => ErpDprLabourLine.fromJson(l as Map<String, dynamic>))
-            .toList();
       } catch (_) {}
     }
     if (d['draftMachines'] is List) {
@@ -297,15 +334,8 @@ class _DprFormScreenState extends State<DprFormScreen> {
       _contractorId = null;
       _activityId = null;
       _selectedSubtaskIds.clear();
-      _towerId = null;
-      _floorNo = null;
-      _unitId = null;
-      _unitCode = null;
-      _consumedCtrl.clear();
-      _remarksCtrl.clear();
-      _completionCtrl.clear();
+      _disposeAllTaskDrafts();
       _draftMaterials = [];
-      _draftLabour = [];
       _draftMachines = [];
     });
     FormDraftService.instance.setActiveMultiDraftId('erp_dpr', _currentDraftId);
@@ -572,9 +602,11 @@ class _DprFormScreenState extends State<DprFormScreen> {
   Future<void> _onProjectChanged(String? pId) async {
     setState(() {
       _projectId = pId;
-      _towerId = null;
-      _floorNo = null;
-      _unitId = null;
+      for (final draft in _taskDrafts.values) {
+        draft.towerId = null;
+        draft.floorNo = null;
+        draft.unitId = null;
+      }
     });
     _autoSaveDraft();
     if (pId != null) {
@@ -587,9 +619,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
     _erpSub?.cancel();
     if (_editingDprId == null) _autoSaveDraft(immediate: true);
     _createdByCtrl.dispose();
-    _consumedCtrl.dispose();
-    _remarksCtrl.dispose();
-    _completionCtrl.dispose();
+    _disposeAllTaskDrafts();
     super.dispose();
   }
 
@@ -614,9 +644,9 @@ class _DprFormScreenState extends State<DprFormScreen> {
     return _projectTowers[_projectId] ?? const [];
   }
 
-  List<int> get _floors {
-    if (_towerId == null) return const [];
-    if (_towerId == _allTower) {
+  List<int> _floorsFor(String? towerId) {
+    if (towerId == null) return const [];
+    if (towerId == _allTower) {
       final set = <int>{};
       for (final t in _towers) {
         set.addAll(towerFloorNumbers(t));
@@ -624,18 +654,18 @@ class _DprFormScreenState extends State<DprFormScreen> {
       final list = set.toList()..sort();
       return list;
     }
-    final tower = _towers.where((t) => t.id == _towerId).firstOrNull;
+    final tower = _towers.where((t) => t.id == towerId).firstOrNull;
     if (tower == null) return const [];
     return towerFloorNumbers(tower);
   }
 
-  List<ErpProjectUnit> get _units {
+  List<ErpProjectUnit> _unitsFor(String? towerId, int? floorNo) {
     Iterable<ErpProjectUnit> all = _towers.expand((t) => t.units);
-    if (_towerId != null && _towerId != _allTower) {
-      all = all.where((u) => u.towerId == _towerId);
+    if (towerId != null && towerId != _allTower) {
+      all = all.where((u) => u.towerId == towerId);
     }
-    if (_floorNo != null && _floorNo != _allFloor) {
-      all = all.where((u) => u.floorNo == _floorNo);
+    if (floorNo != null && floorNo != _allFloor) {
+      all = all.where((u) => u.floorNo == floorNo);
     }
     return all.toList();
   }
@@ -653,19 +683,8 @@ class _DprFormScreenState extends State<DprFormScreen> {
       _contractorId = null;
       _activityId = null;
       _selectedSubtaskIds.clear();
-      _towerId = null;
-      _floorNo = null;
-      _unitId = null;
-      _unitCode = null;
-      _consumedCtrl.clear();
-      _gradeCode = null;
-      _remarksCtrl.clear();
-      _statusCode = null;
-      _completionCtrl.clear();
-      _actualStart = null;
-      _actualEnd = null;
+      _disposeAllTaskDrafts();
       _draftMaterials = [];
-      _draftLabour = [];
       _draftMachines = [];
     });
   }
@@ -717,7 +736,6 @@ class _DprFormScreenState extends State<DprFormScreen> {
     }
     final contractorId = _contractorId?.trim();
     final activityId = _activityId?.trim();
-    final unitCode = _unitCode?.trim();
     if (contractorId == null || contractorId.isEmpty) {
       _toast('Agency is required');
       return;
@@ -726,73 +744,86 @@ class _DprFormScreenState extends State<DprFormScreen> {
       _toast('Activity is required');
       return;
     }
-    if (unitCode == null || unitCode.isEmpty) {
-      _toast('Unit (UOM) is required');
+    final selectedSubtasks = _subtasks.where((s) => _selectedSubtaskIds.contains(s.id)).toList();
+    if (selectedSubtasks.isEmpty) {
+      _toast('Select at least one task');
       return;
     }
-    final consumed = double.tryParse(_consumedCtrl.text.trim()) ?? 0;
-    final completion = double.tryParse(_completionCtrl.text.trim());
-    if (completion == null) {
-      _toast('Total task completion % is required');
-      return;
+    for (final s in selectedSubtasks) {
+      final draft = _taskDrafts[s.id];
+      if (draft == null) {
+        _toast('Missing draft for ${s.name}');
+        return;
+      }
+      final completion = double.tryParse(draft.completionCtrl.text.trim());
+      if (completion == null) {
+        _toast('Completion % is required for ${s.name}');
+        return;
+      }
     }
+
     final contractor = _contractors.where((c) => c.id == contractorId).firstOrNull;
     final activity = _activities.where((a) => a.id == activityId).firstOrNull;
-    final selectedSubtasks = _subtasks.where((s) => _selectedSubtaskIds.contains(s.id)).toList();
-    // One DPR line covering all selected work details for this activity.
-    final taskName = selectedSubtasks.isEmpty
-        ? null
-        : selectedSubtasks.map((s) => s.name).join(', ');
-    final primarySubtaskId = selectedSubtasks.length == 1 ? selectedSubtasks.first.id : null;
-    String? towerName;
-    if (_towerId == _allTower) {
-      towerName = 'ALL';
-    } else if (_towerId != null) {
-      towerName = _towers.where((t) => t.id == _towerId).firstOrNull?.name;
-    }
-    String? unitLabel;
-    String? unitId;
-    if (_unitId == _allUnit) {
-      unitLabel = 'ALL';
-      unitId = null;
-    } else if (_unitId != null) {
-      unitId = _unitId;
-      unitLabel = _units.where((u) => u.id == _unitId).firstOrNull?.unitNo;
-    }
-    final floorNo = _floorNo; // may be -1 for ALL
 
     setState(() {
-      _lines.add(
-        ErpDprLine(
-          contractorId: contractorId,
-          contractorName: contractor?.name,
-          activityId: activityId,
-          activityName: activity?.name,
-          subtaskId: primarySubtaskId,
-          taskName: taskName,
-          towerId: _towerId == _allTower ? null : _towerId,
-          towerName: towerName,
-          floorNo: floorNo,
-          unitId: unitId,
-          unitLabel: unitLabel,
-          unitCode: unitCode,
-          consumedQty: consumed,
-          gradeCode: _gradeCode,
-          remarks: _remarksCtrl.text.trim().isEmpty ? null : _remarksCtrl.text.trim(),
-          statusCode: _statusCode,
-          completionPct: completion,
-          actualStartDate: _actualStart,
-          actualEndDate: _actualEnd,
-          materials: List.of(_draftMaterials),
-          labour: List.of(_draftLabour),
-          machines: List.of(_draftMachines),
-        ),
-      );
+      var isFirst = true;
+      for (final s in selectedSubtasks) {
+        final draft = _taskDrafts[s.id]!;
+        final unitCode = draft.unitCode?.trim();
+        final consumed = double.tryParse(draft.consumedCtrl.text.trim()) ?? 0;
+        final completion = double.tryParse(draft.completionCtrl.text.trim())!;
+
+        String? towerName;
+        if (draft.towerId == _allTower) {
+          towerName = 'ALL';
+        } else if (draft.towerId != null) {
+          towerName = _towers.where((t) => t.id == draft.towerId).firstOrNull?.name;
+        }
+
+        String? unitLabel;
+        String? unitId;
+        if (draft.unitId == _allUnit) {
+          unitLabel = 'ALL';
+          unitId = null;
+        } else if (draft.unitId != null) {
+          unitId = draft.unitId;
+          unitLabel = _unitsFor(draft.towerId, draft.floorNo).where((u) => u.id == draft.unitId).firstOrNull?.unitNo;
+        }
+
+        _lines.add(
+          ErpDprLine(
+            contractorId: contractorId,
+            contractorName: contractor?.name,
+            activityId: activityId,
+            activityName: activity?.name,
+            subtaskId: s.id,
+            taskName: s.name,
+            towerId: draft.towerId == _allTower ? null : draft.towerId,
+            towerName: towerName,
+            floorNo: draft.floorNo,
+            unitId: unitId,
+            unitLabel: unitLabel,
+            unitCode: (unitCode == null || unitCode.isEmpty) ? null : unitCode,
+            consumedQty: consumed,
+            gradeCode: draft.gradeCode,
+            remarks: draft.remarksCtrl.text.trim().isEmpty ? null : draft.remarksCtrl.text.trim(),
+            statusCode: draft.statusCode,
+            completionPct: completion,
+            actualStartDate: draft.actualStart,
+            actualEndDate: draft.actualEnd,
+            // Shared materials/machines only on first line to avoid double-counting.
+            materials: isFirst ? List.of(_draftMaterials) : const [],
+            labour: List.of(draft.labour),
+            machines: isFirst ? List.of(_draftMachines) : const [],
+          ),
+        );
+        isFirst = false;
+      }
     });
     _clearDraft();
     _autoSaveDraft();
     _toast(selectedSubtasks.length > 1
-        ? 'Task added with ${selectedSubtasks.length} work details'
+        ? 'Added ${selectedSubtasks.length} tasks'
         : 'Task added');
   }
 
@@ -845,7 +876,9 @@ class _DprFormScreenState extends State<DprFormScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> _addLabourDialog() async {
+  Future<void> _addLabourDialog(String taskId) async {
+    final draft = _taskDrafts[taskId];
+    if (draft == null) return;
     var labour = List<ErpLabour>.from(_labour);
     String? selectedId;
     final qtyCtrl = TextEditingController(text: '0');
@@ -901,8 +934,8 @@ class _DprFormScreenState extends State<DprFormScreen> {
       return;
     }
     setState(() {
-      _draftLabour = [
-        ..._draftLabour,
+      draft.labour = [
+        ...draft.labour,
         ErpDprLabourLine(
           labourId: lb.id,
           name: lb.name,
@@ -1254,10 +1287,13 @@ class _DprFormScreenState extends State<DprFormScreen> {
                         const SizedBox(height: 12),
                         _card(
                           isDark,
-                          child: Column(
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
                             children: [
-                              _grid([
-                                _loadingInitial
+                              SizedBox(
+                                width: 280,
+                                child: _loadingInitial
                                     ? const LinearProgressIndicator()
                                     : VendorDropdownWithCreate(
                                         value: _contractorId,
@@ -1279,7 +1315,10 @@ class _DprFormScreenState extends State<DprFormScreen> {
                                           _autoSaveDraft();
                                         },
                                       ),
-                                _loadingInitial
+                              ),
+                              SizedBox(
+                                width: 280,
+                                child: _loadingInitial
                                     ? const LinearProgressIndicator()
                                     : ActivityDropdownWithCreate(
                                         value: _activityId,
@@ -1290,35 +1329,21 @@ class _DprFormScreenState extends State<DprFormScreen> {
                                         onChanged: (v) => setState(() {
                                           _activityId = v;
                                           _selectedSubtaskIds.clear();
+                                          _disposeAllTaskDrafts();
                                           _autoSaveDraft();
                                         }),
                                         onActivityCreated: (created) => setState(() {
                                           _activities = [..._activities, created];
                                           _activityId = created.id;
                                           _selectedSubtaskIds.clear();
+                                          _disposeAllTaskDrafts();
                                           _autoSaveDraft();
                                         }),
                                       ),
-                                DropdownButtonFormField<String>(
-                                  key: ValueKey('tower_$_towerId'),
-                                  isExpanded: true,
-                                  initialValue: _towerId,
-                                  decoration: _dec('Property Block'),
-                                  hint: const Text('Select Block'),
-                                  items: [
-                                    const DropdownMenuItem(value: _allTower, child: Text('ALL')),
-                                    ..._towers.map((t) => DropdownMenuItem(value: t.id, child: Text(t.name))),
-                                  ],
-                                  onChanged: _projectId == null
-                                      ? null
-                                      : (v) => setState(() {
-                                            _towerId = v;
-                                            _floorNo = null;
-                                            _unitId = null;
-                                            _autoSaveDraft();
-                                          }),
-                                ),
-                                InputDecorator(
+                              ),
+                              SizedBox(
+                                width: 420,
+                                child: InputDecorator(
                                   decoration: _dec('Tasks / Work Details'),
                                   child: _activityId == null
                                       ? Text('Select activity first', style: TextStyle(color: Theme.of(context).hintColor))
@@ -1338,135 +1363,18 @@ class _DprFormScreenState extends State<DprFormScreen> {
                                                       } else {
                                                         _selectedSubtaskIds.remove(s.id);
                                                       }
+                                                      _syncTaskDrafts();
                                                       _autoSaveDraft();
                                                     }),
                                                   ),
                                               ],
                                             ),
                                 ),
-                              ]),
-                              const SizedBox(height: 12),
-                              _grid([
-                                DropdownButtonFormField<int>(
-                                  key: ValueKey('floor_$_floorNo'),
-                                  isExpanded: true,
-                                  initialValue: _floorNo,
-                                  decoration: _dec('Property Floor'),
-                                  hint: const Text('Select Floor'),
-                                  items: [
-                                    const DropdownMenuItem(value: _allFloor, child: Text('ALL')),
-                                    ..._floors.map((f) => DropdownMenuItem(value: f, child: Text('Floor $f'))),
-                                  ],
-                                  onChanged: _towerId == null
-                                      ? null
-                                      : (v) => setState(() {
-                                            _floorNo = v;
-                                            _unitId = null;
-                                            _autoSaveDraft();
-                                          }),
-                                ),
-                                DropdownButtonFormField<String>(
-                                  key: ValueKey('unit_$_unitId'),
-                                  isExpanded: true,
-                                  initialValue: _unitId,
-                                  decoration: _dec('Property Unit'),
-                                  hint: const Text('Select Unit'),
-                                  items: [
-                                    const DropdownMenuItem(value: _allUnit, child: Text('ALL')),
-                                    ..._units.map((u) => DropdownMenuItem(value: u.id, child: Text(u.unitNo))),
-                                  ],
-                                  onChanged: _towerId == null
-                                      ? null
-                                      : (v) => setState(() {
-                                            _unitId = v;
-                                            _autoSaveDraft();
-                                          }),
-                                ),
-                                lookupDropdown(
-                                  context: context,
-                                  category: DprLookupKeys.measurementUnit,
-                                  label: 'Unit',
-                                  value: _unitCode,
-                                  required: true,
-                                  onChanged: (v) => setState(() {
-                                    _unitCode = v;
-                                    _autoSaveDraft();
-                                  }),
-                                ),
-                                TextFormField(
-                                  controller: _consumedCtrl,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                                  decoration: _dec("Today's Consumed Work Qty", hint: 'Optional'),
-                                ),
-                              ]),
-                              const SizedBox(height: 12),
-                              _grid([
-                                lookupDropdown(
-                                  context: context,
-                                  category: DprLookupKeys.grade,
-                                  label: 'Grade',
-                                  value: _gradeCode,
-                                  onChanged: (v) => setState(() {
-                                    _gradeCode = v;
-                                    _autoSaveDraft();
-                                  }),
-                                ),
-                                TextFormField(
-                                  controller: _remarksCtrl,
-                                  maxLines: 2,
-                                  decoration: _dec('Remarks', hint: 'Enter Remark'),
-                                ),
-                                lookupDropdown(
-                                  context: context,
-                                  category: DprLookupKeys.status,
-                                  label: 'Status',
-                                  value: _statusCode,
-                                  onChanged: (v) => setState(() {
-                                    _statusCode = v;
-                                    _autoSaveDraft();
-                                  }),
-                                ),
-                                TextFormField(
-                                  controller: _completionCtrl,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: _dec('Total Task Completion(%)', required: true, hint: 'Enter Completion Percentage'),
-                                ),
-                              ]),
-                              const SizedBox(height: 12),
-                              _grid([
-                                InkWell(
-                                  onTap: () => _pickDate(apply: (d) => _actualStart = d, initial: _actualStart),
-                                  child: InputDecorator(
-                                    decoration: _dec('Actual Start Date', readOnly: true),
-                                    child: Text(_actualStart == null ? 'Select Start Date' : _df.format(_actualStart!)),
-                                  ),
-                                ),
-                                InkWell(
-                                  onTap: () => _pickDate(apply: (d) => _actualEnd = d, initial: _actualEnd),
-                                  child: InputDecorator(
-                                    decoration: _dec('Actual End Date', readOnly: true),
-                                    child: Text(_actualEnd == null ? 'Select End Date' : _df.format(_actualEnd!)),
-                                  ),
-                                ),
-                                InputDecorator(
-                                  decoration: _dec('Material Rate', readOnly: true),
-                                  child: const Text('No'),
-                                ),
-                                InputDecorator(
-                                  decoration: _dec('Labour Rate', readOnly: true),
-                                  child: const Text('No'),
-                                ),
-                                InputDecorator(
-                                  decoration: _dec('Machine Rate', readOnly: true),
-                                  child: const Text('No'),
-                                ),
-                              ]),
+                              ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        _labourMainSection(isDark),
+                        ..._selectedTaskCards(isDark),
                         const SizedBox(height: 16),
                         _resourceSection(isDark),
                         const SizedBox(height: 16),
@@ -1536,18 +1444,179 @@ class _DprFormScreenState extends State<DprFormScreen> {
     );
   }
 
-  Widget _labourMainSection(bool isDark) {
+  List<Widget> _selectedTaskCards(bool isDark) {
+    final out = <Widget>[];
+    for (final s in _subtasks.where((x) => _selectedSubtaskIds.contains(x.id))) {
+      final draft = _taskDrafts[s.id];
+      if (draft == null) continue;
+      out.add(const SizedBox(height: 12));
+      out.add(_perTaskCard(isDark, s, draft));
+    }
+    return out;
+  }
+
+  Widget _perTaskCard(bool isDark, ErpActivitySubtask task, _PerTaskDraft draft) {
+    final floors = _floorsFor(draft.towerId);
+    final units = _unitsFor(draft.towerId, draft.floorNo);
     return _card(
       isDark,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(task.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          const SizedBox(height: 12),
+          _grid([
+            DropdownButtonFormField<String>(
+              key: ValueKey('tower_${task.id}_${draft.towerId}'),
+              isExpanded: true,
+              initialValue: draft.towerId,
+              decoration: _dec('Property Block'),
+              hint: const Text('Select Block'),
+              items: [
+                const DropdownMenuItem(value: _allTower, child: Text('ALL')),
+                ..._towers.map((t) => DropdownMenuItem(value: t.id, child: Text(t.name))),
+              ],
+              onChanged: _projectId == null
+                  ? null
+                  : (v) => setState(() {
+                        draft.towerId = v;
+                        draft.floorNo = null;
+                        draft.unitId = null;
+                        _autoSaveDraft();
+                      }),
+            ),
+            DropdownButtonFormField<int>(
+              key: ValueKey('floor_${task.id}_${draft.floorNo}'),
+              isExpanded: true,
+              initialValue: draft.floorNo,
+              decoration: _dec('Property Floor'),
+              hint: const Text('Select Floor'),
+              items: [
+                const DropdownMenuItem(value: _allFloor, child: Text('ALL')),
+                ...floors.map((f) => DropdownMenuItem(value: f, child: Text('Floor $f'))),
+              ],
+              onChanged: draft.towerId == null
+                  ? null
+                  : (v) => setState(() {
+                        draft.floorNo = v;
+                        draft.unitId = null;
+                        _autoSaveDraft();
+                      }),
+            ),
+            DropdownButtonFormField<String>(
+              key: ValueKey('unit_${task.id}_${draft.unitId}'),
+              isExpanded: true,
+              initialValue: draft.unitId,
+              decoration: _dec('Property Unit'),
+              hint: const Text('Select Unit'),
+              items: [
+                const DropdownMenuItem(value: _allUnit, child: Text('ALL')),
+                ...units.map((u) => DropdownMenuItem(value: u.id, child: Text(u.unitNo))),
+              ],
+              onChanged: draft.towerId == null
+                  ? null
+                  : (v) => setState(() {
+                        draft.unitId = v;
+                        _autoSaveDraft();
+                      }),
+            ),
+            lookupDropdown(
+              context: context,
+              category: DprLookupKeys.measurementUnit,
+              label: 'Unit',
+              value: draft.unitCode,
+              required: false,
+              onChanged: (v) => setState(() {
+                draft.unitCode = v;
+                _autoSaveDraft();
+              }),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          _grid([
+            TextFormField(
+              controller: draft.consumedCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              decoration: _dec("Today's Consumed Work Qty", hint: 'Optional'),
+            ),
+            lookupDropdown(
+              context: context,
+              category: DprLookupKeys.grade,
+              label: 'Grade',
+              value: draft.gradeCode,
+              onChanged: (v) => setState(() {
+                draft.gradeCode = v;
+                _autoSaveDraft();
+              }),
+            ),
+            TextFormField(
+              controller: draft.remarksCtrl,
+              maxLines: 2,
+              decoration: _dec('Remarks', hint: 'Enter Remark'),
+            ),
+            lookupDropdown(
+              context: context,
+              category: DprLookupKeys.status,
+              label: 'Status',
+              value: draft.statusCode,
+              onChanged: (v) => setState(() {
+                draft.statusCode = v;
+                _autoSaveDraft();
+              }),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          _grid([
+            TextFormField(
+              controller: draft.completionCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('Total Task Completion(%)', required: true, hint: 'Enter Completion Percentage'),
+            ),
+            InkWell(
+              onTap: () => _pickDate(
+                apply: (d) {
+                  draft.actualStart = d;
+                },
+                initial: draft.actualStart,
+              ),
+              child: InputDecorator(
+                decoration: _dec('Actual Start Date', readOnly: true),
+                child: Text(draft.actualStart == null ? 'Select Start Date' : _df.format(draft.actualStart!)),
+              ),
+            ),
+            InkWell(
+              onTap: () => _pickDate(
+                apply: (d) {
+                  draft.actualEnd = d;
+                },
+                initial: draft.actualEnd,
+              ),
+              child: InputDecorator(
+                decoration: _dec('Actual End Date', readOnly: true),
+                child: Text(draft.actualEnd == null ? 'Select End Date' : _df.format(draft.actualEnd!)),
+              ),
+            ),
+            InputDecorator(
+              decoration: _dec('Material Rate', readOnly: true),
+              child: const Text('No'),
+            ),
+            InputDecorator(
+              decoration: _dec('Labour Rate', readOnly: true),
+              child: const Text('No'),
+            ),
+            InputDecorator(
+              decoration: _dec('Machine Rate', readOnly: true),
+              child: const Text('No'),
+            ),
+          ]),
+          const SizedBox(height: 16),
           Row(
             children: [
-              const Text('Labour', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              const Text('Labour', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
               const Spacer(),
               FilledButton.icon(
-                onPressed: _addLabourDialog,
+                onPressed: () => _addLabourDialog(task.id),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('Add Labour'),
                 style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1e3a5f)),
@@ -1555,8 +1624,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          const SizedBox(height: 12),
-          _labourDraftTable(),
+          _labourDraftTable(draft),
         ],
       ),
     );
@@ -1656,8 +1724,8 @@ class _DprFormScreenState extends State<DprFormScreen> {
     );
   }
 
-  Widget _labourDraftTable() {
-    if (_draftLabour.isEmpty) {
+  Widget _labourDraftTable(_PerTaskDraft draft) {
+    if (draft.labour.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(12),
         child: Text('No labour added yet. Use Add Labour and pick a type from the dropdown.'),
@@ -1675,18 +1743,18 @@ class _DprFormScreenState extends State<DprFormScreen> {
           DataColumn(label: Text('ACTION')),
         ],
         rows: [
-          for (var i = 0; i < _draftLabour.length; i++)
+          for (var i = 0; i < draft.labour.length; i++)
             DataRow(
               cells: [
                 DataCell(Text('${i + 1}')),
-                DataCell(Text(_draftLabour[i].name)),
-                DataCell(Text(_draftLabour[i].unitCode ?? '—')),
-                DataCell(Text(_draftLabour[i].consumedQty.toStringAsFixed(2))),
-                DataCell(Text(_draftLabour[i].remarks ?? '—')),
+                DataCell(Text(draft.labour[i].name)),
+                DataCell(Text(draft.labour[i].unitCode ?? '—')),
+                DataCell(Text(draft.labour[i].consumedQty.toStringAsFixed(2))),
+                DataCell(Text(draft.labour[i].remarks ?? '—')),
                 DataCell(IconButton(
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () {
-                    setState(() => _draftLabour = [..._draftLabour]..removeAt(i));
+                    setState(() => draft.labour = [...draft.labour]..removeAt(i));
                     _autoSaveDraft();
                   },
                 )),
@@ -1846,6 +1914,67 @@ class _DprFormScreenState extends State<DprFormScreen> {
         );
       },
     );
+  }
+}
+
+class _PerTaskDraft {
+  _PerTaskDraft();
+
+  String? towerId;
+  int? floorNo;
+  String? unitId;
+  String? unitCode;
+  String? gradeCode;
+  String? statusCode;
+  DateTime? actualStart;
+  DateTime? actualEnd;
+  final TextEditingController consumedCtrl = TextEditingController();
+  final TextEditingController remarksCtrl = TextEditingController();
+  final TextEditingController completionCtrl = TextEditingController();
+  List<ErpDprLabourLine> labour = [];
+
+  Map<String, dynamic> toJson() => {
+        'towerId': towerId,
+        'floorNo': floorNo,
+        'unitId': unitId,
+        'unitCode': unitCode,
+        'gradeCode': gradeCode,
+        'statusCode': statusCode,
+        'consumed': consumedCtrl.text.trim(),
+        'remarks': remarksCtrl.text.trim(),
+        'completion': completionCtrl.text.trim(),
+        'actualStart': actualStart?.toIso8601String(),
+        'actualEnd': actualEnd?.toIso8601String(),
+        'labour': labour.map((l) => l.toJson()).toList(),
+      };
+
+  factory _PerTaskDraft.fromJson(Map<String, dynamic> json) {
+    final draft = _PerTaskDraft()
+      ..towerId = json['towerId'] as String?
+      ..floorNo = json['floorNo'] is int ? json['floorNo'] as int : int.tryParse('${json['floorNo'] ?? ''}')
+      ..unitId = json['unitId'] as String?
+      ..unitCode = json['unitCode'] as String?
+      ..gradeCode = json['gradeCode'] as String?
+      ..statusCode = json['statusCode'] as String?
+      ..actualStart = json['actualStart'] != null ? DateTime.tryParse(json['actualStart'].toString()) : null
+      ..actualEnd = json['actualEnd'] != null ? DateTime.tryParse(json['actualEnd'].toString()) : null;
+    if (json['consumed'] != null) draft.consumedCtrl.text = json['consumed'].toString();
+    if (json['remarks'] != null) draft.remarksCtrl.text = json['remarks'].toString();
+    if (json['completion'] != null) draft.completionCtrl.text = json['completion'].toString();
+    if (json['labour'] is List) {
+      try {
+        draft.labour = (json['labour'] as List)
+            .map((l) => ErpDprLabourLine.fromJson(l as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+    }
+    return draft;
+  }
+
+  void dispose() {
+    consumedCtrl.dispose();
+    remarksCtrl.dispose();
+    completionCtrl.dispose();
   }
 }
 

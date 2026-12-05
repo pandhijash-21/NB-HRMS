@@ -57,6 +57,17 @@ dprRouter.get('/:id/export.xlsx', requireAuth, requirePermission('DPR', 'READ'),
   }
 });
 
+dprRouter.get('/:id/export.pdf', requireAuth, requirePermission('DPR', 'READ'), async (req, res) => {
+  try {
+    const { buffer, fileName } = await dprService.exportDailyReportPdf(p(req.params.id));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    return res.send(buffer);
+  } catch (e: unknown) {
+    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to export DPR PDF'));
+  }
+});
+
 dprRouter.get('/:id', requireAuth, requirePermission('DPR', 'READ'), async (req, res) => {
   try {
     return res.json(ok(await dprService.getById(p(req.params.id))));

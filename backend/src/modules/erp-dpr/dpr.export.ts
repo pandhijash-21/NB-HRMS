@@ -1,98 +1,13 @@
-import * as xlsx from 'xlsx';
+import ExcelJS from 'exceljs';
+import PDFDocument from 'pdfkit';
 
-/** Manpower trade columns matching September_DPR_NBLT_2026.xlsx */
-export const DPR_MANPOWER_TRADES = [
-  'Mason',
-  'Labour',
-  'Reinforcement',
-  'Threading',
-  'Shuttering',
-  'Carpenter',
-  'Plumber',
-  'Polish',
-  'Flooring',
-  'Helper',
-  'Fabrication',
-  'Gypsum plaster',
-  'Painter',
-  'Water Proofing',
-  'Electrician',
-  'Aluminium',
-] as const;
-
-type Trade = (typeof DPR_MANPOWER_TRADES)[number];
-
-const TRADE_ALIASES: Array<{ trade: Trade; match: RegExp }> = [
-  { trade: 'Mason', match: /mason|mistry|brick/i },
-  { trade: 'Reinforcement', match: /reinforc|steel\s*bind|re[- ]?bar|bar\s*bend|steel/i },
-  { trade: 'Threading', match: /thread/i },
-  { trade: 'Shuttering', match: /shutter|form\s*work|centering/i },
-  { trade: 'Carpenter', match: /carpent|furniture/i },
-  { trade: 'Plumber', match: /plumb|pipe\s*fit/i },
-  { trade: 'Polish', match: /polish/i },
-  { trade: 'Flooring', match: /floor|tiling|tile/i },
-  { trade: 'Helper', match: /helper|unskilled|naka/i },
-  { trade: 'Fabrication', match: /fabricat|welding/i },
-  { trade: 'Gypsum plaster', match: /gypsum|ceiling|false\s*ceil/i },
-  { trade: 'Painter', match: /paint|colour|color/i },
-  { trade: 'Water Proofing', match: /water\s*proof|waterproof/i },
-  { trade: 'Electrician', match: /electric|wiring|el\.?\s*work/i },
-  { trade: 'Aluminium', match: /alumini|alu[- ]?work|glazing/i },
-  { trade: 'Labour', match: /labour|labor|skilled|manpower|worker/i },
-];
-
-function mapLabourToTrade(name: string): Trade {
+/** Normalize labour label to Skilled / Unskilled when possible; else keep name. */
+export function labourCategory(name: string): string {
   const n = String(name || '').trim();
   if (!n) return 'Labour';
-  for (const a of TRADE_ALIASES) {
-    if (a.match.test(n)) return a.trade;
-  }
-  return 'Labour';
-}
-
-function emptyTrades(): Record<Trade, number> {
-  const o = {} as Record<Trade, number>;
-  for (const t of DPR_MANPOWER_TRADES) o[t] = 0;
-  return o;
-}
-
-function blockLabel(line: {
-  towerName?: string | null;
-  floorNo?: number | null;
-  unitLabel?: string | null;
-}): string {
-  const floorPart =
-    line.floorNo === -1
-      ? 'ALL Floors'
-      : line.floorNo != null
-        ? `Floor ${line.floorNo}`
-        : null;
-  const parts = [line.towerName, floorPart, line.unitLabel].filter(Boolean);
-  return parts.length ? parts.join(' / ') : 'Site';
-}
-
-function workDetail(line: {
-  taskName?: string | null;
-  remarks?: string | null;
-  unitCode?: string | null;
-  consumedQty?: unknown;
-  completionPct?: unknown;
-  statusCode?: string | null;
-  gradeCode?: string | null;
-}): string {
-  const bits: string[] = [];
-  if (line.taskName) bits.push(String(line.taskName));
-  if (line.remarks) bits.push(String(line.remarks));
-  const qty = Number(line.consumedQty ?? 0);
-  if (qty || line.unitCode) {
-    bits.push(`Qty ${qty}${line.unitCode ? ` ${line.unitCode}` : ''}`);
-  }
-  if (line.completionPct != null && line.completionPct !== '') {
-    bits.push(`Completion ${Number(line.completionPct)}%`);
-  }
-  if (line.gradeCode) bits.push(`Grade ${line.gradeCode}`);
-  if (line.statusCode) bits.push(String(line.statusCode));
-  return bits.join('\n');
+  if (/unskilled|helper|naka/i.test(n)) return 'Unskilled';
+  if (/skilled|^labour$|^labor$/i.test(n)) return 'Skilled';
+  return n;
 }
 
 function fmtDate(d: Date | string): string {
@@ -108,6 +23,24 @@ function sheetNameForDate(d: Date | string): string {
   const dt = d instanceof Date ? d : new Date(d);
   if (Number.isNaN(dt.getTime())) return 'DPR';
   return String(dt.getUTCDate()).padStart(2, '0');
+}
+
+function siteLabel(projectName?: string | null): string {
+  return (projectName || 'Site').trim() || 'Site';
+}
+
+function blockLabel(line: { towerName?: string | null }): string {
+  return line.towerName?.trim() || '—';
+}
+
+function floorLabel(line: { floorNo?: number | null }): string {
+  if (line.floorNo === -1) return 'ALL';
+  if (line.floorNo == null) return '—';
+  return String(line.floorNo);
+}
+
+function unitLabel(line: { unitLabel?: string | null }): string {
+  return line.unitLabel?.trim() || '—';
 }
 
 export type DprMaterialReportRow = {
@@ -127,7 +60,7 @@ export type DprMaterialReportRow = {
   qcStatus?: string;
 };
 
-type DprExportSource = {
+export type DprExportSource = {
   dprNo: string;
   reportDate: Date;
   createdByName?: string | null;
@@ -170,81 +103,205 @@ type DprExportSource = {
   }>;
 };
 
+const thinBorder: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF334155' } },
+  left: { style: 'thin', color: { argb: 'FF334155' } },
+  bottom: { style: 'thin', color: { argb: 'FF334155' } },
+  right: { style: 'thin', color: { argb: 'FF334155' } },
+};
+
+const headerFill: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF1E3A5F' },
+};
+const sectionFill: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF0F766E' },
+};
+const totalFill: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFDBEAFE' },
+};
+const altRowFill: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFF8FAFC' },
+};
+
+function styleHeaderRow(row: ExcelJS.Row, colCount: number) {
+  row.height = 28;
+  for (let c = 1; c <= colCount; c++) {
+    const cell = row.getCell(c);
+    cell.fill = headerFill;
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = thinBorder;
+  }
+}
+
+function collectLabourCats(dpr: DprExportSource): string[] {
+  const set = new Set<string>();
+  for (const line of dpr.lines || []) {
+    for (const lb of line.labour || []) {
+      const qty = Number(lb.consumedQty ?? 0);
+      if (qty <= 0) continue;
+      set.add(labourCategory(String(lb.name || '')));
+    }
+  }
+  // Prefer Skilled then Unskilled first when present
+  const preferred = ['Skilled', 'Unskilled'];
+  const ordered: string[] = [];
+  for (const p of preferred) {
+    if (set.has(p)) {
+      ordered.push(p);
+      set.delete(p);
+    }
+  }
+  ordered.push(...[...set].sort((a, b) => a.localeCompare(b)));
+  if (ordered.length === 0) ordered.push('Skilled', 'Unskilled');
+  return ordered;
+}
+
 /**
- * Build an .xlsx Daily Report matching the legacy September_DPR_NBLT layout.
+ * Daily Report Excel — Site → Block → Floor → Unit → Activity → Task + labour cats.
  */
-export function buildDprDailyReportXlsx(dpr: DprExportSource): { buffer: Buffer; fileName: string } {
-  const projectName = dpr.project?.name || 'Project';
-  const rows: any[][] = [];
+export async function buildDprDailyReportXlsx(
+  dpr: DprExportSource,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const projectName = siteLabel(dpr.project?.name);
+  const labourCats = collectLabourCats(dpr);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'NB CRM';
+  wb.created = new Date();
+  const ws = wb.addWorksheet(sheetNameForDate(dpr.reportDate), {
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
 
-  // Row 1–2 header
-  rows.push([projectName]);
-  rows.push([` DAILY REPORT  —  ${fmtDate(dpr.reportDate)}  —  ${dpr.dprNo}`]);
-
-  // Row 3 headers
-  const header = [
-    'BLOCK\n NO.',
-    'CONTRACTOR \nNAME',
-    'ACTIVITY',
-    'WORK DETAIL',
-    '',
-    '',
-    ...DPR_MANPOWER_TRADES,
+  const baseHeaders = [
+    'Site',
+    'Block',
+    'Floor',
+    'Unit',
+    'Agency',
+    'Activity',
+    'Task',
   ];
-  rows.push(header);
+  const headers = [
+    ...baseHeaders,
+    ...labourCats,
+    'Completion %',
+    'Status',
+    'Grade',
+    'Remarks',
+  ];
+  const colCount = headers.length;
 
-  const totals = emptyTrades();
+  ws.mergeCells(1, 1, 1, colCount);
+  const title = ws.getCell(1, 1);
+  title.value = projectName;
+  title.font = { bold: true, size: 16, color: { argb: 'FF1E3A5F' } };
+  title.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 26;
+
+  ws.mergeCells(2, 1, 2, colCount);
+  const sub = ws.getCell(2, 1);
+  sub.value = `DAILY REPORT  —  ${fmtDate(dpr.reportDate)}  —  ${dpr.dprNo}${
+    dpr.createdByName ? `  —  By ${dpr.createdByName}` : ''
+  }`;
+  sub.font = { bold: true, size: 11 };
+  sub.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 22;
+
+  const headerRow = ws.addRow(headers);
+  styleHeaderRow(headerRow, colCount);
+
+  const labourTotals: Record<string, number> = {};
+  for (const c of labourCats) labourTotals[c] = 0;
+  let totalManpower = 0;
+  let dataRowIdx = 0;
 
   for (const line of dpr.lines || []) {
-    const trades = emptyTrades();
+    const cats: Record<string, number> = {};
+    for (const c of labourCats) cats[c] = 0;
     for (const lb of line.labour || []) {
       const qty = Number(lb.consumedQty ?? 0);
       if (!qty) continue;
-      const trade = mapLabourToTrade(String(lb.name || ''));
-      trades[trade] += qty;
-      totals[trade] += qty;
+      const cat = labourCategory(String(lb.name || ''));
+      if (cats[cat] == null) cats[cat] = 0;
+      cats[cat] += qty;
+      if (labourTotals[cat] == null) labourTotals[cat] = 0;
+      labourTotals[cat] += qty;
+      totalManpower += qty;
     }
-    rows.push([
+
+    const values = [
+      projectName,
       blockLabel(line),
+      floorLabel(line),
+      unitLabel(line),
       line.contractorName || '',
       line.activityName || '',
-      workDetail(line),
-      '',
-      '',
-      ...DPR_MANPOWER_TRADES.map((t) => (trades[t] ? trades[t] : '')),
-    ]);
+      line.taskName || '',
+      ...labourCats.map((c) => (cats[c] ? cats[c] : '')),
+      line.completionPct != null && line.completionPct !== ''
+        ? Number(line.completionPct)
+        : '',
+      line.statusCode || '',
+      line.gradeCode || '',
+      line.remarks || '',
+    ];
+    const row = ws.addRow(values);
+    dataRowIdx += 1;
+    row.eachCell((cell) => {
+      cell.border = thinBorder;
+      cell.alignment = { vertical: 'middle', wrapText: true };
+      if (dataRowIdx % 2 === 0) cell.fill = altRowFill;
+    });
   }
 
-  const totalManpower = Object.values(totals).reduce((s, n) => s + n, 0);
-
-  rows.push([
-    `${projectName.toUpperCase()}`,
+  const totalRow = ws.addRow([
+    projectName.toUpperCase(),
     '',
     '',
-    ' Total Manpower',
     '',
+    '',
+    '',
+    'TOTAL MANPOWER',
+    ...labourCats.map((c) => labourTotals[c] || 0),
     totalManpower,
-    ...DPR_MANPOWER_TRADES.map((t) => totals[t] || 0),
+    '',
+    '',
+    '',
   ]);
+  totalRow.eachCell((cell) => {
+    cell.border = thinBorder;
+    cell.fill = totalFill;
+    cell.font = { bold: true };
+  });
 
-  rows.push([]);
-  rows.push(['MATERIAL CONSUMPTION']);
-  rows.push([
-    'MATERIAL',
-    'DISCRIPTION',
-    'OPENING STOCK',
-    'TODAY\n RECEIVE',
-    'DAILY\nCONSUMPTION',
-    'CLOSING\nSTOCK',
-    'UNIT',
-    '',
-    '',
-    '',
-    '',
-    'REMARKS',
+  // Material consumption
+  ws.addRow([]);
+  const matTitle = ws.addRow(['MATERIAL CONSUMPTION']);
+  ws.mergeCells(matTitle.number, 1, matTitle.number, Math.min(8, colCount));
+  matTitle.getCell(1).fill = sectionFill;
+  matTitle.getCell(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  matTitle.getCell(1).border = thinBorder;
+
+  const matHeader = ws.addRow([
+    'Material',
+    'Description',
+    'Opening',
+    'Today Receive',
+    'Daily Consumption',
+    'Closing',
+    'Unit',
+    'Remarks',
   ]);
+  styleHeaderRow(matHeader, 8);
 
-  // Material consumption = DPR-logged usage only (not Store inward / challan qty)
   type MatAgg = {
     itemName: string;
     description: string;
@@ -253,7 +310,6 @@ export function buildDprDailyReportXlsx(dpr: DprExportSource): { buffer: Buffer;
     remarks: string;
   };
   const matMap = new Map<string, MatAgg>();
-
   for (const line of dpr.lines || []) {
     for (const m of line.materials || []) {
       const name = String(m.itemName || '').trim();
@@ -284,27 +340,34 @@ export function buildDprDailyReportXlsx(dpr: DprExportSource): { buffer: Buffer;
   }
 
   if (matMap.size === 0) {
-    rows.push(['—', 'No materials logged on this DPR', '', '', '', '', '', '', '', '', '', '']);
+    const empty = ws.addRow(['—', 'No materials logged on this DPR', '', '', '', '', '', '']);
+    empty.eachCell((c) => {
+      c.border = thinBorder;
+    });
   } else {
     for (const m of matMap.values()) {
-      rows.push([
+      const r = ws.addRow([
         m.itemName,
         m.description,
-        '', // opening
-        '', // today receive — Store inward is listed separately under MATERIAL REPORT
+        '',
+        '',
         m.consumed || '',
-        '', // closing
+        '',
         m.unit,
-        '',
-        '',
-        '',
-        '',
         m.remarks,
       ]);
+      r.eachCell((c) => {
+        c.border = thinBorder;
+      });
     }
   }
 
-  rows.push(['MACHINARY']);
+  // Machinery
+  const macTitle = ws.addRow(['MACHINERY']);
+  ws.mergeCells(macTitle.number, 1, macTitle.number, 7);
+  macTitle.getCell(1).fill = sectionFill;
+  macTitle.getCell(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+
   type MacAgg = { itemName: string; unit: string; hours: number; remarks: string };
   const macMap = new Map<string, MacAgg>();
   for (const line of dpr.lines || []) {
@@ -315,9 +378,8 @@ export function buildDprDailyReportXlsx(dpr: DprExportSource): { buffer: Buffer;
       const qty = Number(m.consumedQty ?? 0);
       const unit = String(m.unitCode || 'Hour');
       const existing = macMap.get(key);
-      if (existing) {
-        existing.hours += qty;
-      } else {
+      if (existing) existing.hours += qty;
+      else {
         macMap.set(key, {
           itemName: name,
           unit,
@@ -327,152 +389,236 @@ export function buildDprDailyReportXlsx(dpr: DprExportSource): { buffer: Buffer;
       }
     }
   }
-
   if (macMap.size === 0) {
-    rows.push(['—', '', '', '', '', '', 'Hour']);
+    const r = ws.addRow(['—', '', '', '', '', '', 'Hour']);
+    r.eachCell((c) => {
+      c.border = thinBorder;
+    });
   } else {
     for (const m of macMap.values()) {
-      rows.push([m.itemName, m.remarks, '', '', m.hours || '', '', m.unit]);
+      const r = ws.addRow([m.itemName, m.remarks, '', '', m.hours || '', '', m.unit]);
+      r.eachCell((c) => {
+        c.border = thinBorder;
+      });
     }
   }
 
-  rows.push([]);
-  rows.push([
-    'STORE  INCHARGE : ',
-    '',
-    '',
-    '',
-    '',
-    'ENGINEER ( E ) : ',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    'ENGINEER ( E ) : ',
-  ]);
+  // Material report (store inwards)
+  ws.addRow([]);
+  const mrTitle = ws.addRow(['MATERIAL REPORT (Store inwards / challans)']);
+  ws.mergeCells(mrTitle.number, 1, mrTitle.number, 10);
+  mrTitle.getCell(1).fill = sectionFill;
+  mrTitle.getCell(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
 
-  // MATERIAL REPORT — Store inward challans for this date/project
-  rows.push([]);
-  rows.push(['MATERIAL REPORT']);
-  rows.push([
-    'SR.\nNO.',
-    'DATE',
-    'SITE',
-    'NAME OF SUPPLIER',
-    '',
-    'CHALLAN\nBILL NO.',
-    'MATERIAL',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    'DETAIL/\nGRADE',
-    '',
-    '',
-    'VEHICLE NO.',
-    '',
-    '',
-    'TIME',
-    'QTY',
-    'UNIT',
+  const mrHeader = ws.addRow([
+    'Sr',
+    'Date',
+    'Site',
+    'Supplier',
+    'Challan',
+    'Material',
+    'Detail/Grade',
+    'Vehicle',
+    'Time',
+    'Qty',
+    'Unit',
   ]);
+  styleHeaderRow(mrHeader, 11);
 
   const challanRows = dpr.materialReport?.rows || [];
   if (!challanRows.length) {
-    rows.push(['—', '', '', 'No store inwards / challans for this date', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
+    const r = ws.addRow(['—', '', '', 'No store inwards for this date', '', '', '', '', '', '', '']);
+    r.eachCell((c) => {
+      c.border = thinBorder;
+    });
   } else {
-    for (const r of challanRows) {
-      rows.push([
-        r.srNo,
-        r.date,
-        r.site,
-        r.supplierName,
-        '',
-        r.challanNumber || '',
-        r.material,
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        r.detailGrade || '',
-        '',
-        '',
-        r.vehicleNo || '',
-        '',
-        '',
-        r.time || '',
-        r.qtyAccepted ?? r.qtyReceived ?? '',
-        r.unitCode || '',
+    for (const row of challanRows) {
+      const r = ws.addRow([
+        row.srNo,
+        row.date,
+        row.site,
+        row.supplierName,
+        row.challanNumber || '',
+        row.material,
+        row.detailGrade || '',
+        row.vehicleNo || '',
+        row.time || '',
+        row.qtyAccepted ?? row.qtyReceived ?? '',
+        row.unitCode || '',
       ]);
+      r.eachCell((c) => {
+        c.border = thinBorder;
+      });
     }
   }
 
-  rows.push([]);
-  rows.push([
-    'STORE  INCHARGE : ',
-    '',
-    '',
-    '',
-    '',
-    'ENGINEER ( E ) : ',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    'ENGINEER ( E ) : ',
-  ]);
-
+  ws.addRow([]);
+  ws.addRow(['STORE INCHARGE :', '', '', 'ENGINEER (E) :', '', '', '', 'ENGINEER (E) :']);
   if (dpr.remarks) {
-    rows.push([]);
-    rows.push(['REMARKS', dpr.remarks]);
+    ws.addRow([]);
+    ws.addRow(['REMARKS', dpr.remarks]);
   }
+  ws.addRow([]);
+  ws.addRow([`Generated from ERP DPR ${dpr.dprNo}`, `By ${dpr.createdByName || '—'}`]);
 
-  rows.push([]);
-  rows.push([`Generated from ERP DPR ${dpr.dprNo}`, `By ${dpr.createdByName || '—'}`]);
-
-  const ws = xlsx.utils.aoa_to_sheet(rows);
-
-  // Column widths roughly matching site sheet
-  ws['!cols'] = [
-    { wch: 18 }, // block
-    { wch: 18 }, // contractor
-    { wch: 18 }, // activity
-    { wch: 40 }, // work detail
-    { wch: 3 },
-    { wch: 3 },
-    ...DPR_MANPOWER_TRADES.map(() => ({ wch: 10 })),
+  ws.columns = [
+    { width: 18 },
+    { width: 14 },
+    { width: 10 },
+    { width: 12 },
+    { width: 18 },
+    { width: 18 },
+    { width: 22 },
+    ...labourCats.map(() => ({ width: 12 })),
+    { width: 12 },
+    { width: 14 },
+    { width: 10 },
+    { width: 28 },
   ];
 
-  // Merge title-ish cells lightly
-  ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 10 } },
-  ];
-
-  const wb = xlsx.utils.book_new();
-  const sn = sheetNameForDate(dpr.reportDate);
-  xlsx.utils.book_append_sheet(wb, ws, sn);
-
-  const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   const safeProject = projectName.replace(/[^a-zA-Z0-9_\- ]/g, '').trim().replace(/\s+/g, '_');
   const fileName = `DPR_${safeProject || 'Project'}_${fmtDate(dpr.reportDate).replace(/-/g, '')}_${dpr.dprNo}.xlsx`;
+  return { buffer, fileName };
+}
+
+/**
+ * Daily Report PDF — same hierarchy as Excel preview.
+ */
+export async function buildDprDailyReportPdf(
+  dpr: DprExportSource,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const projectName = siteLabel(dpr.project?.name);
+  const labourCats = collectLabourCats(dpr);
+  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
+  const chunks: Buffer[] = [];
+  doc.on('data', (c) => chunks.push(c as Buffer));
+
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  doc.fillColor('#1E3A5F').fontSize(16).font('Helvetica-Bold').text(projectName, { align: 'center' });
+  doc.moveDown(0.3);
+  doc
+    .fillColor('#0F172A')
+    .fontSize(12)
+    .text(`DAILY REPORT — ${fmtDate(dpr.reportDate)} — ${dpr.dprNo}`, { align: 'center' });
+  if (dpr.createdByName) {
+    doc.fontSize(9).fillColor('#64748B').text(`By ${dpr.createdByName}`, { align: 'center' });
+  }
+  doc.moveDown(0.8);
+
+  const colW = [70, 55, 40, 50, 70, 70, 80, ...labourCats.map(() => 48), 48, 55];
+  const headers = [
+    'Site',
+    'Block',
+    'Floor',
+    'Unit',
+    'Agency',
+    'Activity',
+    'Task',
+    ...labourCats,
+    '%',
+    'Status',
+  ];
+
+  const drawRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
+    const startX = doc.x;
+    const y = doc.y;
+    const h = opts?.header ? 22 : 18;
+    let x = startX;
+    for (let i = 0; i < cells.length; i++) {
+      const w = colW[i] ?? 50;
+      if (opts?.header) doc.fillColor('#1E3A5F');
+      else if (opts?.total) doc.fillColor('#DBEAFE');
+      else doc.fillColor('#FFFFFF');
+      doc.rect(x, y, w, h).fillAndStroke(opts?.header ? '#1E3A5F' : opts?.total ? '#DBEAFE' : '#FFFFFF', '#334155');
+      doc
+        .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
+        .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7)
+        .text(cells[i] ?? '', x + 2, y + 5, { width: w - 4, height: h - 6, ellipsis: true });
+      x += w;
+    }
+    doc.y = y + h;
+    doc.x = startX;
+  };
+
+  drawRow(headers, { header: true });
+
+  const labourTotals: Record<string, number> = {};
+  for (const c of labourCats) labourTotals[c] = 0;
+  let totalManpower = 0;
+
+  for (const line of dpr.lines || []) {
+    if (doc.y > 520) {
+      doc.addPage();
+      drawRow(headers, { header: true });
+    }
+    const cats: Record<string, number> = {};
+    for (const c of labourCats) cats[c] = 0;
+    for (const lb of line.labour || []) {
+      const qty = Number(lb.consumedQty ?? 0);
+      if (!qty) continue;
+      const cat = labourCategory(String(lb.name || ''));
+      cats[cat] = (cats[cat] || 0) + qty;
+      labourTotals[cat] = (labourTotals[cat] || 0) + qty;
+      totalManpower += qty;
+    }
+    drawRow([
+      projectName,
+      blockLabel(line),
+      floorLabel(line),
+      unitLabel(line),
+      line.contractorName || '',
+      line.activityName || '',
+      line.taskName || '',
+      ...labourCats.map((c) => (cats[c] ? String(cats[c]) : '')),
+      line.completionPct != null && line.completionPct !== '' ? String(line.completionPct) : '',
+      line.statusCode || '',
+    ]);
+  }
+
+  drawRow(
+    [
+      projectName.toUpperCase(),
+      '',
+      '',
+      '',
+      '',
+      '',
+      'TOTAL',
+      ...labourCats.map((c) => String(labourTotals[c] || 0)),
+      String(totalManpower),
+      '',
+    ],
+    { total: true },
+  );
+
+  doc.moveDown(1);
+  doc.fontSize(10).fillColor('#0F766E').font('Helvetica-Bold').text('Material Consumption');
+  doc.moveDown(0.3);
+  doc.font('Helvetica').fontSize(8).fillColor('#0F172A');
+  let anyMat = false;
+  for (const line of dpr.lines || []) {
+    for (const m of line.materials || []) {
+      if (!m.itemName) continue;
+      anyMat = true;
+      doc.text(
+        `• ${m.itemName} — ${Number(m.consumedQty ?? 0)} ${m.unitCode || ''} ${m.remarks ? `(${m.remarks})` : ''}`,
+      );
+    }
+  }
+  if (!anyMat) doc.text('No materials logged on this DPR');
+
+  doc.moveDown(0.8);
+  doc.fontSize(9).fillColor('#64748B').text(`Generated from ERP DPR ${dpr.dprNo}`);
+
+  doc.end();
+  const buffer = await done;
+  const safeProject = projectName.replace(/[^a-zA-Z0-9_\- ]/g, '').trim().replace(/\s+/g, '_');
+  const fileName = `DPR_${safeProject || 'Project'}_${fmtDate(dpr.reportDate).replace(/-/g, '')}_${dpr.dprNo}.pdf`;
   return { buffer, fileName };
 }

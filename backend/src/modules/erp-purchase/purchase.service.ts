@@ -749,4 +749,43 @@ export const purchaseService = {
     emitErpUpdate({ module: 'purchase', id, action: 'deleted' });
     return { id, deleted: true };
   },
+
+  /**
+   * After PR approval, purchase team can set per-line remarks that vendors see on the portal.
+   * Does not allow changing qty/items — remarks only.
+   */
+  async updateLineRemarks(id: string, body: Record<string, unknown>) {
+    const existing = await prisma.erpPurchaseRequest.findUniqueOrThrow({
+      where: { id },
+      include: { lines: { select: { id: true } } },
+    });
+    if (existing.status !== 'APPROVED') {
+      throw new Error('Line remarks for vendors can only be updated on approved purchase requests');
+    }
+    const raw = body.lines;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw new Error('lines array with { id, remark } is required');
+    }
+    const allowed = new Set(existing.lines.map((l) => l.id));
+    await prisma.$transaction(async (tx) => {
+      for (const item of raw) {
+        const row = (item ?? {}) as Record<string, unknown>;
+        const lineId = str(row.id);
+        if (!lineId || !allowed.has(lineId)) {
+          throw new Error(`Invalid line id: ${lineId ?? '(empty)'}`);
+        }
+        await tx.erpPurchaseRequestLine.update({
+          where: { id: lineId },
+          data: { remark: str(row.remark) },
+        });
+      }
+    });
+    emitErpUpdate({ module: 'purchase', id, action: 'line-remarks-updated' });
+    const stock = await materialStockMap();
+    const row = await prisma.erpPurchaseRequest.findUniqueOrThrow({
+      where: { id },
+      include: prInclude,
+    });
+    return serializePr(row, stock);
+  },
 };

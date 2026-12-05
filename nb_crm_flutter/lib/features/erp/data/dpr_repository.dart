@@ -103,4 +103,12 @@ class DprRepository {
     );
     return Uint8List.fromList(response.data ?? const []);
   }
+
+  Future<Uint8List> exportPdf(String id) async {
+    final response = await _dio.dio.get<List<int>>(
+      'dpr/$id/export.pdf',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
+  }
 }

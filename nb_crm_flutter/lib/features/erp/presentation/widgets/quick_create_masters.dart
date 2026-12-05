@@ -353,13 +353,6 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
-                        controller: nameCtrl,
-                        decoration: _dec('Material name', required: true),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
                         controller: itemCodeCtrl,
                         decoration: _dec('Item code (optional, e.g. MAT-001)'),
                         textCapitalization: TextCapitalization.characters,
@@ -371,6 +364,13 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
                         label: 'Category',
                         value: categoryCode,
                         onChanged: (v) => setLocal(() => categoryCode = v),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: nameCtrl,
+                        decoration: _dec('Material name', required: true),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
                       const SizedBox(height: 10),
                       TextFormField(

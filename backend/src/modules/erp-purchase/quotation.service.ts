@@ -89,25 +89,42 @@ function computeCommercialTotals(input: {
   igstRate: number | null;
   freightMode: 'INCLUSIVE' | 'EXCLUSIVE';
   freightAmount: number;
+  /** When exclusive freight + exclusive GST: apply GST on (subtotal + freight). */
+  freightGstApplicable: boolean;
 }) {
   const subtotal = round2(input.subtotal);
+  const freightAmount = round2(Math.max(0, input.freightAmount));
+  const freightExclusive = input.freightMode === 'EXCLUSIVE';
+  const freightAdd = freightExclusive ? freightAmount : 0;
+  const gstOnFreight =
+    input.gstMode === 'EXCLUSIVE' && freightExclusive && input.freightGstApplicable;
+  const taxableBase = gstOnFreight ? round2(subtotal + freightAdd) : subtotal;
+
   let cgstAmount = 0;
   let sgstAmount = 0;
   let igstAmount = 0;
   if (input.gstMode === 'EXCLUSIVE') {
     if (input.gstTaxType === 'CGST_SGST') {
-      cgstAmount = round2((subtotal * (input.cgstRate ?? 0)) / 100);
-      sgstAmount = round2((subtotal * (input.sgstRate ?? 0)) / 100);
+      cgstAmount = round2((taxableBase * (input.cgstRate ?? 0)) / 100);
+      sgstAmount = round2((taxableBase * (input.sgstRate ?? 0)) / 100);
     } else if (input.gstTaxType === 'IGST') {
-      igstAmount = round2((subtotal * (input.igstRate ?? 0)) / 100);
+      igstAmount = round2((taxableBase * (input.igstRate ?? 0)) / 100);
     }
   }
-  const freightAdd =
-    input.freightMode === 'EXCLUSIVE' ? round2(Math.max(0, input.freightAmount)) : 0;
-  const freightAmount =
-    input.freightMode === 'EXCLUSIVE' ? freightAdd : round2(Math.max(0, input.freightAmount));
-  const finalAmount = round2(subtotal + cgstAmount + sgstAmount + igstAmount + freightAdd);
-  return { cgstAmount, sgstAmount, igstAmount, freightAmount, finalAmount, totalAmount: subtotal };
+
+  // GST-on-freight → final = (subtotal + freight) + tax. Else → subtotal + tax + freight.
+  const finalAmount = gstOnFreight
+    ? round2(taxableBase + cgstAmount + sgstAmount + igstAmount)
+    : round2(subtotal + cgstAmount + sgstAmount + igstAmount + freightAdd);
+
+  return {
+    cgstAmount,
+    sgstAmount,
+    igstAmount,
+    freightAmount,
+    finalAmount,
+    totalAmount: subtotal,
+  };
 }
 
 function parseCommercial(body: Record<string, unknown>, subtotal: number) {
@@ -127,6 +144,11 @@ function parseCommercial(body: Record<string, unknown>, subtotal: number) {
   if (freightMode === 'EXCLUSIVE' && freightAmountIn < 0) {
     throw new Error('Freight amount cannot be negative');
   }
+  const freightGstApplicable =
+    body.freightGstApplicable === true ||
+    body.freightGstApplicable === 'true' ||
+    body.freightGstApplicable === 1 ||
+    body.freightGstApplicable === '1';
   const deliveryDaysRaw = num(body.deliveryDays);
   const deliveryDays =
     deliveryDaysRaw == null ? null : Math.max(0, Math.floor(deliveryDaysRaw));
@@ -143,6 +165,7 @@ function parseCommercial(body: Record<string, unknown>, subtotal: number) {
     igstRate,
     freightMode,
     freightAmount: freightAmountIn,
+    freightGstApplicable,
   });
 
   return {
@@ -157,6 +180,7 @@ function parseCommercial(body: Record<string, unknown>, subtotal: number) {
     igstAmount: dec(totals.igstAmount),
     freightMode,
     freightAmount: dec(totals.freightAmount),
+    freightGstApplicable: freightMode === 'EXCLUSIVE' ? freightGstApplicable : false,
     paymentTerms: str(body.paymentTerms),
     deliveryDays,
     rating: rating == null ? null : dec(rating),

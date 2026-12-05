@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { buildDprDailyReportXlsx } from './dpr.export';
+import { buildDprDailyReportPdf, buildDprDailyReportXlsx } from './dpr.export';
 import { emitErpUpdate } from '../collaboration/socket';
 
 function str(v: unknown): string | null {
@@ -540,10 +540,15 @@ export const dprService = {
     return { rows, receiveByMaterial, inwardCount: inwards.length };
   },
 
-  /** Excel Daily Report in the legacy NBLT DPR layout. */
+  /** Excel Daily Report (Site → Block → Floor → Unit → Activity → Task). */
   async exportDailyReportXlsx(id: string) {
     const row = await this.getById(id);
     return buildDprDailyReportXlsx(row);
+  },
+
+  async exportDailyReportPdf(id: string) {
+    const row = await this.getById(id);
+    return buildDprDailyReportPdf(row);
   },
 
   async getSettings() {

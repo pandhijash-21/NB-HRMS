@@ -131,6 +131,20 @@ purchaseRouter.delete('/requests/:id', requireAuth, requirePermission('STORE', '
   }
 });
 
+// Per-line vendor remarks on approved PR (before sending portal link)
+purchaseRouter.patch(
+  '/requests/:id/line-remarks',
+  requireAuth,
+  requirePermission('PURCHASE', 'WRITE'),
+  async (req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.updateLineRemarks(p(req.params.id), req.body ?? {})));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
 // ── Quotations / Comparison Sheet (against approved PR) ─────────────────────
 
 purchaseRouter.get(

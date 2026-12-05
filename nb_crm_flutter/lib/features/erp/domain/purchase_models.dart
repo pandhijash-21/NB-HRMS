@@ -352,6 +352,7 @@ class ErpPurchaseQuotation {
     this.igstAmount = 0,
     this.freightMode = 'INCLUSIVE',
     this.freightAmount = 0,
+    this.freightGstApplicable = false,
     this.paymentTerms,
     this.deliveryDays,
     this.rating,
@@ -385,6 +386,7 @@ class ErpPurchaseQuotation {
   final double igstAmount;
   final String freightMode;
   final double freightAmount;
+  final bool freightGstApplicable;
   final String? paymentTerms;
   final int? deliveryDays;
   final double? rating;
@@ -425,6 +427,8 @@ class ErpPurchaseQuotation {
       igstAmount: double.tryParse('${json['igstAmount'] ?? 0}') ?? 0,
       freightMode: (json['freightMode']?.toString() ?? 'INCLUSIVE').toUpperCase(),
       freightAmount: double.tryParse('${json['freightAmount'] ?? 0}') ?? 0,
+      freightGstApplicable: json['freightGstApplicable'] == true ||
+          json['freightGstApplicable']?.toString() == 'true',
       paymentTerms: json['paymentTerms']?.toString(),
       deliveryDays: json['deliveryDays'] == null
           ? null

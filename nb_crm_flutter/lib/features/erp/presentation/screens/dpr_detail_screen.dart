@@ -13,53 +13,34 @@ import '../../data/dpr_repository.dart';
 import '../../domain/dpr_models.dart';
 import '../bloc/erp_dpr_bloc.dart';
 
-/// Trade columns matching the legacy September DPR Excel layout.
-const _manpowerTrades = <String>[
-  'Mason',
-  'Labour',
-  'Reinforcement',
-  'Threading',
-  'Shuttering',
-  'Carpenter',
-  'Plumber',
-  'Polish',
-  'Flooring',
-  'Helper',
-  'Fabrication',
-  'Gypsum plaster',
-  'Painter',
-  'Water Proofing',
-  'Electrician',
-  'Aluminium',
-];
-
-final _tradeAliases = <RegExp, String>{
-  RegExp(r'mason|mistry|brick', caseSensitive: false): 'Mason',
-  RegExp(r'reinforc|steel\s*bind|re[- ]?bar|bar\s*bend|steel', caseSensitive: false):
-      'Reinforcement',
-  RegExp(r'thread', caseSensitive: false): 'Threading',
-  RegExp(r'shutter|form\s*work|centering', caseSensitive: false): 'Shuttering',
-  RegExp(r'carpent|furniture', caseSensitive: false): 'Carpenter',
-  RegExp(r'plumb|pipe\s*fit', caseSensitive: false): 'Plumber',
-  RegExp(r'polish', caseSensitive: false): 'Polish',
-  RegExp(r'floor|tiling|tile', caseSensitive: false): 'Flooring',
-  RegExp(r'helper|unskilled|naka', caseSensitive: false): 'Helper',
-  RegExp(r'fabricat|welding', caseSensitive: false): 'Fabrication',
-  RegExp(r'gypsum|ceiling|false\s*ceil', caseSensitive: false): 'Gypsum plaster',
-  RegExp(r'paint|colour|color', caseSensitive: false): 'Painter',
-  RegExp(r'water\s*proof|waterproof', caseSensitive: false): 'Water Proofing',
-  RegExp(r'electric|wiring', caseSensitive: false): 'Electrician',
-  RegExp(r'alumini|alu[- ]?work|glazing', caseSensitive: false): 'Aluminium',
-  RegExp(r'labour|labor|skilled|manpower|worker', caseSensitive: false): 'Labour',
-};
-
-String _mapLabourTrade(String name) {
+/// Normalize labour to Skilled / Unskilled when possible (matches Excel export).
+String _labourCategory(String name) {
   final n = name.trim();
   if (n.isEmpty) return 'Labour';
-  for (final e in _tradeAliases.entries) {
-    if (e.key.hasMatch(n)) return e.value;
+  if (RegExp(r'unskilled|helper|naka', caseSensitive: false).hasMatch(n)) {
+    return 'Unskilled';
   }
-  return 'Labour';
+  if (RegExp(r'skilled|^labour$|^labor$', caseSensitive: false).hasMatch(n)) {
+    return 'Skilled';
+  }
+  return n;
+}
+
+List<String> _collectLabourCats(ErpDpr dpr) {
+  final set = <String>{};
+  for (final line in dpr.lines) {
+    for (final lb in line.labour) {
+      if (lb.consumedQty <= 0) continue;
+      set.add(_labourCategory(lb.name));
+    }
+  }
+  final ordered = <String>[];
+  for (final p in ['Skilled', 'Unskilled']) {
+    if (set.remove(p)) ordered.add(p);
+  }
+  ordered.addAll(set.toList()..sort());
+  if (ordered.isEmpty) return ['Skilled', 'Unskilled'];
+  return ordered;
 }
 
 class DprDetailScreen extends StatelessWidget {
@@ -94,12 +75,7 @@ class _DprDetailViewState extends State<_DprDetailView> {
     try {
       final bytes = await context.read<DprRepository>().exportExcel(dpr.id);
       if (!mounted) return;
-      final tag = DateFormat('yyyyMMdd').format(dpr.reportDate.toLocal());
-      final project = (dpr.project?.name ?? 'Project')
-          .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
-          .trim()
-          .replaceAll(RegExp(r'\s+'), '_');
-      final name = 'DPR_${project}_${tag}_${dpr.dprNo}.xlsx';
+      final name = _fileBase(dpr, 'xlsx');
       await downloadBytes(
         bytes,
         name,
@@ -123,6 +99,75 @@ class _DprDetailViewState extends State<_DprDetailView> {
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
+  }
+
+  Future<void> _exportPdf(ErpDpr dpr) async {
+    setState(() => _exporting = true);
+    try {
+      final bytes = await context.read<DprRepository>().exportPdf(dpr.id);
+      if (!mounted) return;
+      final name = _fileBase(dpr, 'pdf');
+      await downloadBytes(bytes, name, mimeType: 'application/pdf');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Downloaded $name'),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e is ApiException ? e.message : e.toString()),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _showExportSheet(ErpDpr dpr) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: const Text('Download Excel'),
+              subtitle: const Text('Formatted Daily Report workbook'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _exportExcel(dpr);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Print / Download PDF'),
+              subtitle: const Text('Printable Daily Report'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _exportPdf(dpr);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _fileBase(ErpDpr dpr, String ext) {
+    final tag = DateFormat('yyyyMMdd').format(dpr.reportDate.toLocal());
+    final project = (dpr.project?.name ?? 'Project')
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    return 'DPR_${project}_${tag}_${dpr.dprNo}.$ext';
   }
 
   @override
@@ -155,7 +200,7 @@ class _DprDetailViewState extends State<_DprDetailView> {
             ),
           if (dpr != null)
             IconButton(
-              tooltip: 'Download Excel (site DPR format)',
+              tooltip: 'Download Excel',
               onPressed: _exporting ? null : () => _exportExcel(dpr),
               icon: _exporting
                   ? const SizedBox(
@@ -163,16 +208,22 @@ class _DprDetailViewState extends State<_DprDetailView> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.download_rounded),
+                  : const Icon(Icons.table_view_outlined),
+            ),
+          if (dpr != null)
+            IconButton(
+              tooltip: 'Print / PDF',
+              onPressed: _exporting ? null : () => _exportPdf(dpr),
+              icon: const Icon(Icons.picture_as_pdf_outlined),
             ),
         ],
       ),
       floatingActionButton: dpr == null
           ? null
           : FloatingActionButton.extended(
-              onPressed: _exporting ? null : () => _exportExcel(dpr),
+              onPressed: _exporting ? null : () => _showExportSheet(dpr),
               icon: const Icon(Icons.print_outlined),
-              label: Text(_exporting ? 'Preparing…' : 'Print / Excel'),
+              label: Text(_exporting ? 'Preparing…' : 'Excel / PDF'),
             ),
       body: Builder(
         builder: (context) {
@@ -215,25 +266,25 @@ class _DprReportPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final df = DateFormat('dd MMM yyyy');
-    final projectName = dpr.project?.name ?? 'Project';
+    final projectName = dpr.project?.name ?? 'Site';
+    final labourCats = _collectLabourCats(dpr);
 
-    final lineTrades = <Map<String, double>>[];
-    final totals = {for (final t in _manpowerTrades) t: 0.0};
+    final lineCats = <Map<String, double>>[];
+    final totals = {for (final c in labourCats) c: 0.0};
 
     for (final line in dpr.lines) {
-      final trades = {for (final t in _manpowerTrades) t: 0.0};
+      final cats = {for (final c in labourCats) c: 0.0};
       for (final lb in line.labour) {
         if (lb.consumedQty <= 0) continue;
-        final trade = _mapLabourTrade(lb.name);
-        trades[trade] = (trades[trade] ?? 0) + lb.consumedQty;
-        totals[trade] = (totals[trade] ?? 0) + lb.consumedQty;
+        final cat = _labourCategory(lb.name);
+        cats[cat] = (cats[cat] ?? 0) + lb.consumedQty;
+        totals[cat] = (totals[cat] ?? 0) + lb.consumedQty;
       }
-      lineTrades.add(trades);
+      lineCats.add(cats);
     }
 
     final totalManpower = totals.values.fold<double>(0, (s, n) => s + n);
 
-    // Material consumption = DPR-logged usage only (Store inward stays in Material Report)
     final mats = <String, _AggMat>{};
     final macs = <String, _AggMac>{};
     for (final line in dpr.lines) {
@@ -277,6 +328,8 @@ class _DprReportPreview extends StatelessWidget {
         }
       }
     }
+
+    final minWidth = 720.0 + labourCats.length * 72;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -323,38 +376,46 @@ class _DprReportPreview extends StatelessWidget {
         const SizedBox(height: 8),
         _scrollTable(
           context,
-          minWidth: 1100,
+          minWidth: minWidth,
           child: DataTable(
             headingRowHeight: 44,
             dataRowMinHeight: 40,
-            dataRowMaxHeight: 120,
-            columnSpacing: 10,
+            dataRowMaxHeight: 100,
+            columnSpacing: 12,
             columns: [
-              const DataColumn(label: Text('Block No.')),
-              const DataColumn(label: Text('Contractor')),
+              const DataColumn(label: Text('Site')),
+              const DataColumn(label: Text('Block')),
+              const DataColumn(label: Text('Floor')),
+              const DataColumn(label: Text('Unit')),
+              const DataColumn(label: Text('Agency')),
               const DataColumn(label: Text('Activity')),
-              const DataColumn(label: Text('Work Detail')),
-              for (final t in _manpowerTrades)
-                DataColumn(label: Text(t, style: const TextStyle(fontSize: 11))),
+              const DataColumn(label: Text('Task')),
+              for (final c in labourCats)
+                DataColumn(label: Text(c, style: const TextStyle(fontSize: 12))),
+              const DataColumn(label: Text('Completion %')),
+              const DataColumn(label: Text('Status')),
             ],
             rows: [
               for (var i = 0; i < dpr.lines.length; i++)
                 DataRow(
                   cells: [
+                    DataCell(Text(projectName)),
                     DataCell(Text(_blockLabel(dpr.lines[i]))),
+                    DataCell(Text(_floorLabel(dpr.lines[i]))),
+                    DataCell(Text(_unitLabel(dpr.lines[i]))),
                     DataCell(Text(dpr.lines[i].contractorName ?? '—')),
                     DataCell(Text(dpr.lines[i].activityName ?? '—')),
+                    DataCell(Text(dpr.lines[i].taskName ?? '—')),
+                    for (final c in labourCats)
+                      DataCell(Text(_qtyCell(lineCats[i][c] ?? 0))),
                     DataCell(
-                      SizedBox(
-                        width: 220,
-                        child: Text(
-                          _workDetail(dpr.lines[i]),
-                          style: const TextStyle(fontSize: 12),
-                        ),
+                      Text(
+                        dpr.lines[i].completionPct != null
+                            ? '${dpr.lines[i].completionPct}'
+                            : '—',
                       ),
                     ),
-                    for (final t in _manpowerTrades)
-                      DataCell(Text(_qtyCell(lineTrades[i][t] ?? 0))),
+                    DataCell(Text(dpr.lines[i].statusCode ?? '—')),
                   ],
                 ),
               DataRow(
@@ -370,19 +431,24 @@ class _DprReportPreview extends StatelessWidget {
                   ),
                   const DataCell(Text('')),
                   const DataCell(Text('')),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
                   DataCell(
                     Text(
-                      'Total Manpower  $totalManpower',
+                      'Total Manpower  ${_qtyCell(totalManpower)}',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
-                  for (final t in _manpowerTrades)
+                  for (final c in labourCats)
                     DataCell(
                       Text(
-                        _qtyCell(totals[t] ?? 0),
+                        _qtyCell(totals[c] ?? 0),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
+                  const DataCell(Text('')),
+                  const DataCell(Text('')),
                 ],
               ),
             ],
@@ -561,8 +627,7 @@ class _DprReportPreview extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          'Open Print / Excel to download the site Daily Report workbook '
-          '(same layout as September DPR).',
+          'Use Excel / PDF to download or print this Daily Report.',
           style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
           textAlign: TextAlign.center,
         ),
@@ -605,27 +670,19 @@ class _DprReportPreview extends StatelessWidget {
   }
 
   static String _blockLabel(ErpDprLine line) {
-    final parts = <String>[
-      if ((line.towerName ?? '').isNotEmpty) line.towerName!,
-      if (line.floorNo == -1)
-        'ALL Floors'
-      else if (line.floorNo != null)
-        'Floor ${line.floorNo}',
-      if ((line.unitLabel ?? '').isNotEmpty) line.unitLabel!,
-    ];
-    return parts.isEmpty ? 'Site' : parts.join(' / ');
+    final n = line.towerName?.trim();
+    return (n == null || n.isEmpty) ? '—' : n;
   }
 
-  static String _workDetail(ErpDprLine line) {
-    final bits = <String>[
-      if ((line.taskName ?? '').isNotEmpty) line.taskName!,
-      if ((line.remarks ?? '').isNotEmpty) line.remarks!,
-      'Qty ${line.consumedQty}${line.unitCode != null ? ' ${line.unitCode}' : ''}',
-      if (line.completionPct != null) 'Completion ${line.completionPct}%',
-      if ((line.gradeCode ?? '').isNotEmpty) 'Grade ${line.gradeCode}',
-      if ((line.statusCode ?? '').isNotEmpty) line.statusCode!,
-    ];
-    return bits.join('\n');
+  static String _floorLabel(ErpDprLine line) {
+    if (line.floorNo == -1) return 'ALL';
+    if (line.floorNo == null) return '—';
+    return '${line.floorNo}';
+  }
+
+  static String _unitLabel(ErpDprLine line) {
+    final n = line.unitLabel?.trim();
+    return (n == null || n.isEmpty) ? '—' : n;
   }
 
   static String _qtyCell(double n) {

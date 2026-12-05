@@ -50,6 +50,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
   String _gstMode = 'INCLUSIVE';
   String _gstTaxType = 'CGST_SGST';
   String _freightMode = 'INCLUSIVE';
+  bool _freightGstApplicable = false;
   String? _paymentTerms;
   String? _vendorStateCode;
   final Map<String, TextEditingController> _rateCtrls = {};
@@ -257,6 +258,8 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
           'igstRate': _gstMode == 'EXCLUSIVE' && _gstTaxType == 'IGST' ? _d(_igstCtrl) : null,
           'freightMode': _freightMode,
           'freightAmount': _d(_freightCtrl),
+          'freightGstApplicable':
+              _freightMode == 'EXCLUSIVE' && _gstMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
           'paymentTerms': _paymentTerms,
           'deliveryDays':
               _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
@@ -319,7 +322,8 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                     padding: const EdgeInsets.only(bottom: 4),
                                     child: Text(
                                       '• ${l['itemName']} — qty ${l['qty']}${l['unitCode'] != null ? ' ${l['unitCode']}' : ''}'
-                                      '${l['brand'] != null ? ' · ${l['brand']}' : ''}',
+                                      '${l['brand'] != null ? ' · ${l['brand']}' : ''}'
+                                      '${(l['remark']?.toString().trim().isNotEmpty ?? false) ? '\n   Remark: ${l['remark']}' : ''}',
                                     ),
                                   ),
                               ],
@@ -457,19 +461,35 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       final id = m['id']?.toString() ?? '';
                                       return Padding(
                                         padding: const EdgeInsets.only(bottom: 10),
-                                        child: TextField(
-                                          controller: _rateCtrls[id],
-                                          decoration: InputDecoration(
-                                            labelText: 'Rate for ${m['itemName']} *',
-                                            helperText:
-                                                'Qty ${m['qty']}${m['unitCode'] != null ? ' ${m['unitCode']}' : ''}',
-                                            border: const OutlineInputBorder(),
-                                          ),
-                                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                          inputFormatters: [
-                                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                                          children: [
+                                            if ((m['remark']?.toString().trim().isNotEmpty ?? false))
+                                              Padding(
+                                                padding: const EdgeInsets.only(bottom: 6),
+                                                child: Text(
+                                                  'Remark: ${m['remark']}',
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Colors.teal.shade800,
+                                                  ),
+                                                ),
+                                              ),
+                                            TextField(
+                                              controller: _rateCtrls[id],
+                                              decoration: InputDecoration(
+                                                labelText: 'Rate for ${m['itemName']} *',
+                                                helperText:
+                                                    'Qty ${m['qty']}${m['unitCode'] != null ? ' ${m['unitCode']}' : ''}',
+                                                border: const OutlineInputBorder(),
+                                              ),
+                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                              inputFormatters: [
+                                                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                                              ],
+                                              onChanged: (_) => setState(() {}),
+                                            ),
                                           ],
-                                          onChanged: (_) => setState(() {}),
                                         ),
                                       );
                                     }),
@@ -574,6 +594,28 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       ),
                                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                     ),
+                                    if (_gstMode == 'EXCLUSIVE') ...[
+                                      const SizedBox(height: 8),
+                                      const Text('GST on freight', style: TextStyle(fontWeight: FontWeight.w700)),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 8,
+                                        children: [
+                                          ChoiceChip(
+                                            label: const Text('Do not add GST on freight'),
+                                            selected: !_freightGstApplicable,
+                                            onSelected: (_) =>
+                                                setState(() => _freightGstApplicable = false),
+                                          ),
+                                          ChoiceChip(
+                                            label: const Text('Add GST on freight'),
+                                            selected: _freightGstApplicable,
+                                            onSelected: (_) =>
+                                                setState(() => _freightGstApplicable = true),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
                                   const SizedBox(height: 12),
                                   DropdownButtonFormField<String>(

@@ -133,6 +133,20 @@ class PurchaseRepository {
     return res;
   }
 
+  /// After PR approval: set per-line remarks that vendors see on the portal.
+  Future<ErpPurchaseRequest> updateLineRemarks(
+    String id, {
+    required List<Map<String, dynamic>> lines,
+  }) async {
+    final res = await _dio.patchEnvelope(
+      'erp/purchase/requests/$id/line-remarks',
+      data: {'lines': lines},
+      parse: (raw) => ErpPurchaseRequest.fromJson(Map<String, dynamic>.from(raw as Map)),
+    );
+    AppEventBus.instance.fireErpMutated(module: 'purchase', entityId: id, action: 'line-remarks');
+    return res;
+  }
+
   Future<ErpPurchaseRequest> submitRequest(String id) async {
     final res = await _dio.postEnvelope(
       'erp/purchase/requests/$id/submit',

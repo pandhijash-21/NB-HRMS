@@ -3184,13 +3184,15 @@ model ErpPurchaseQuotation {
   /// INCLUSIVE | EXCLUSIVE
   freightMode           String                     @default("INCLUSIVE") @map("freight_mode")
   freightAmount         Decimal                    @default(0) @map("freight_amount") @db.Decimal(16, 2)
+  /// When true + exclusive GST + exclusive freight: GST is calculated on (subtotal + freight).
+  freightGstApplicable  Boolean                    @default(false) @map("freight_gst_applicable")
   paymentTerms          String?                    @map("payment_terms")
   deliveryDays          Int?                       @map("delivery_days")
   rating                Decimal?                   @db.Decimal(3, 1)
   /// Line subtotal (qty × rate)
   status                ErpPurchaseQuotationStatus @default(DRAFT)
   totalAmount           Decimal                    @default(0) @map("total_amount") @db.Decimal(16, 2)
-  /// Subtotal + exclusive GST + exclusive freight
+  /// Subtotal + exclusive GST (+ exclusive freight, or freight already in GST base)
   finalAmount           Decimal                    @default(0) @map("final_amount") @db.Decimal(16, 2)
   remarks               String?                    @db.Text
   vendorEmail           String?                    @map("vendor_email")

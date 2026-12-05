@@ -194,6 +194,7 @@ export const vendorPortalService = {
         unitCode: l.unitCode,
         size: l.size,
         qty: Number(l.qty),
+        remark: l.remark ?? null,
       })),
     };
   },
@@ -333,6 +334,7 @@ export const vendorPortalService = {
         unitCode: l.unitCode,
         size: l.size,
         qty: Number(l.qty),
+        remark: l.remark ?? null,
       })),
       prNumber: invite.purchaseRequest.prNumber,
       projectName: invite.purchaseRequest.project?.name ?? null,

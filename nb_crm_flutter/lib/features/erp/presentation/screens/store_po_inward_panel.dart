@@ -605,7 +605,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                 TextFormField(
                   controller: _vendorCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Vendor (optional)',
+                    labelText: 'Agency (optional)',
                     border: OutlineInputBorder(),
                     helperText: 'Record who supplied — update when PO is linked',
                   ),
@@ -1081,7 +1081,7 @@ class _PoDetailsCard extends StatelessWidget {
           Text('Date: ${DateFormat('dd MMM yyyy').format(po.orderDate)}'),
           const SizedBox(height: 8),
           Text(
-            'Vendor details',
+            'Agency details',
             style: TextStyle(
               fontWeight: FontWeight.w700,
               color: isDark ? Colors.white70 : const Color(0xFF334155),

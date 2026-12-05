@@ -178,9 +178,37 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
   }
 
   Future<void> _printPo(String purchaseOrderId) async {
+    final format = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Print / Download PDF'),
+              subtitle: const Text('Printable Purchase Order'),
+              onTap: () => Navigator.pop(ctx, 'pdf'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: const Text('Download Excel'),
+              subtitle: const Text('Formatted PO workbook'),
+              onTap: () => Navigator.pop(ctx, 'xlsx'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (format == null || !mounted) return;
+
     try {
-      final bytes =
-          await context.read<PurchaseRepository>().exportPurchaseOrderExcel(purchaseOrderId);
+      final repo = context.read<PurchaseRepository>();
+      final bytes = format == 'pdf'
+          ? await repo.exportPurchaseOrderPdf(purchaseOrderId)
+          : await repo.exportPurchaseOrderExcel(purchaseOrderId);
       ErpPurchaseQuotation? matched;
       for (final x in _sheet?.quotations ?? const <ErpPurchaseQuotation>[]) {
         if (x.purchaseOrderId == purchaseOrderId) {
@@ -189,14 +217,19 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
         }
       }
       final poNo = matched?.purchaseOrderNo ?? purchaseOrderId;
+      final safe = poNo.replaceAll(RegExp(r'[^\w.-]+'), '_');
       await downloadBytes(
         bytes,
-        'PO_${poNo.replaceAll(RegExp(r'[^\w.-]+'), '_')}.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'PO_$safe.${format == 'pdf' ? 'pdf' : 'xlsx'}',
+        mimeType: format == 'pdf'
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Purchase Order downloaded')),
+        SnackBar(
+          content: Text(format == 'pdf' ? 'PO PDF downloaded' : 'PO Excel downloaded'),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -434,7 +467,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Vendor remarks saved — visible on portal link'),
+          content: Text('Agency remarks saved — visible on portal link'),
           backgroundColor: Color(0xFF0F766E),
         ),
       );
@@ -468,7 +501,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Item remarks for vendor'
+                      'Item remarks for agency'
                       '${filled > 0 ? ' ($filled set)' : ' — add before sending link'}',
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                     ),
@@ -486,7 +519,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'These remarks are shown to vendors on the quotation portal (e.g. Any ISI brand).',
+                    'These remarks are shown to agencies on the quotation portal (e.g. Any ISI brand).',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 10),
@@ -499,7 +532,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
                     TextField(
                       controller: _ctrls[l.id!],
                       decoration: const InputDecoration(
-                        labelText: 'Remark for vendor',
+                        labelText: 'Remark for agency',
                         hintText: 'e.g. Any ISI brand',
                         border: OutlineInputBorder(),
                         isDense: true,
@@ -611,7 +644,7 @@ class _VendorPortalInviteCardState extends State<_VendorPortalInviteCard> {
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            labelText: 'Vendor emails',
+            labelText: 'Agency emails',
             hintText: 'a@x.com, b@y.com',
             border: OutlineInputBorder(),
           ),
@@ -656,9 +689,16 @@ class _VendorPortalInviteCardState extends State<_VendorPortalInviteCard> {
       return const LinearProgressIndicator(minHeight: 2);
     }
     final enabled = _invite?['vendorPortalEnabled'] == true;
+    final expired = _invite?['expired'] == true;
+    final closedReason = _invite?['closedReason']?.toString();
     final link = _invite?['link']?.toString();
+    final bg = !enabled
+        ? const Color(0xFFF8FAFC)
+        : expired
+            ? const Color(0xFFFFF7ED)
+            : const Color(0xFFEFF6FF);
     return Material(
-      color: enabled ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
+      color: bg,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Column(
@@ -667,26 +707,39 @@ class _VendorPortalInviteCardState extends State<_VendorPortalInviteCard> {
             Row(
               children: [
                 Icon(
-                  Icons.link,
+                  expired ? Icons.link_off : Icons.link,
                   size: 18,
-                  color: enabled ? const Color(0xFF1e3a5f) : Colors.grey,
+                  color: !enabled
+                      ? Colors.grey
+                      : expired
+                          ? const Color(0xFFC2410C)
+                          : const Color(0xFF1e3a5f),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    enabled
-                        ? 'Vendor quotation link (unique for this PR)'
-                        : 'Vendor portal disabled — enable in Purchase → Settings',
+                    !enabled
+                        ? 'Agency portal disabled — enable in Purchase → Settings'
+                        : expired
+                            ? 'Agency quotation link closed'
+                            : 'Agency quotation link (unique for this PR)',
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                   ),
                 ),
-                if (enabled)
+                if (enabled && !expired)
                   TextButton(onPressed: _ensure, child: const Text('Generate')),
               ],
             ),
+            if (expired && (closedReason?.isNotEmpty ?? false)) ...[
+              const SizedBox(height: 4),
+              Text(
+                closedReason!,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF9A3412)),
+              ),
+            ],
             if (_error != null)
               Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-            if (enabled && link != null && link.isNotEmpty) ...[
+            if (enabled && !expired && link != null && link.isNotEmpty) ...[
               const SizedBox(height: 6),
               SelectableText(link, style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 6),
@@ -708,7 +761,7 @@ class _VendorPortalInviteCardState extends State<_VendorPortalInviteCard> {
                     OutlinedButton.icon(
                       onPressed: _email,
                       icon: const Icon(Icons.mail_outline, size: 16),
-                      label: const Text('Email vendors'),
+                      label: const Text('Email agencies'),
                     ),
                   TextButton(onPressed: _rotate, child: const Text('Rotate link')),
                 ],
@@ -751,7 +804,7 @@ class _QuotationsTab extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('No quotations yet. Add vendor quotes against this PR.'),
+            const Text('No quotations yet. Add agency quotes against this PR.'),
             const SizedBox(height: 12),
             if (!hasSelected)
               FilledButton.icon(
@@ -850,17 +903,46 @@ class _ComparisonTab extends StatelessWidget {
   final VoidCallback? onPrintPo;
   final VoidCallback? onEditTerms;
 
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'SELECTED':
+        return const Color(0xFF15803D);
+      case 'REJECTED':
+        return const Color(0xFFB91C1C);
+      case 'SUBMITTED':
+        return const Color(0xFF1D4ED8);
+      default:
+        return const Color(0xFF64748B);
+    }
+  }
+
+  Widget _statusChip(String status) {
+    final c = _statusColor(status);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 11, letterSpacing: 0.3),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final quotes = sheet.quotations;
     final money = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final theme = Theme.of(context);
     if (quotes.isEmpty) {
       return const Center(child: Text('Add quotations to build the comparison sheet.'));
     }
 
-    // Collect unique PR line keys for rows
     final lineKeys = <String>[];
-    final lineLabels = <String, String>{};
+    final lineMeta = <String, ({String name, String qty, String? remark})>{};
     final prRemarkById = {
       for (final l in sheet.purchaseRequest.lines)
         if (l.id != null && (l.vendorRemark?.trim().isNotEmpty ?? false))
@@ -874,11 +956,48 @@ class _ComparisonTab extends StatelessWidget {
           final remark = l.purchaseRequestLineId != null
               ? prRemarkById[l.purchaseRequestLineId]
               : null;
-          lineLabels[key] =
-              '${l.itemName}${l.unitCode != null ? ' (${l.unitCode})' : ''} · Qty ${l.qty}'
-              '${remark != null ? '\nRemark: $remark' : ''}';
+          lineMeta[key] = (
+            name: l.itemName,
+            qty: 'Qty ${l.qty}${l.unitCode != null ? ' ${l.unitCode}' : ''}',
+            remark: remark,
+          );
         }
       }
+    }
+
+    final colW = 200.0;
+    final itemW = 240.0;
+
+    Widget moneyCell(String top, {String? bottom, bool bold = false}) {
+      return SizedBox(
+        width: colW,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              top,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                fontSize: bold ? 14 : 13,
+              ),
+            ),
+            if (bottom != null && bottom.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  bottom,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
     }
 
     return Column(
@@ -916,115 +1035,257 @@ class _ComparisonTab extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             child: SingleChildScrollView(
               child: DataTable(
-          headingRowHeight: 56,
-          columns: [
-            const DataColumn(label: Text('Item / Qty', style: TextStyle(fontWeight: FontWeight.w800))),
-            for (final q in quotes)
-              DataColumn(
-                label: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(q.vendorName, style: const TextStyle(fontWeight: FontWeight.w800)),
-                    Text('${q.status} · ${money.format(q.displayFinal)}',
-                        style: const TextStyle(fontSize: 11)),
-                    if (onSelect != null &&
-                        (q.status == 'DRAFT' || q.status == 'SUBMITTED'))
-                      TextButton(
-                        onPressed: selecting ? null : () => onSelect!(q),
-                        child: const Text('Select as winner'),
-                      ),
-                  ],
+                headingRowHeight: onSelect != null ? 148 : 108,
+                dataRowMinHeight: 56,
+                dataRowMaxHeight: 88,
+                columnSpacing: 20,
+                horizontalMargin: 12,
+                headingRowColor: WidgetStatePropertyAll(
+                  theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
                 ),
-              ),
-          ],
-          rows: [
-            for (final key in lineKeys)
-              DataRow(
-                cells: [
-                  DataCell(SizedBox(width: 220, child: Text(lineLabels[key] ?? key))),
-                  for (final q in quotes)
-                    DataCell(() {
-                      ErpPurchaseQuotationLine? line;
-                      for (final l in q.lines) {
-                        final k = l.purchaseRequestLineId ??
-                            '${l.itemName}|${l.materialId ?? ''}';
-                        if (k == key) {
-                          line = l;
-                          break;
-                        }
-                      }
-                      if (line == null) return const Text('—');
-                      return Text(
-                        '${money.format(line.rate)}\n= ${money.format(line.amount)}',
-                      );
-                    }()),
-                ],
-              ),
-            DataRow(
-              cells: [
-                const DataCell(Text('Subtotal')),
-                for (final q in quotes) DataCell(Text(money.format(q.totalAmount))),
-              ],
-            ),
-            DataRow(
-              cells: [
-                const DataCell(Text('GST')),
-                for (final q in quotes)
-                  DataCell(Text(() {
-                    if (q.gstMode != 'EXCLUSIVE') return 'Inclusive';
-                    if (q.gstTaxType == 'IGST') {
-                      return 'IGST ${q.igstRate ?? 0}% = ${money.format(q.igstAmount)}';
-                    }
-                    return 'CGST ${q.cgstRate ?? 0}% (${money.format(q.cgstAmount)}) + '
-                        'SGST ${q.sgstRate ?? 0}% (${money.format(q.sgstAmount)})';
-                  }())),
-              ],
-            ),
-            DataRow(
-              cells: [
-                const DataCell(Text('Freight')),
-                for (final q in quotes)
-                  DataCell(Text(
-                    q.freightMode == 'EXCLUSIVE'
-                        ? 'Extra ${money.format(q.freightAmount)}${q.freightGstApplicable ? ' (GST on freight)' : ''}'
-                        : 'Inclusive',
-                  )),
-              ],
-            ),
-            DataRow(
-              cells: [
-                const DataCell(Text('Final amount', style: TextStyle(fontWeight: FontWeight.w800))),
-                for (final q in quotes)
-                  DataCell(
-                    Text(
-                      money.format(q.displayFinal),
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                columns: [
+                  DataColumn(
+                    label: SizedBox(
+                      width: itemW,
+                      child: Text(
+                        'Item / Qty',
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
-              ],
-            ),
-            DataRow(
-              cells: [
-                const DataCell(Text('Payment terms')),
-                for (final q in quotes) DataCell(Text(q.paymentTerms ?? '—')),
-              ],
-            ),
-            DataRow(
-              cells: [
-                const DataCell(Text('Delivery (days)')),
-                for (final q in quotes)
-                  DataCell(Text(q.deliveryDays?.toString() ?? '—')),
-              ],
-            ),
-            DataRow(
-              cells: [
-                const DataCell(Text('Rating')),
-                for (final q in quotes)
-                  DataCell(Text(q.rating != null ? q.rating!.toStringAsFixed(1) : '—')),
-              ],
-            ),
-          ],
+                  for (final q in quotes)
+                    DataColumn(
+                      label: SizedBox(
+                        width: colW,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              q.vendorName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                            ),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: _statusChip(q.status),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              money.format(q.displayFinal),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: Color(0xFF1E3A5F),
+                              ),
+                            ),
+                            if (onSelect != null &&
+                                (q.status == 'DRAFT' || q.status == 'SUBMITTED')) ...[
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton(
+                                  onPressed: selecting ? null : () => onSelect!(q),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF1E3A5F),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                    minimumSize: const Size(0, 34),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    selecting ? 'Selecting…' : 'Select as winner',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+                rows: [
+                  for (final key in lineKeys)
+                    DataRow(
+                      cells: [
+                        DataCell(
+                          SizedBox(
+                            width: itemW,
+                            child: Builder(
+                              builder: (_) {
+                                final meta = lineMeta[key];
+                                if (meta == null) return Text(key);
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      meta.name,
+                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      meta.qty,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                                      ),
+                                    ),
+                                    if (meta.remark != null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Remark: ${meta.remark}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontStyle: FontStyle.italic,
+                                          color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        for (final q in quotes)
+                          DataCell(() {
+                            ErpPurchaseQuotationLine? line;
+                            for (final l in q.lines) {
+                              final k = l.purchaseRequestLineId ??
+                                  '${l.itemName}|${l.materialId ?? ''}';
+                              if (k == key) {
+                                line = l;
+                                break;
+                              }
+                            }
+                            if (line == null) {
+                              return SizedBox(
+                                width: colW,
+                                child: const Text('—', textAlign: TextAlign.right),
+                              );
+                            }
+                            return moneyCell(
+                              money.format(line.rate),
+                              bottom: 'Amt ${money.format(line.amount)}',
+                            );
+                          }()),
+                      ],
+                    ),
+                  DataRow(
+                    color: WidgetStatePropertyAll(
+                      theme.colorScheme.primaryContainer.withValues(alpha: 0.18),
+                    ),
+                    cells: [
+                      DataCell(
+                        SizedBox(
+                          width: itemW,
+                          child: const Text('Subtotal', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      for (final q in quotes)
+                        DataCell(moneyCell(money.format(q.totalAmount), bold: true)),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('GST'))),
+                      for (final q in quotes)
+                        DataCell(() {
+                          if (q.gstMode != 'EXCLUSIVE') {
+                            return moneyCell('Inclusive');
+                          }
+                          if (q.gstTaxType == 'IGST') {
+                            return moneyCell(
+                              money.format(q.igstAmount),
+                              bottom: 'IGST ${q.igstRate ?? 0}%',
+                            );
+                          }
+                          return moneyCell(
+                            money.format((q.cgstAmount) + (q.sgstAmount)),
+                            bottom:
+                                'CGST ${q.cgstRate ?? 0}% · SGST ${q.sgstRate ?? 0}%',
+                          );
+                        }()),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Freight'))),
+                      for (final q in quotes)
+                        DataCell(
+                          q.freightMode == 'EXCLUSIVE'
+                              ? moneyCell(
+                                  money.format(q.freightAmount),
+                                  bottom: q.freightGstApplicable ? 'Extra · GST on freight' : 'Extra',
+                                )
+                              : moneyCell('Inclusive'),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    color: WidgetStatePropertyAll(
+                      theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+                    ),
+                    cells: [
+                      DataCell(
+                        SizedBox(
+                          width: itemW,
+                          child: const Text(
+                            'Final amount',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                      for (final q in quotes)
+                        DataCell(moneyCell(money.format(q.displayFinal), bold: true)),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Payment terms'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(q.paymentTerms ?? '—', textAlign: TextAlign.right),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Delivery (days)'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              q.deliveryDays?.toString() ?? '—',
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Rating'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              q.rating != null ? q.rating!.toStringAsFixed(1) : '—',
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
@@ -1218,7 +1479,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_nameCtrl.text.trim().isEmpty) {
-      setState(() => _error = 'Company / vendor name is required');
+      setState(() => _error = 'Agency / company name is required');
       return;
     }
     if (_gstMode == 'EXCLUSIVE' &&
@@ -1331,9 +1592,9 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                   value: _vendorId,
                   vendors: _vendors,
                   includeNullOption: true,
-                  nullLabel: 'Select vendor (optional)',
+                  nullLabel: 'Select agency (optional)',
                   decoration: const InputDecoration(
-                    labelText: 'Vendor (from master)',
+                    labelText: 'Agency (from master)',
                     border: OutlineInputBorder(),
                   ),
                   onChanged: _onVendorPicked,
@@ -1469,7 +1730,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                       labelText: 'Tax type',
                       border: OutlineInputBorder(),
                       helperText:
-                          'Gujarat vendor → CGST + SGST; outside Gujarat → IGST (auto from vendor state)',
+                          'Gujarat agency → CGST + SGST; outside Gujarat → IGST (auto from agency state)',
                     ),
                     child: Wrap(
                       spacing: 8,

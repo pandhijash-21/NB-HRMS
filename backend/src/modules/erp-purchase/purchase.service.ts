@@ -5,7 +5,9 @@ import {
   DEFAULT_PO_TERMS,
   parseTerms,
   buildComparisonSheetXlsx,
+  buildPurchaseOrderPdf,
   buildPurchaseOrderXlsx,
+  type PoExportInput,
 } from './purchase.export';
 import { quotationService } from './quotation.service';
 import { emitErpUpdate } from '../collaboration/socket';
@@ -280,7 +282,10 @@ export const purchaseService = {
             name: true,
             contactPerson: true,
             phone: true,
+            email: true,
             mobileNo: true,
+            alternateMobileNo: true,
+            paymentTerms: true,
             locations: {
               orderBy: { sortOrder: 'asc' },
               take: 1,
@@ -291,6 +296,7 @@ export const purchaseService = {
                 stateCode: true,
                 postCode: true,
                 gstNo: true,
+                panNo: true,
               },
             },
           },
@@ -301,7 +307,17 @@ export const purchaseService = {
             id: true,
             prNumber: true,
             prDate: true,
-            project: { select: { id: true, name: true } },
+            project: {
+              select: {
+                id: true,
+                name: true,
+                address: true,
+                landmark: true,
+                cityCode: true,
+                stateCode: true,
+                pincode: true,
+              },
+            },
           },
         },
       },
@@ -310,6 +326,12 @@ export const purchaseService = {
     const loc = po.vendor?.locations?.[0];
     const vendorAddress = loc
       ? [loc.address1, loc.address2, loc.cityCode, loc.stateCode, loc.postCode]
+          .filter(Boolean)
+          .join(', ')
+      : null;
+    const project = po.purchaseRequest?.project;
+    const projectAddress = project
+      ? [project.address, project.landmark, project.cityCode, project.stateCode, project.pincode]
           .filter(Boolean)
           .join(', ')
       : null;
@@ -325,13 +347,17 @@ export const purchaseService = {
             name: po.vendor.name,
             contactPerson: po.vendor.contactPerson,
             phone: po.vendor.phone,
+            email: po.vendor.email,
             mobileNo: po.vendor.mobileNo,
+            alternateMobileNo: po.vendor.alternateMobileNo,
+            paymentTerms: po.vendor.paymentTerms,
             address: vendorAddress,
             gstNo: loc?.gstNo ?? null,
+            panNo: loc?.panNo ?? null,
           }
         : null,
-      project: po.purchaseRequest?.project
-        ? { id: po.purchaseRequest.project.id, name: po.purchaseRequest.project.name }
+      project: project
+        ? { id: project.id, name: project.name, address: projectAddress || project.name }
         : null,
       items: po.items.map((i) => ({
         ...i,
@@ -408,13 +434,13 @@ export const purchaseService = {
     });
   },
 
-  async exportPurchaseOrderXlsx(id: string) {
+  async buildPoExportInput(id: string): Promise<PoExportInput> {
     const po = await this.getPurchaseOrder(id);
     const org = await prisma.organization.findFirst({
       where: { isActive: true, deletedAt: null },
       orderBy: { sortOrder: 'asc' },
     });
-    return buildPurchaseOrderXlsx({
+    return {
       po: {
         poNumber: po.poNumber,
         orderDate: po.orderDate,
@@ -431,7 +457,15 @@ export const purchaseService = {
             quotationDate: po.quotation.quotationDate,
             address: po.quotation.address,
             gstNo: po.quotation.gstNo,
+            panNo: po.quotation.panNo,
             vendorName: po.quotation.vendorName,
+            paymentTerms: po.quotation.paymentTerms,
+            deliveryDays: po.quotation.deliveryDays,
+            gstMode: po.quotation.gstMode,
+            gstTaxType: po.quotation.gstTaxType,
+            cgstRate: po.quotation.cgstRate != null ? Number(po.quotation.cgstRate) : null,
+            sgstRate: po.quotation.sgstRate != null ? Number(po.quotation.sgstRate) : null,
+            igstRate: po.quotation.igstRate != null ? Number(po.quotation.igstRate) : null,
           }
         : null,
       vendor: po.vendor,
@@ -448,10 +482,21 @@ export const purchaseService = {
             state: org.state,
             pinCode: org.pinCode,
             gstNo: org.gstNo,
+            panNo: org.panNo,
+            contactPerson: org.contactPerson,
+            phone: org.mobileNo || org.contactNo,
           }
         : null,
       items: po.items,
-    });
+    };
+  },
+
+  async exportPurchaseOrderXlsx(id: string) {
+    return buildPurchaseOrderXlsx(await this.buildPoExportInput(id));
+  },
+
+  async exportPurchaseOrderPdf(id: string) {
+    return buildPurchaseOrderPdf(await this.buildPoExportInput(id));
   },
 
   async list(params: {

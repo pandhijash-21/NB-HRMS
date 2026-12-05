@@ -165,7 +165,7 @@ class _ErpConfigurationsScreenState extends State<ErpConfigurationsScreen> {
                 if (_matches(['Contractors', 'Vendors', 'Agencies', 'contractors', 'vendors', 'agencies']))
                   ConfigSquareItem(
                     title: 'Agencies',
-                    subtitle: 'Vendor / Contractor / Other',
+                    subtitle: 'Agency / Contractor / Other',
                     icon: Icons.handshake_outlined,
                     color: const Color(0xFFdc2626),
                     onTap: () => context.go('/erp/configurations/vendors'),
@@ -255,7 +255,7 @@ class _ErpConfigurationsScreenState extends State<ErpConfigurationsScreen> {
                     if (woStatic.isNotEmpty) ConfigSquareGrid(tiles: woStatic),
                     if (contractorLookups.isNotEmpty) ...[
                       const SizedBox(height: 20),
-                      _sectionTitle(isDark, 'Vendor lookups', small: true),
+                      _sectionTitle(isDark, 'Agency lookups', small: true),
                       const SizedBox(height: 10),
                       ConfigSquareGrid(
                         tiles: [

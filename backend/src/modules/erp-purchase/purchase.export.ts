@@ -1,19 +1,26 @@
+import ExcelJS from 'exceljs';
+import * as fs from 'fs';
+import * as path from 'path';
+import PDFDocument from 'pdfkit';
 import * as xlsx from 'xlsx';
 
-/** Default PO Terms & Conditions matching PO.FORMAT_NEW.xlsx */
+/** Default PO Terms & Conditions */
 export const DEFAULT_PO_TERMS: string[] = [
   'Financial : 30-45 Days from the date of material received and Invoice date.',
-  'General : Above mentioned AMOUNT is INCLUSIVE of GST, Loading & Unloading. Freight charge will be extra at actual. (Rate Validity 1-Years from the date of PO)',
+  'Payment Terms : As agreed / quoted. Invoice must mention this PO number on every bill.',
+  'General : Above mentioned AMOUNT is as per agreed GST treatment. Loading & Unloading as agreed. Freight / transport as per terms below. (Rate Validity 1 Year from the date of PO unless stated otherwise)',
+  'Transport / Freight : Transport arrangement as agreed. Freight extra at actual unless quoted inclusive. Delivery challan / e-way bill mandatory with each consignment.',
+  'Delivery Schedule : Supply as per site requirement / delivery schedule communicated by Project / Store. Delay may attract withholding without prejudice to other rights.',
+  'Delivery - Place & Time : At the shipping / site address mentioned in this PO, during working hours, unless otherwise instructed in writing.',
   'General : Dispute if any, are subject to Ahmedabad Jurisdiction.',
   'General : NB Developer LLP reserves the right to terminate this PO without any prior notice and without assigning any reason thereof.',
-  'Important Note : You have to get clearance for quality execution from NB Developer prior to dispatch of the container from the factory.',
-  'Note : Please mention Purchase order Number in all transaction.',
-  'Payment : Payment /Invoice amount shall be calculated as per actual qty received at site / measured by us / weighed at weigh bridge of our choice. ZERO qty tolerance',
-  'Delivery - Place & Time : As per site requirement.',
-  'Every Load should be Quality / Quantity checked.',
-  'Rejection / Replacement : If the received material is in damaged/broken condition or not meeting the given specification then vendor have to take back the material at no extra cost for us.',
-  'Safety Procedure : You shall be responsible for the safety of your as well as our workmen and machineries while unloading the mateial. Necessary safety gears to be provided by you for your unloading workmen.',
-  'Specification : Specification shall be as per IS standards. - the material supplied gradation shall be as per IS specifications. The specification for each material shall be collected from the project office, if necessary.',
+  'Important Note : You have to get clearance for quality execution from NB Developer prior to dispatch of the material from the factory / yard.',
+  'Note : Please mention Purchase Order Number in all transactions, invoices, challans and correspondence.',
+  'Payment : Payment / Invoice amount shall be calculated as per actual qty received at site / measured by us / weighed at weigh bridge of our choice. ZERO qty tolerance unless agreed in writing.',
+  'Every Load should be Quality / Quantity checked at site before unloading is completed.',
+  'Rejection / Replacement : If the received material is in damaged/broken condition or not meeting the given specification then vendor have to take back the material at no extra cost to us and replace within agreed time.',
+  'Safety Procedure : You shall be responsible for the safety of your as well as our workmen and machineries while unloading the material. Necessary safety gears to be provided by you for your unloading workmen.',
+  'Specification : Specification shall be as per IS standards. Material supplied shall meet IS / approved brand / grade as stated. Collect detailed specs from project office if necessary.',
 ];
 
 export function parseTerms(raw: unknown): string[] {
@@ -296,15 +303,27 @@ export type PoExportInput = {
     quotationDate?: Date | string | null;
     address?: string | null;
     gstNo?: string | null;
+    panNo?: string | null;
     vendorName?: string | null;
+    paymentTerms?: string | null;
+    deliveryDays?: number | null;
+    gstMode?: string | null;
+    gstTaxType?: string | null;
+    cgstRate?: number | null;
+    sgstRate?: number | null;
+    igstRate?: number | null;
   } | null;
   vendor?: {
     name?: string | null;
     contactPerson?: string | null;
     phone?: string | null;
+    email?: string | null;
     mobileNo?: string | null;
+    alternateMobileNo?: string | null;
+    paymentTerms?: string | null;
     address?: string | null;
     gstNo?: string | null;
+    panNo?: string | null;
   } | null;
   project?: { name?: string | null; address?: string | null } | null;
   purchaseRequest?: {
@@ -319,6 +338,9 @@ export type PoExportInput = {
     state?: string | null;
     pinCode?: string | null;
     gstNo?: string | null;
+    panNo?: string | null;
+    contactPerson?: string | null;
+    phone?: string | null;
   } | null;
   items: Array<{
     itemName: string;
@@ -343,17 +365,59 @@ function orgAddress(org: PoExportInput['organization']): string {
     .join(', ');
 }
 
+function resolveLogoPath(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'frontend/public/nb-logo.png'),
+    path.resolve(process.cwd(), '../frontend/public/nb-logo.png'),
+    path.resolve(process.cwd(), 'nb_crm_flutter/assets/images/nb-logo.png'),
+    path.resolve(process.cwd(), '../nb_crm_flutter/assets/images/nb-logo.png'),
+    path.resolve(__dirname, '../../../../frontend/public/nb-logo.png'),
+    path.resolve(__dirname, '../../../../nb_crm_flutter/assets/images/nb-logo.png'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
+const thinBorder: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF334155' } },
+  left: { style: 'thin', color: { argb: 'FF334155' } },
+  bottom: { style: 'thin', color: { argb: 'FF334155' } },
+  right: { style: 'thin', color: { argb: 'FF334155' } },
+};
+
+function boxRange(ws: ExcelJS.Worksheet, r1: number, c1: number, r2: number, c2: number) {
+  for (let r = r1; r <= r2; r++) {
+    for (let c = c1; c <= c2; c++) {
+      ws.getCell(r, c).border = thinBorder;
+    }
+  }
+}
+
 /**
- * Build Purchase Order .xlsx matching PO.FORMAT_NEW.xlsx (PO_Format) layout.
+ * Professional Purchase Order workbook — logo, addresses, GST lines, full TnC.
  */
-export function buildPurchaseOrderXlsx(input: PoExportInput): { buffer: Buffer; fileName: string } {
+export async function buildPurchaseOrderXlsx(
+  input: PoExportInput,
+): Promise<{ buffer: Buffer; fileName: string }> {
   const { po, items } = input;
   const org = input.organization;
   const companyName = org?.name || 'NB Developer LLP';
   const companyAddr = orgAddress(org);
   const companyGst = org?.gstNo ?? '';
-  const cgstRate = Number(po.cgstRate ?? 9);
-  const sgstRate = Number(po.sgstRate ?? 9);
+  const companyPan = org?.panNo ?? '';
+
+  const q = input.quotation;
+  const useIgst = (q?.gstTaxType || '').toUpperCase() === 'IGST';
+  const cgstRate = Number(q?.cgstRate ?? po.cgstRate ?? 9);
+  const sgstRate = Number(q?.sgstRate ?? po.sgstRate ?? 9);
+  const igstRate = Number(q?.igstRate ?? 0);
+  const lineGstPct = useIgst ? igstRate : cgstRate + sgstRate;
 
   const subtotal = money(
     items.reduce((s, it) => {
@@ -364,119 +428,756 @@ export function buildPurchaseOrderXlsx(input: PoExportInput): { buffer: Buffer; 
       return s + amt;
     }, 0),
   );
-  const cgst = money((subtotal * cgstRate) / 100);
-  const sgst = money((subtotal * sgstRate) / 100);
-  const grand = money(subtotal + cgst + sgst);
+  const cgst = useIgst ? 0 : money((subtotal * cgstRate) / 100);
+  const sgst = useIgst ? 0 : money((subtotal * sgstRate) / 100);
+  const igst = useIgst ? money((subtotal * igstRate) / 100) : 0;
+  const grand = money(subtotal + cgst + sgst + igst);
 
-  const vendorName = input.vendor?.name || po.vendorName;
-  const vendorAddr =
-    input.vendor?.address || input.quotation?.address || '';
-  const vendorGst = input.vendor?.gstNo || input.quotation?.gstNo || '';
+  const vendorName = input.vendor?.name || po.vendorName || q?.vendorName || '';
+  const vendorAddr = input.vendor?.address || q?.address || '';
+  const vendorGst = input.vendor?.gstNo || q?.gstNo || '';
+  const vendorPan = input.vendor?.panNo || q?.panNo || '';
   const contactPerson = input.vendor?.contactPerson || '';
-  const contactNumber = input.vendor?.mobileNo || input.vendor?.phone || '';
-  const shipTo = input.project?.address || input.project?.name || '';
+  const contactNumber =
+    input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
+  const vendorEmail = input.vendor?.email || '';
+  const shipTo =
+    [input.project?.name, input.project?.address].filter(Boolean).join('\n') || companyAddr;
   const terms = parseTerms(po.termsAndConditions);
+  const paymentTerms =
+    q?.paymentTerms || input.vendor?.paymentTerms || '';
+  const deliveryDays = q?.deliveryDays;
 
-  // Build as sparse sheet matching sample columns A–J
-  const ws: xlsx.WorkSheet = {};
-  const set = (addr: string, v: string | number) => {
-    ws[addr] = { t: typeof v === 'number' ? 'n' : 's', v };
+  const wb = new ExcelJS.Workbook();
+  wb.creator = companyName;
+  wb.created = new Date();
+  const ws = wb.addWorksheet('Purchase Order', {
+    pageSetup: {
+      paperSize: 9,
+      orientation: 'portrait',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+    },
+    views: [{ showGridLines: false }],
+  });
+
+  // A..J
+  ws.columns = [
+    { width: 5 },
+    { width: 28 },
+    { width: 14 },
+    { width: 10 },
+    { width: 10 },
+    { width: 12 },
+    { width: 12 },
+    { width: 11 },
+    { width: 12 },
+    { width: 14 },
+  ];
+
+  const navy = 'FF1E3A5F';
+  const teal = 'FF0F766E';
+  const soft = 'FFF1F5F9';
+  const headerFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navy } };
+  const bandFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: soft } };
+  const totalFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFDBEAFE' },
   };
 
-  set('B9', `Address:  ${companyAddr}`);
-  set('B10', `GST No :  ${companyGst}`);
-  set('B11', 'PURCHASE ORDER');
-  set('I12', 'Page : 1/1');
-  set('B13', `Project Name  :  ${input.project?.name ?? ''}`);
-  set('B14', `P.O. No. : ${po.poNumber}`);
-  set('I14', `Date : ${fmtDate(po.orderDate)}`);
-  set('B16', "VENDOR'S NAME & ADDRESS :");
-  set('C16', `${vendorName}${vendorAddr ? `\n${vendorAddr}` : ''}`);
-  set('F16', 'Work place & Delivery address/Ship to :');
-  set('F17', shipTo);
-  set('I16', `Quot No. : ${input.quotation?.quotationNo ?? ''}`);
-  set('I18', `Quot Dt. : ${fmtDate(input.quotation?.quotationDate)}`);
-  set('F19', `Contact Person : ${contactPerson}`);
-  set('F20', `Contact Number : ${contactNumber}`);
-  set('B21', `GST IN : ${vendorGst}`);
-  set('B22', `Contact Person : ${contactPerson}`);
-  set('B23', `Contact Number :  ${contactNumber}`);
-  set('I22', `Ind Ref.  : ${input.purchaseRequest?.prNumber ?? ''}`);
-  set('I23', `Ind Ref.dt. : ${fmtDate(input.purchaseRequest?.prDate)}`);
-  set(
-    'B24',
-    'We are pleased to inform you that your offer has been accepted to the extent indicated below and as per terms & conditions mentioned herein.',
-  );
+  // ── Header: company (L) · title (C) · logo + meta (R) ─────────────────────
+  ws.mergeCells(1, 1, 1, 6);
+  const companyCell = ws.getCell(1, 1);
+  companyCell.value = companyName;
+  companyCell.font = { bold: true, size: 16, color: { argb: navy } };
+  companyCell.alignment = { vertical: 'middle', horizontal: 'left' };
+  ws.getRow(1).height = 22;
 
-  // Header row 26
-  set('B26', 'SR. NO.');
-  set('C26', 'MATERIAL DESCRIPTION');
-  set('F26', 'HSN Code');
-  set('G26', 'UNIT');
-  set('H26', 'QTY.');
-  set('I26', 'UNIT PRICE               Rs.');
-  set('J26', 'TOTAL VALUE                  Rs.          Ps.');
+  ws.mergeCells(2, 1, 2, 6);
+  ws.getCell(2, 1).value = companyAddr || '';
+  ws.getCell(2, 1).font = { size: 9, color: { argb: 'FF475569' } };
+  ws.getCell(2, 1).alignment = { wrapText: true };
+  ws.getRow(2).height = 28;
 
-  const itemStart = 27; // 1-based excel row
+  ws.mergeCells(3, 1, 3, 6);
+  ws.getCell(3, 1).value = [
+    companyGst ? `GSTIN: ${companyGst}` : '',
+    companyPan ? `PAN: ${companyPan}` : '',
+    org?.phone ? `Ph: ${org.phone}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+  ws.getCell(3, 1).font = { size: 9, color: { argb: 'FF475569' } };
+
+  // Logo top-right
+  const logoPath = resolveLogoPath();
+  if (logoPath) {
+    try {
+      const imgId = wb.addImage({
+        filename: logoPath,
+        extension: 'png',
+      });
+      ws.addImage(imgId, {
+        tl: { col: 8.1, row: 0.2 },
+        ext: { width: 110, height: 52 },
+        editAs: 'oneCell',
+      });
+    } catch {
+      /* logo optional */
+    }
+  }
+
+  ws.mergeCells(5, 1, 5, 10);
+  const title = ws.getCell(5, 1);
+  title.value = 'PURCHASE ORDER';
+  title.font = { bold: true, size: 18, color: { argb: 'FFFFFFFF' } };
+  title.fill = headerFill;
+  title.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(5).height = 30;
+  for (let c = 1; c <= 10; c++) {
+    ws.getCell(5, c).fill = headerFill;
+    ws.getCell(5, c).border = thinBorder;
+  }
+
+  // Meta block RHS under title
+  const meta: Array<[string, string]> = [
+    ['Order No.', po.poNumber],
+    ['Order Date', fmtDate(po.orderDate)],
+    ['Valid From', fmtDate(po.orderDate)],
+    ['Indent Number', input.purchaseRequest?.prNumber || ''],
+    ['Indent Date', fmtDate(input.purchaseRequest?.prDate)],
+  ];
+  if (q?.quotationNo) meta.push(['Quotation No.', q.quotationNo]);
+  if (q?.quotationDate) meta.push(['Quotation Date', fmtDate(q.quotationDate)]);
+
+  let row = 7;
+  ws.mergeCells(row, 1, row, 5);
+  ws.getCell(row, 1).value = `Project: ${input.project?.name || '—'}`;
+  ws.getCell(row, 1).font = { bold: true, size: 11, color: { argb: navy } };
+
+  let metaRow = row;
+  for (const [label, value] of meta) {
+    ws.getCell(metaRow, 7).value = label;
+    ws.getCell(metaRow, 7).font = { bold: true, size: 9, color: { argb: 'FF64748B' } };
+    ws.mergeCells(metaRow, 8, metaRow, 10);
+    ws.getCell(metaRow, 8).value = value;
+    ws.getCell(metaRow, 8).font = { bold: true, size: 10, color: { argb: navy } };
+    ws.getCell(metaRow, 8).alignment = { horizontal: 'left' };
+    boxRange(ws, metaRow, 7, metaRow, 10);
+    metaRow += 1;
+  }
+  const afterMeta = Math.max(row + 1, metaRow);
+
+  // Delivery / Shipping
+  row = afterMeta + 1;
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value = 'DELIVERY / SHIPPING ADDRESS';
+  ws.getCell(row, 1).font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+  ws.getCell(row, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: teal } };
+  for (let c = 1; c <= 10; c++) {
+    ws.getCell(row, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: teal } };
+    ws.getCell(row, c).border = thinBorder;
+  }
+  row += 1;
+  ws.mergeCells(row, 1, row + 1, 10);
+  ws.getCell(row, 1).value = shipTo;
+  ws.getCell(row, 1).alignment = { wrapText: true, vertical: 'top' };
+  ws.getCell(row, 1).font = { size: 10 };
+  boxRange(ws, row, 1, row + 1, 10);
+  ws.getRow(row).height = 18;
+  ws.getRow(row + 1).height = 18;
+  row += 3;
+
+  // To (agency) | Billing
+  const addrStart = row;
+  ws.mergeCells(row, 1, row, 5);
+  ws.getCell(row, 1).value = 'TO (AGENCY)';
+  ws.getCell(row, 1).font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+  for (let c = 1; c <= 5; c++) {
+    ws.getCell(row, c).fill = headerFill;
+    ws.getCell(row, c).border = thinBorder;
+  }
+  ws.mergeCells(row, 6, row, 10);
+  ws.getCell(row, 6).value = 'BILLING ADDRESS';
+  ws.getCell(row, 6).font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+  for (let c = 6; c <= 10; c++) {
+    ws.getCell(row, c).fill = headerFill;
+    ws.getCell(row, c).border = thinBorder;
+  }
+  row += 1;
+
+  const vendorLines = [
+    vendorName,
+    vendorAddr,
+    contactPerson ? `Contact Person: ${contactPerson}` : '',
+    contactNumber ? `Mobile: ${contactNumber}` : '',
+    vendorEmail ? `Email: ${vendorEmail}` : '',
+    vendorGst ? `GSTIN: ${vendorGst}` : '',
+    vendorPan ? `PAN: ${vendorPan}` : '',
+    paymentTerms ? `Payment Terms: ${paymentTerms}` : '',
+  ].filter(Boolean);
+
+  const billLines = [
+    companyName,
+    companyAddr,
+    org?.contactPerson ? `Contact: ${org.contactPerson}` : '',
+    org?.phone ? `Phone: ${org.phone}` : '',
+    companyGst ? `GSTIN: ${companyGst}` : '',
+    companyPan ? `PAN: ${companyPan}` : '',
+  ].filter(Boolean);
+
+  const addrRows = Math.max(vendorLines.length, billLines.length, 5);
+  for (let i = 0; i < addrRows; i++) {
+    ws.mergeCells(row + i, 1, row + i, 5);
+    ws.getCell(row + i, 1).value = vendorLines[i] || '';
+    ws.getCell(row + i, 1).font = {
+      size: i === 0 ? 11 : 9,
+      bold: i === 0,
+      color: { argb: navy },
+    };
+    ws.getCell(row + i, 1).alignment = { wrapText: true, vertical: 'middle' };
+    ws.mergeCells(row + i, 6, row + i, 10);
+    ws.getCell(row + i, 6).value = billLines[i] || '';
+    ws.getCell(row + i, 6).font = {
+      size: i === 0 ? 11 : 9,
+      bold: i === 0,
+      color: { argb: navy },
+    };
+    ws.getCell(row + i, 6).alignment = { wrapText: true, vertical: 'middle' };
+  }
+  boxRange(ws, addrStart + 1, 1, row + addrRows - 1, 5);
+  boxRange(ws, addrStart + 1, 6, row + addrRows - 1, 10);
+  row += addrRows + 1;
+
+  // Subject + intro
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value = 'PO Subject: Purchase Order For Supply';
+  ws.getCell(row, 1).font = { bold: true, size: 11, color: { argb: navy } };
+  ws.getCell(row, 1).fill = bandFill;
+  for (let c = 1; c <= 10; c++) {
+    ws.getCell(row, c).fill = bandFill;
+    ws.getCell(row, c).border = thinBorder;
+  }
+  row += 1;
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value =
+    'Please supply the undermentioned material(s) / spare parts subject to the conditions herein below.';
+  ws.getCell(row, 1).font = { size: 9, italic: true, color: { argb: 'FF334155' } };
+  ws.getCell(row, 1).alignment = { wrapText: true };
+  ws.getRow(row).height = 22;
+  row += 1;
+  if (deliveryDays != null) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Delivery schedule: within ${deliveryDays} day(s) from PO date / as per site requirement.`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: 'FF0F766E' } };
+    row += 1;
+  }
+  row += 1;
+
+  // Items table header
+  const itemHeaderRow = row;
+  const headers = [
+    'Sr',
+    'Item / Description',
+    'HSN',
+    'Qty',
+    'Unit',
+    'Rate',
+    'Amount',
+    'GST %',
+    'GST Amt',
+    'Line Total',
+  ];
+  headers.forEach((h, i) => {
+    const cell = ws.getCell(row, i + 1);
+    cell.value = h;
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 9 };
+    cell.fill = headerFill;
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = thinBorder;
+  });
+  ws.getRow(row).height = 24;
+  row += 1;
+
   items.forEach((it, idx) => {
-    const r = itemStart + idx;
-    const desc = [it.itemName, it.brand, it.size].filter(Boolean).join(' / ');
     const qty = Number(it.orderedQty || 0);
     const rate = Number(it.rate || 0);
-    const amt = it.amount != null ? Number(it.amount) : money(qty * rate);
-    set(`B${r}`, idx + 1);
-    set(`C${r}`, desc);
-    set(`F${r}`, it.hsnCode ?? '');
-    set(`G${r}`, it.unitCode ?? '');
-    set(`H${r}`, qty);
-    set(`I${r}`, rate);
-    set(`J${r}`, money(amt));
+    const amt = money(it.amount != null ? Number(it.amount) : qty * rate);
+    const gstAmt = money((amt * lineGstPct) / 100);
+    const lineTotal = money(amt + gstAmt);
+    const desc = [it.itemName, it.brand, it.size].filter(Boolean).join(' / ');
+    const vals: (string | number)[] = [
+      idx + 1,
+      desc,
+      it.hsnCode || '',
+      qty,
+      it.unitCode || '',
+      rate,
+      amt,
+      lineGstPct,
+      gstAmt,
+      lineTotal,
+    ];
+    vals.forEach((v, i) => {
+      const cell = ws.getCell(row, i + 1);
+      cell.value = v;
+      cell.border = thinBorder;
+      cell.alignment = {
+        vertical: 'middle',
+        wrapText: true,
+        horizontal: i === 1 ? 'left' : 'center',
+      };
+      cell.font = { size: 9 };
+      if (idx % 2 === 1) cell.fill = bandFill;
+      if (i >= 5 && typeof v === 'number') {
+        cell.numFmt = '#,##0.00';
+      }
+    });
+    ws.getRow(row).height = 20;
+    row += 1;
   });
+  if (items.length === 0) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = 'No items';
+    boxRange(ws, row, 1, row, 10);
+    row += 1;
+  }
+  const itemEnd = row - 1;
+  boxRange(ws, itemHeaderRow, 1, itemEnd, 10);
 
-  const afterItems = itemStart + Math.max(items.length, 1);
-  const noteRow = afterItems + 1;
-  const totalRow = noteRow + 2;
-  const cgstRow = totalRow + 1;
-  const sgstRow = totalRow + 2;
-  const grandRow = totalRow + 3;
-  const rupeesRow = grandRow + 1;
-  const tncHeader = rupeesRow + 1;
-  const tncStart = tncHeader + 1;
+  // Totals box
+  row += 1;
+  const totalsLabelCol = 7;
+  const totalsValCol = 10;
+  const addTotal = (label: string, value: number, emphasize = false) => {
+    ws.mergeCells(row, totalsLabelCol, row, 9);
+    ws.getCell(row, totalsLabelCol).value = label;
+    ws.getCell(row, totalsLabelCol).font = {
+      bold: true,
+      size: emphasize ? 11 : 9,
+      color: { argb: navy },
+    };
+    ws.getCell(row, totalsLabelCol).alignment = { horizontal: 'right', vertical: 'middle' };
+    ws.getCell(row, totalsValCol).value = value;
+    ws.getCell(row, totalsValCol).numFmt = '₹#,##0.00';
+    ws.getCell(row, totalsValCol).font = {
+      bold: true,
+      size: emphasize ? 11 : 9,
+      color: { argb: navy },
+    };
+    ws.getCell(row, totalsValCol).fill = emphasize ? totalFill : bandFill;
+    for (let c = totalsLabelCol; c <= totalsValCol; c++) {
+      ws.getCell(row, c).border = thinBorder;
+      if (emphasize) ws.getCell(row, c).fill = totalFill;
+    }
+    row += 1;
+  };
 
-  set(`B${noteRow}`, 'Note');
-  set(`C${noteRow}`, 'Please Mention Our PO Number In Your Invoice ( Bill ) Copy .');
-  set(
-    `B${totalRow}`,
-    `Billing Name: ${companyName}${companyAddr ? ` -   ${companyAddr}` : ''}${companyGst ? ` - GSTIN: ${companyGst}` : ''}`,
-  );
-  set(`I${totalRow}`, 'Total');
-  set(`J${totalRow}`, subtotal);
-  set(`I${cgstRow}`, `CGST@ ${cgstRate}%`);
-  set(`J${cgstRow}`, cgst);
-  set(`I${sgstRow}`, `SGST@ ${sgstRate}%`);
-  set(`J${sgstRow}`, sgst);
-  set(`I${grandRow}`, 'Total in Rs.');
-  set(`J${grandRow}`, grand);
-  set(`B${rupeesRow}`, `Rupees : ${amountInWords(grand)}`);
-  set(`B${tncHeader}`, 'Terms & Conditions :');
+  addTotal('Taxable Amount', subtotal);
+  if (useIgst) {
+    addTotal(`IGST @ ${igstRate}%`, igst);
+  } else {
+    addTotal(`CGST @ ${cgstRate}%`, cgst);
+    addTotal(`SGST @ ${sgstRate}%`, sgst);
+  }
+  addTotal('Grand Total', grand, true);
 
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value = `Amount in words: ${amountInWords(grand)}`;
+  ws.getCell(row, 1).font = { italic: true, bold: true, size: 9, color: { argb: navy } };
+  ws.getCell(row, 1).fill = bandFill;
+  boxRange(ws, row, 1, row, 10);
+  row += 2;
+
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value =
+    'Note: Please mention our Purchase Order number on every invoice / challan / e-way bill.';
+  ws.getCell(row, 1).font = { size: 9, color: { argb: 'FFB45309' } };
+  row += 2;
+
+  // TnC
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value = 'TERMS & CONDITIONS';
+  ws.getCell(row, 1).font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+  for (let c = 1; c <= 10; c++) {
+    ws.getCell(row, c).fill = headerFill;
+    ws.getCell(row, c).border = thinBorder;
+  }
+  row += 1;
+  const tncStart = row;
   terms.forEach((t, i) => {
-    const r = tncStart + i;
-    set(`B${r}`, i + 1);
-    set(`C${r}`, t);
+    ws.getCell(row, 1).value = i + 1;
+    ws.getCell(row, 1).font = { bold: true, size: 8 };
+    ws.getCell(row, 1).alignment = { horizontal: 'center', vertical: 'top' };
+    ws.mergeCells(row, 2, row, 10);
+    ws.getCell(row, 2).value = t;
+    ws.getCell(row, 2).font = { size: 8, color: { argb: 'FF1E293B' } };
+    ws.getCell(row, 2).alignment = { wrapText: true, vertical: 'top' };
+    ws.getRow(row).height = Math.min(48, 14 + Math.ceil(t.length / 90) * 10);
+    row += 1;
   });
+  boxRange(ws, tncStart, 1, row - 1, 10);
 
-  const signRow = tncStart + terms.length + 1;
-  set(`B${signRow}`, 'Prepared/Checked By');
-  set(`H${signRow}`, '       Approved by Purchase Manager');
+  if (po.remarks) {
+    row += 1;
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Remarks: ${po.remarks}`;
+    ws.getCell(row, 1).font = { size: 9, italic: true };
+    boxRange(ws, row, 1, row, 10);
+    row += 1;
+  }
 
-  const lastRow = signRow;
-  ws['!ref'] = `A1:J${lastRow}`;
-  ws['!cols'] = colWidths([3, 12, 48, 8, 8, 12, 10, 10, 18, 18]);
+  row += 2;
+  ws.mergeCells(row, 1, row, 4);
+  ws.getCell(row, 1).value = 'Prepared / Checked By';
+  ws.getCell(row, 1).font = { bold: true, size: 9 };
+  ws.mergeCells(row, 7, row, 10);
+  ws.getCell(row, 7).value = 'Approved by Purchase Manager';
+  ws.getCell(row, 7).font = { bold: true, size: 9 };
+  ws.getCell(row, 7).alignment = { horizontal: 'right' };
+  row += 3;
+  ws.mergeCells(row, 1, row, 4);
+  ws.getCell(row, 1).value = '________________________';
+  ws.mergeCells(row, 7, row, 10);
+  ws.getCell(row, 7).value = '________________________';
+  ws.getCell(row, 7).alignment = { horizontal: 'right' };
 
-  const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, ws, 'PO_Format');
-  const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   const safePo = po.poNumber.replace(/[^\w.-]+/g, '_');
   return { buffer, fileName: `PO_${safePo}.xlsx` };
+}
+
+/** Printable Purchase Order PDF — same content as Excel layout. */
+export async function buildPurchaseOrderPdf(
+  input: PoExportInput,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const { po, items } = input;
+  const org = input.organization;
+  const companyName = org?.name || 'NB Developer LLP';
+  const companyAddr = orgAddress(org);
+  const companyGst = org?.gstNo ?? '';
+  const companyPan = org?.panNo ?? '';
+  const q = input.quotation;
+  const useIgst = (q?.gstTaxType || '').toUpperCase() === 'IGST';
+  const cgstRate = Number(q?.cgstRate ?? po.cgstRate ?? 9);
+  const sgstRate = Number(q?.sgstRate ?? po.sgstRate ?? 9);
+  const igstRate = Number(q?.igstRate ?? 0);
+  const lineGstPct = useIgst ? igstRate : cgstRate + sgstRate;
+
+  const subtotal = money(
+    items.reduce((s, it) => {
+      const amt =
+        it.amount != null
+          ? Number(it.amount)
+          : Number(it.orderedQty || 0) * Number(it.rate || 0);
+      return s + amt;
+    }, 0),
+  );
+  const cgst = useIgst ? 0 : money((subtotal * cgstRate) / 100);
+  const sgst = useIgst ? 0 : money((subtotal * sgstRate) / 100);
+  const igst = useIgst ? money((subtotal * igstRate) / 100) : 0;
+  const grand = money(subtotal + cgst + sgst + igst);
+
+  const vendorName = input.vendor?.name || po.vendorName || q?.vendorName || '';
+  const vendorAddr = input.vendor?.address || q?.address || '';
+  const vendorGst = input.vendor?.gstNo || q?.gstNo || '';
+  const vendorPan = input.vendor?.panNo || q?.panNo || '';
+  const contactPerson = input.vendor?.contactPerson || '';
+  const contactNumber =
+    input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
+  const vendorEmail = input.vendor?.email || '';
+  const shipTo =
+    [input.project?.name, input.project?.address].filter(Boolean).join('\n') || companyAddr;
+  const terms = parseTerms(po.termsAndConditions);
+  const paymentTerms = q?.paymentTerms || input.vendor?.paymentTerms || '';
+  const deliveryDays = q?.deliveryDays;
+
+  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait' });
+  const chunks: Buffer[] = [];
+  doc.on('data', (c) => chunks.push(c as Buffer));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  const pageW = doc.page.width;
+  const left = 36;
+  const right = pageW - 36;
+  const contentW = right - left;
+
+  const logoPath = resolveLogoPath();
+  if (logoPath) {
+    try {
+      doc.image(logoPath, right - 72, 32, { width: 64, height: 32 });
+    } catch {
+      /* optional */
+    }
+  }
+
+  doc
+    .fillColor('#1E3A5F')
+    .font('Helvetica-Bold')
+    .fontSize(14)
+    .text(companyName, left, 36, { width: contentW - 90 });
+  doc
+    .font('Helvetica')
+    .fontSize(8)
+    .fillColor('#475569')
+    .text(companyAddr, left, doc.y + 2, { width: contentW - 90 });
+  doc.text(
+    [companyGst ? `GSTIN: ${companyGst}` : '', companyPan ? `PAN: ${companyPan}` : '']
+      .filter(Boolean)
+      .join('  |  '),
+    left,
+    doc.y + 2,
+    { width: contentW - 90 },
+  );
+
+  doc.moveDown(0.8);
+  const titleY = doc.y;
+  doc.rect(left, titleY, contentW, 22).fill('#1E3A5F');
+  doc
+    .fillColor('#FFFFFF')
+    .font('Helvetica-Bold')
+    .fontSize(14)
+    .text('PURCHASE ORDER', left, titleY + 5, { width: contentW, align: 'center' });
+  doc.y = titleY + 28;
+
+  const metaLeft = [
+    `Project: ${input.project?.name || '—'}`,
+    deliveryDays != null ? `Delivery: within ${deliveryDays} day(s)` : '',
+  ].filter(Boolean);
+  const metaRight = [
+    `Order No.: ${po.poNumber}`,
+    `Order Date: ${fmtDate(po.orderDate)}`,
+    `Valid From: ${fmtDate(po.orderDate)}`,
+    `Indent No.: ${input.purchaseRequest?.prNumber || '—'}`,
+    `Indent Date: ${fmtDate(input.purchaseRequest?.prDate)}`,
+    q?.quotationNo ? `Quot No.: ${q.quotationNo}` : '',
+    q?.quotationDate ? `Quot Date: ${fmtDate(q.quotationDate)}` : '',
+  ].filter(Boolean);
+
+  const metaY = doc.y;
+  doc.fillColor('#0F172A').font('Helvetica').fontSize(8);
+  doc.text(metaLeft.join('\n'), left, metaY, { width: contentW * 0.48 });
+  doc.text(metaRight.join('\n'), left + contentW * 0.52, metaY, {
+    width: contentW * 0.48,
+    align: 'left',
+  });
+  doc.y = metaY + Math.max(metaLeft.length, metaRight.length) * 11 + 8;
+
+  const sectionBar = (label: string) => {
+    const y = doc.y;
+    doc.rect(left, y, contentW, 16).fill('#0F766E');
+    doc
+      .fillColor('#FFFFFF')
+      .font('Helvetica-Bold')
+      .fontSize(9)
+      .text(label, left + 6, y + 4, { width: contentW - 12 });
+    doc.y = y + 20;
+  };
+
+  sectionBar('DELIVERY / SHIPPING ADDRESS');
+  doc.fillColor('#0F172A').font('Helvetica').fontSize(9).text(shipTo || '—', left, doc.y, {
+    width: contentW,
+  });
+  doc.moveDown(0.6);
+
+  const colHalf = contentW / 2 - 6;
+  const blockY = doc.y;
+  doc.rect(left, blockY, colHalf, 16).fill('#1E3A5F');
+  doc
+    .fillColor('#FFFFFF')
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .text('TO (AGENCY)', left + 6, blockY + 4);
+  doc.rect(left + colHalf + 12, blockY, colHalf, 16).fill('#1E3A5F');
+  doc
+    .fillColor('#FFFFFF')
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .text('BILLING ADDRESS', left + colHalf + 18, blockY + 4);
+
+  const vendorLines = [
+    vendorName,
+    vendorAddr,
+    contactPerson ? `Contact: ${contactPerson}` : '',
+    contactNumber ? `Mobile: ${contactNumber}` : '',
+    vendorEmail ? `Email: ${vendorEmail}` : '',
+    vendorGst ? `GSTIN: ${vendorGst}` : '',
+    vendorPan ? `PAN: ${vendorPan}` : '',
+    paymentTerms ? `Payment Terms: ${paymentTerms}` : '',
+  ].filter(Boolean);
+  const billLines = [
+    companyName,
+    companyAddr,
+    org?.contactPerson ? `Contact: ${org.contactPerson}` : '',
+    org?.phone ? `Phone: ${org.phone}` : '',
+    companyGst ? `GSTIN: ${companyGst}` : '',
+    companyPan ? `PAN: ${companyPan}` : '',
+  ].filter(Boolean);
+
+  const bodyY = blockY + 20;
+  doc.fillColor('#0F172A').font('Helvetica').fontSize(8);
+  doc.text(vendorLines.join('\n'), left, bodyY, { width: colHalf });
+  const vendorH = doc.y - bodyY;
+  doc.text(billLines.join('\n'), left + colHalf + 12, bodyY, { width: colHalf });
+  const billH = doc.y - bodyY;
+  doc.y = bodyY + Math.max(vendorH, billH, 60) + 8;
+
+  doc
+    .fillColor('#1E3A5F')
+    .font('Helvetica-Bold')
+    .fontSize(10)
+    .text('PO Subject: Purchase Order For Supply', left, doc.y);
+  doc
+    .font('Helvetica-Oblique')
+    .fontSize(8)
+    .fillColor('#334155')
+    .text(
+      'Please supply the undermentioned material(s) / spare parts subject to the conditions herein below.',
+      left,
+      doc.y + 2,
+      { width: contentW },
+    );
+  doc.moveDown(0.5);
+
+  const cols = [
+    { h: 'Sr', w: 22 },
+    { h: 'Item / Description', w: 150 },
+    { h: 'HSN', w: 42 },
+    { h: 'Qty', w: 36 },
+    { h: 'Unit', w: 32 },
+    { h: 'Rate', w: 48 },
+    { h: 'Amount', w: 52 },
+    { h: 'GST%', w: 32 },
+    { h: 'GST Amt', w: 48 },
+    { h: 'Total', w: 52 },
+  ];
+  const drawTableRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
+    if (doc.y > 720) doc.addPage();
+    const y = doc.y;
+    const h = opts?.header ? 18 : 16;
+    let x = left;
+    for (let i = 0; i < cols.length; i++) {
+      const w = cols[i].w;
+      doc
+        .rect(x, y, w, h)
+        .fillAndStroke(
+          opts?.header ? '#1E3A5F' : opts?.total ? '#DBEAFE' : '#FFFFFF',
+          '#334155',
+        );
+      doc
+        .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
+        .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7)
+        .text(cells[i] ?? '', x + 2, y + 4, { width: w - 4, height: h - 6, ellipsis: true });
+      x += w;
+    }
+    doc.y = y + h;
+  };
+
+  drawTableRow(
+    cols.map((c) => c.h),
+    { header: true },
+  );
+  items.forEach((it, idx) => {
+    const qty = Number(it.orderedQty || 0);
+    const rate = Number(it.rate || 0);
+    const amt = money(it.amount != null ? Number(it.amount) : qty * rate);
+    const gstAmt = money((amt * lineGstPct) / 100);
+    const lineTotal = money(amt + gstAmt);
+    const desc = [it.itemName, it.brand, it.size].filter(Boolean).join(' / ');
+    drawTableRow([
+      String(idx + 1),
+      desc,
+      it.hsnCode || '',
+      String(qty),
+      it.unitCode || '',
+      rate.toFixed(2),
+      amt.toFixed(2),
+      String(lineGstPct),
+      gstAmt.toFixed(2),
+      lineTotal.toFixed(2),
+    ]);
+  });
+  if (items.length === 0) {
+    drawTableRow(['', 'No items', '', '', '', '', '', '', '', '']);
+  }
+
+  doc.moveDown(0.4);
+  const totals: Array<[string, number]> = [['Taxable Amount', subtotal]];
+  if (useIgst) totals.push([`IGST @ ${igstRate}%`, igst]);
+  else {
+    totals.push([`CGST @ ${cgstRate}%`, cgst]);
+    totals.push([`SGST @ ${sgstRate}%`, sgst]);
+  }
+  totals.push(['Grand Total', grand]);
+  for (const [label, value] of totals) {
+    const isGrand = label === 'Grand Total';
+    drawTableRow(
+      ['', '', '', '', '', '', label, '', '', value.toFixed(2)],
+      { total: isGrand },
+    );
+  }
+
+  doc
+    .moveDown(0.3)
+    .font('Helvetica-Oblique')
+    .fontSize(8)
+    .fillColor('#1E3A5F')
+    .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, { width: contentW });
+  doc
+    .moveDown(0.3)
+    .font('Helvetica')
+    .fillColor('#B45309')
+    .text(
+      'Note: Please mention our Purchase Order number on every invoice / challan / e-way bill.',
+      left,
+      doc.y,
+      { width: contentW },
+    );
+
+  doc.moveDown(0.6);
+  sectionBar('TERMS & CONDITIONS');
+  doc.fillColor('#0F172A').font('Helvetica').fontSize(7.5);
+  terms.forEach((t, i) => {
+    if (doc.y > 760) doc.addPage();
+    doc.text(`${i + 1}. ${t}`, left, doc.y, { width: contentW });
+    doc.moveDown(0.15);
+  });
+
+  if (po.remarks) {
+    doc.moveDown(0.4).font('Helvetica-Oblique').text(`Remarks: ${po.remarks}`, left, doc.y, {
+      width: contentW,
+    });
+  }
+
+  doc.moveDown(1.2);
+  const sigY = doc.y;
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .fillColor('#0F172A')
+    .text('Prepared / Checked By', left, sigY)
+    .text('Approved by Purchase Manager', left + contentW / 2, sigY, {
+      width: contentW / 2,
+      align: 'right',
+    });
+  doc
+    .moveDown(2)
+    .font('Helvetica')
+    .text('________________________', left, doc.y)
+    .text('________________________', left + contentW / 2, doc.y - 12, {
+      width: contentW / 2,
+      align: 'right',
+    });
+
+  doc.end();
+  const buffer = await done;
+  const safePo = po.poNumber.replace(/[^\w.-]+/g, '_');
+  return { buffer, fileName: `PO_${safePo}.pdf` };
 }

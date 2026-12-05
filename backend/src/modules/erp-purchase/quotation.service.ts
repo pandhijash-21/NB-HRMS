@@ -599,6 +599,21 @@ export const quotationService = {
           vendor: { select: { id: true, name: true } },
         },
       });
+
+      // Expire agency portal link — no further quotations via that link
+      const invite = await tx.erpPurchaseVendorInvite.findUnique({
+        where: { purchaseRequestId: quote.purchaseRequestId },
+        select: { id: true },
+      });
+      if (invite) {
+        await tx.erpPurchaseVendorInvite.update({
+          where: { id: invite.id },
+          data: { isActive: false },
+        });
+        await tx.erpPurchaseVendorSession.deleteMany({ where: { inviteId: invite.id } });
+        await tx.erpPurchaseVendorOtp.deleteMany({ where: { inviteId: invite.id } });
+      }
+
       return po;
     });
 

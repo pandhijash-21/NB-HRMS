@@ -193,10 +193,10 @@ export async function buildDprDailyReportXlsx(
   const headers = [
     ...baseHeaders,
     ...labourCats,
+    'Remarks',
     'Completion %',
     'Status',
     ...(showGrade ? ['Grade'] : []),
-    'Remarks',
   ];
   const colCount = headers.length;
 
@@ -221,7 +221,6 @@ export async function buildDprDailyReportXlsx(
 
   const labourTotals: Record<string, number> = {};
   for (const c of labourCats) labourTotals[c] = 0;
-  let totalManpower = 0;
   let dataRowIdx = 0;
 
   for (const line of dpr.lines || []) {
@@ -235,7 +234,6 @@ export async function buildDprDailyReportXlsx(
       cats[cat] += qty;
       if (labourTotals[cat] == null) labourTotals[cat] = 0;
       labourTotals[cat] += qty;
-      totalManpower += qty;
     }
 
     const values = [
@@ -247,12 +245,12 @@ export async function buildDprDailyReportXlsx(
       line.activityName || '',
       line.taskName || '',
       ...labourCats.map((c) => (cats[c] ? cats[c] : '')),
+      line.remarks || '',
       line.completionPct != null && line.completionPct !== ''
         ? Number(line.completionPct)
         : '',
       line.statusCode || '',
       ...(showGrade ? [line.gradeCode || ''] : []),
-      line.remarks || '',
     ];
     const row = ws.addRow(values);
     dataRowIdx += 1;
@@ -272,10 +270,10 @@ export async function buildDprDailyReportXlsx(
     '',
     'TOTAL MANPOWER',
     ...labourCats.map((c) => labourTotals[c] || 0),
-    totalManpower,
+    '',
+    '',
     '',
     ...(showGrade ? [''] : []),
-    '',
   ]);
   totalRow.eachCell((cell) => {
     cell.border = thinBorder;
@@ -471,10 +469,10 @@ export async function buildDprDailyReportXlsx(
     { width: 18 },
     { width: 22 },
     ...labourCats.map(() => ({ width: 12 })),
+    { width: 28 },
     { width: 12 },
     { width: 14 },
-    { width: 10 },
-    { width: 28 },
+    ...(showGrade ? [{ width: 10 }] : []),
   ];
 
   const buffer = Buffer.from(await wb.xlsx.writeBuffer());
@@ -521,10 +519,10 @@ export async function buildDprDailyReportPdf(
     62,
     70,
     ...labourCats.map(() => 42),
+    90,
     40,
     48,
     ...(showGrade ? [40] : []),
-    90,
   ];
   const headers = [
     'Site',
@@ -535,10 +533,10 @@ export async function buildDprDailyReportPdf(
     'Activity',
     'Task',
     ...labourCats,
+    'Remarks',
     '%',
     'Status',
     ...(showGrade ? ['Grade'] : []),
-    'Remarks',
   ];
 
   const drawRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
@@ -567,7 +565,6 @@ export async function buildDprDailyReportPdf(
 
   const labourTotals: Record<string, number> = {};
   for (const c of labourCats) labourTotals[c] = 0;
-  let totalManpower = 0;
 
   for (const line of dpr.lines || []) {
     if (doc.y > 520) {
@@ -582,7 +579,6 @@ export async function buildDprDailyReportPdf(
       const cat = labourCategory(String(lb.name || ''));
       cats[cat] = (cats[cat] || 0) + qty;
       labourTotals[cat] = (labourTotals[cat] || 0) + qty;
-      totalManpower += qty;
     }
     drawRow([
       projectName,
@@ -593,10 +589,10 @@ export async function buildDprDailyReportPdf(
       line.activityName || '',
       line.taskName || '',
       ...labourCats.map((c) => (cats[c] ? String(cats[c]) : '')),
+      line.remarks || '',
       line.completionPct != null && line.completionPct !== '' ? String(line.completionPct) : '',
       line.statusCode || '',
       ...(showGrade ? [line.gradeCode || ''] : []),
-      line.remarks || '',
     ]);
   }
 
@@ -608,12 +604,12 @@ export async function buildDprDailyReportPdf(
       '',
       '',
       '',
-      'TOTAL',
+      'TOTAL MANPOWER',
       ...labourCats.map((c) => String(labourTotals[c] || 0)),
-      String(totalManpower),
+      '',
+      '',
       '',
       ...(showGrade ? [''] : []),
-      '',
     ],
     { total: true },
   );

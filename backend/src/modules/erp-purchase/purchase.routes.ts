@@ -322,3 +322,19 @@ purchaseRouter.get(
     }
   },
 );
+
+purchaseRouter.get(
+  '/orders/:id/export.pdf',
+  requireAuth,
+  requirePermission('PURCHASE', 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const { buffer, fileName } = await purchaseService.exportPurchaseOrderPdf(p(req.params.id));
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.send(buffer);
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to export PO PDF'));
+    }
+  },
+);

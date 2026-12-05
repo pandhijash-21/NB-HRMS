@@ -274,7 +274,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                     Text('Required by: ${DateFormat('dd/MM/yyyy').format(pr.requiredByDate!)}'),
                   if (pr.priorityCode != null) Text('Priority: ${pr.priorityCode}'),
                   if (pr.projectName != null) Text('Project: ${pr.projectName}'),
-                  if (pr.vendorName != null) Text('Vendor: ${pr.vendorName}'),
+                  if (pr.vendorName != null) Text('Agency: ${pr.vendorName}'),
                   if (pr.remarks != null && pr.remarks!.isNotEmpty) Text('Remarks: ${pr.remarks}'),
                   if (pr.rejectionReason != null && pr.rejectionReason!.isNotEmpty)
                     Text('Rejection reason: ${pr.rejectionReason}'),
@@ -479,7 +479,7 @@ class _SettingsTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Selects the winning vendor quotation on the Comparison Sheet and creates the final Purchase Order. Can be a different person from the PR approver.',
+                  'Selects the winning agency quotation on the Comparison Sheet and creates the final Purchase Order. Can be a different person from the PR approver.',
                   style: TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -533,25 +533,25 @@ class _SettingsTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 28),
                 const Text(
-                  'Vendor quotation portal',
+                  'Agency quotation portal',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Unique link per approved PR. After approval, add item remarks on Quotations, then share the link. Vendors see item/qty/remarks and submit a quotation.',
+                  'Unique link per approved PR. After approval, add item remarks on Quotations, then share the link. Agencies see item/qty/remarks and submit a quotation.',
                   style: TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Enable vendor portal links'),
+                  title: const Text('Enable agency portal links'),
                   value: settings?.vendorPortalEnabled ?? false,
                   onChanged: (v) => onSaveVendorPortal(enabled: v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Allow emailing invite links'),
-                  subtitle: const Text('Use “Email vendors” on the Quotations screen'),
+                  subtitle: const Text('Use “Email agencies” on the Quotations screen'),
                   value: settings?.vendorPortalAutoEmail ?? false,
                   onChanged: (settings?.vendorPortalEnabled ?? false)
                       ? (v) => onSaveVendorPortal(autoEmail: v)

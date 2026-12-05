@@ -288,7 +288,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       appBar: AppBar(
-        title: const Text('Vendor quotation'),
+        title: const Text('Agency quotation'),
         backgroundColor: const Color(0xFF1e3a5f),
         foregroundColor: Colors.white,
       ),

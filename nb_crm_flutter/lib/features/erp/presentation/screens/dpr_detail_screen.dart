@@ -284,8 +284,6 @@ class _DprReportPreview extends StatelessWidget {
       lineCats.add(cats);
     }
 
-    final totalManpower = totals.values.fold<double>(0, (s, n) => s + n);
-
     final mats = <String, _AggMat>{};
     final macs = <String, _AggMac>{};
     for (final line in dpr.lines) {
@@ -393,10 +391,10 @@ class _DprReportPreview extends StatelessWidget {
               const DataColumn(label: Text('Task')),
               for (final c in labourCats)
                 DataColumn(label: Text(c, style: const TextStyle(fontSize: 12))),
+              const DataColumn(label: Text('Remarks')),
               const DataColumn(label: Text('Completion %')),
               const DataColumn(label: Text('Status')),
               if (showGrade) const DataColumn(label: Text('Grade')),
-              const DataColumn(label: Text('Remarks')),
             ],
             rows: [
               for (var i = 0; i < dpr.lines.length; i++)
@@ -412,15 +410,6 @@ class _DprReportPreview extends StatelessWidget {
                     for (final c in labourCats)
                       DataCell(Text(_qtyCell(lineCats[i][c] ?? 0))),
                     DataCell(
-                      Text(
-                        dpr.lines[i].completionPct != null
-                            ? '${dpr.lines[i].completionPct}'
-                            : '—',
-                      ),
-                    ),
-                    DataCell(Text(dpr.lines[i].statusCode ?? '—')),
-                    if (showGrade) DataCell(Text(dpr.lines[i].gradeCode ?? '—')),
-                    DataCell(
                       SizedBox(
                         width: 160,
                         child: Text(
@@ -431,6 +420,15 @@ class _DprReportPreview extends StatelessWidget {
                         ),
                       ),
                     ),
+                    DataCell(
+                      Text(
+                        dpr.lines[i].completionPct != null
+                            ? '${dpr.lines[i].completionPct}'
+                            : '—',
+                      ),
+                    ),
+                    DataCell(Text(dpr.lines[i].statusCode ?? '—')),
+                    if (showGrade) DataCell(Text(dpr.lines[i].gradeCode ?? '—')),
                   ],
                 ),
               DataRow(
@@ -449,10 +447,10 @@ class _DprReportPreview extends StatelessWidget {
                   const DataCell(Text('')),
                   const DataCell(Text('')),
                   const DataCell(Text('')),
-                  DataCell(
+                  const DataCell(
                     Text(
-                      'Total Manpower  ${_qtyCell(totalManpower)}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      'Total Manpower',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                   for (final c in labourCats)
@@ -464,8 +462,8 @@ class _DprReportPreview extends StatelessWidget {
                     ),
                   const DataCell(Text('')),
                   const DataCell(Text('')),
-                  if (showGrade) const DataCell(Text('')),
                   const DataCell(Text('')),
+                  if (showGrade) const DataCell(Text('')),
                 ],
               ),
             ],

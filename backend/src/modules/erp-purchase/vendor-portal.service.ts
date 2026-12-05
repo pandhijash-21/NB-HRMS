@@ -53,6 +53,14 @@ async function assertPortalEnabled() {
   return settings;
 }
 
+async function prHasPurchaseOrder(purchaseRequestId: string) {
+  const po = await prisma.erpPurchaseOrder.findFirst({
+    where: { purchaseRequestId },
+    select: { id: true, poNumber: true },
+  });
+  return po;
+}
+
 async function loadInviteByToken(token: string) {
   const invite = await prisma.erpPurchaseVendorInvite.findUnique({
     where: { token },
@@ -65,9 +73,26 @@ async function loadInviteByToken(token: string) {
       },
     },
   });
-  if (!invite || !invite.isActive) throw httpError('Invalid or inactive invitation link', 404);
+  if (!invite || !invite.isActive) {
+    throw httpError('This quotation link has expired or is no longer valid', 404);
+  }
   if (invite.purchaseRequest.status !== ErpPurchaseRequestStatus.APPROVED) {
     throw httpError('This purchase request is not open for quotations', 400);
+  }
+  const po = await prHasPurchaseOrder(invite.purchaseRequestId);
+  if (po) {
+    if (invite.isActive) {
+      await prisma.erpPurchaseVendorInvite.update({
+        where: { id: invite.id },
+        data: { isActive: false },
+      });
+      await prisma.erpPurchaseVendorSession.deleteMany({ where: { inviteId: invite.id } });
+      await prisma.erpPurchaseVendorOtp.deleteMany({ where: { inviteId: invite.id } });
+    }
+    throw httpError(
+      'A Purchase Order has already been created for this request. Quotation link is closed.',
+      403,
+    );
   }
   return invite;
 }
@@ -88,6 +113,21 @@ async function requireSession(inviteId: string, sessionToken: string | null) {
 export const vendorPortalService = {
   inviteLink,
 
+  /** Close public quotation link after PO is created / CS winner selected. */
+  async expireInvite(purchaseRequestId: string) {
+    const invite = await prisma.erpPurchaseVendorInvite.findUnique({
+      where: { purchaseRequestId },
+    });
+    if (!invite) return { expired: false as const };
+    await prisma.erpPurchaseVendorInvite.update({
+      where: { id: invite.id },
+      data: { isActive: false },
+    });
+    await prisma.erpPurchaseVendorSession.deleteMany({ where: { inviteId: invite.id } });
+    await prisma.erpPurchaseVendorOtp.deleteMany({ where: { inviteId: invite.id } });
+    return { expired: true as const, inviteId: invite.id };
+  },
+
   async ensureInvite(purchaseRequestId: string) {
     const settings = await purchaseService.getSettings();
     const pr = await prisma.erpPurchaseRequest.findUnique({
@@ -96,21 +136,40 @@ export const vendorPortalService = {
     });
     if (!pr) throw httpError('Purchase request not found', 404);
 
+    const existingPo = await prHasPurchaseOrder(purchaseRequestId);
+    const base = {
+      inviteId: null as string | null,
+      token: null as string | null,
+      link: null as string | null,
+      prNumber: pr.prNumber,
+      projectName: pr.project?.name ?? null,
+      vendorPortalEnabled: settings.vendorPortalEnabled,
+      vendorPortalAutoEmail: settings.vendorPortalAutoEmail,
+      smtpConfigured: isSmtpConfigured(),
+      expired: false,
+      closedReason: null as string | null,
+    };
+
     if (!settings.vendorPortalEnabled) {
-      return {
-        inviteId: null as string | null,
-        token: null as string | null,
-        link: null as string | null,
-        prNumber: pr.prNumber,
-        projectName: pr.project?.name ?? null,
-        vendorPortalEnabled: false,
-        vendorPortalAutoEmail: settings.vendorPortalAutoEmail,
-        smtpConfigured: isSmtpConfigured(),
-      };
+      return { ...base, vendorPortalEnabled: false };
     }
 
     if (pr.status !== ErpPurchaseRequestStatus.APPROVED) {
       throw httpError('Quotations portal link is only available for approved purchase requests');
+    }
+
+    if (existingPo) {
+      // Ensure invite stays inactive once PO exists
+      await this.expireInvite(purchaseRequestId);
+      const invite = await prisma.erpPurchaseVendorInvite.findUnique({
+        where: { purchaseRequestId },
+      });
+      return {
+        ...base,
+        inviteId: invite?.id ?? null,
+        expired: true,
+        closedReason: `Purchase Order ${existingPo.poNumber} created — quotation link closed`,
+      };
     }
 
     let invite = await prisma.erpPurchaseVendorInvite.findUnique({
@@ -125,31 +184,54 @@ export const vendorPortalService = {
           isActive: true,
         },
       });
-    } else if (!invite.isActive) {
-      invite = await prisma.erpPurchaseVendorInvite.update({
-        where: { id: invite.id },
-        data: { isActive: true },
-      });
+    }
+    // Do not auto-reactivate an expired invite — use rotateInvite explicitly.
+
+    if (!invite.isActive) {
+      return {
+        ...base,
+        inviteId: invite.id,
+        expired: true,
+        closedReason: 'Quotation link expired',
+      };
     }
 
     return {
+      ...base,
       inviteId: invite.id,
       token: invite.token,
       link: inviteLink(invite.token),
-      prNumber: pr.prNumber,
-      projectName: pr.project?.name ?? null,
-      vendorPortalEnabled: settings.vendorPortalEnabled,
-      vendorPortalAutoEmail: settings.vendorPortalAutoEmail,
-      smtpConfigured: isSmtpConfigured(),
+      expired: false,
     };
   },
 
   async rotateInvite(purchaseRequestId: string) {
     await assertPortalEnabled();
+    const po = await prHasPurchaseOrder(purchaseRequestId);
+    if (po) {
+      throw httpError(
+        `Cannot rotate link — Purchase Order ${po.poNumber} already exists for this PR`,
+        400,
+      );
+    }
     const existing = await this.ensureInvite(purchaseRequestId);
-    if (!existing.inviteId) throw httpError('Vendor portal is not enabled', 403);
+    if (!existing.vendorPortalEnabled) throw httpError('Vendor portal is not enabled', 403);
+
+    let inviteId = existing.inviteId;
+    if (!inviteId) {
+      const created = await prisma.erpPurchaseVendorInvite.create({
+        data: {
+          id: randomUUID(),
+          purchaseRequestId,
+          token: randomBytes(24).toString('hex'),
+          isActive: true,
+        },
+      });
+      inviteId = created.id;
+    }
+
     const invite = await prisma.erpPurchaseVendorInvite.update({
-      where: { id: existing.inviteId },
+      where: { id: inviteId },
       data: { token: randomBytes(24).toString('hex'), isActive: true },
     });
     await prisma.erpPurchaseVendorSession.deleteMany({ where: { inviteId: invite.id } });
@@ -159,13 +241,20 @@ export const vendorPortalService = {
       inviteId: invite.id,
       token: invite.token,
       link: inviteLink(invite.token),
+      expired: false,
+      closedReason: null,
     };
   },
 
   async emailInvite(purchaseRequestId: string, emails: string[]) {
     await assertPortalEnabled();
     const invite = await this.ensureInvite(purchaseRequestId);
-    if (!invite.link) throw httpError('Vendor portal invite link is not available', 400);
+    if (invite.expired || !invite.link) {
+      throw httpError(
+        invite.closedReason || 'Agency portal invite link is not available (closed or expired)',
+        400,
+      );
+    }
     const list = [...new Set(emails.map(normalizeEmail).filter(Boolean))];
     if (list.length === 0) throw httpError('At least one email is required');
     for (const email of list) {

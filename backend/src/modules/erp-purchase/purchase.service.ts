@@ -774,9 +774,11 @@ export const purchaseService = {
         if (!lineId || !allowed.has(lineId)) {
           throw new Error(`Invalid line id: ${lineId ?? '(empty)'}`);
         }
+        // Accept remark or vendorRemark from client; store as vendor-only field.
+        const vendorRemark = str(row.vendorRemark) ?? str(row.remark);
         await tx.erpPurchaseRequestLine.update({
           where: { id: lineId },
-          data: { remark: str(row.remark) },
+          data: { vendorRemark },
         });
       }
     });

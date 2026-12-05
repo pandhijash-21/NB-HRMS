@@ -268,6 +268,7 @@ class _DprReportPreview extends StatelessWidget {
     final df = DateFormat('dd MMM yyyy');
     final projectName = dpr.project?.name ?? 'Site';
     final labourCats = _collectLabourCats(dpr);
+    final showGrade = dpr.lines.any((l) => (l.gradeCode ?? '').trim().isNotEmpty);
 
     final lineCats = <Map<String, double>>[];
     final totals = {for (final c in labourCats) c: 0.0};
@@ -329,7 +330,7 @@ class _DprReportPreview extends StatelessWidget {
       }
     }
 
-    final minWidth = 720.0 + labourCats.length * 72;
+    final minWidth = 820.0 + labourCats.length * 72 + (showGrade ? 72.0 : 0);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -394,6 +395,8 @@ class _DprReportPreview extends StatelessWidget {
                 DataColumn(label: Text(c, style: const TextStyle(fontSize: 12))),
               const DataColumn(label: Text('Completion %')),
               const DataColumn(label: Text('Status')),
+              if (showGrade) const DataColumn(label: Text('Grade')),
+              const DataColumn(label: Text('Remarks')),
             ],
             rows: [
               for (var i = 0; i < dpr.lines.length; i++)
@@ -416,6 +419,18 @@ class _DprReportPreview extends StatelessWidget {
                       ),
                     ),
                     DataCell(Text(dpr.lines[i].statusCode ?? '—')),
+                    if (showGrade) DataCell(Text(dpr.lines[i].gradeCode ?? '—')),
+                    DataCell(
+                      SizedBox(
+                        width: 160,
+                        child: Text(
+                          (dpr.lines[i].remarks ?? '').trim().isEmpty
+                              ? '—'
+                              : dpr.lines[i].remarks!,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               DataRow(
@@ -448,6 +463,8 @@ class _DprReportPreview extends StatelessWidget {
                       ),
                     ),
                   const DataCell(Text('')),
+                  const DataCell(Text('')),
+                  if (showGrade) const DataCell(Text('')),
                   const DataCell(Text('')),
                 ],
               ),

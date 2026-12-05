@@ -110,6 +110,7 @@ class ErpPurchaseRequestLine {
     this.size,
     required this.qty,
     this.remark,
+    this.vendorRemark,
     this.qtyAvailable,
     this.qtyTotal,
     this.qtyUsed,
@@ -128,6 +129,8 @@ class ErpPurchaseRequestLine {
   final String? size;
   final double qty;
   final String? remark;
+  /// Post-approval remark shown to vendors on the portal.
+  final String? vendorRemark;
   final double? qtyAvailable;
   final double? qtyTotal;
   final double? qtyUsed;
@@ -146,6 +149,7 @@ class ErpPurchaseRequestLine {
         size: json['size']?.toString(),
         qty: double.tryParse('${json['qty'] ?? 0}') ?? 0,
         remark: json['remark']?.toString(),
+        vendorRemark: json['vendorRemark']?.toString(),
         qtyAvailable: json['qtyAvailable'] == null
             ? null
             : double.tryParse('${json['qtyAvailable']}'),
@@ -166,6 +170,7 @@ class ErpPurchaseRequestLine {
         if (size != null) 'size': size,
         'qty': qty,
         if (remark != null) 'remark': remark,
+        if (vendorRemark != null) 'vendorRemark': vendorRemark,
       };
 }
 

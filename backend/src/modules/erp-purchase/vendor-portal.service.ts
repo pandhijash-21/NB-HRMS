@@ -190,11 +190,11 @@ export const vendorPortalService = {
       lines: pr.lines.map((l) => ({
         id: l.id,
         itemName: l.itemName,
-        brand: l.brand,
         unitCode: l.unitCode,
         size: l.size,
         qty: Number(l.qty),
-        remark: l.remark ?? null,
+        // Only post-approval vendor remarks — never PR brand / internal remark
+        remark: l.vendorRemark ?? null,
       })),
     };
   },
@@ -329,12 +329,12 @@ export const vendorPortalService = {
         id: l.id,
         materialId: l.materialId,
         itemCode: l.itemCode,
-        brand: l.brand,
         itemName: l.itemName,
         unitCode: l.unitCode,
         size: l.size,
         qty: Number(l.qty),
-        remark: l.remark ?? null,
+        // Only post-approval vendor remarks — never PR brand / internal remark
+        remark: l.vendorRemark ?? null,
       })),
       prNumber: invite.purchaseRequest.prNumber,
       projectName: invite.purchaseRequest.project?.name ?? null,

@@ -322,7 +322,6 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                     padding: const EdgeInsets.only(bottom: 4),
                                     child: Text(
                                       '• ${l['itemName']} — qty ${l['qty']}${l['unitCode'] != null ? ' ${l['unitCode']}' : ''}'
-                                      '${l['brand'] != null ? ' · ${l['brand']}' : ''}'
                                       '${(l['remark']?.toString().trim().isNotEmpty ?? false) ? '\n   Remark: ${l['remark']}' : ''}',
                                     ),
                                   ),

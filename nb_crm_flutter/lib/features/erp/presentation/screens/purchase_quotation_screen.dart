@@ -406,7 +406,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
     _ctrls = {
       for (final l in widget.purchaseRequest.lines)
         if (l.id != null)
-          l.id!: TextEditingController(text: l.remark ?? ''),
+          l.id!: TextEditingController(text: l.vendorRemark ?? ''),
     };
   }
 
@@ -451,7 +451,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
   Widget build(BuildContext context) {
     final lines = widget.purchaseRequest.lines.where((l) => l.id != null).toList();
     if (lines.isEmpty) return const SizedBox.shrink();
-    final filled = lines.where((l) => (l.remark ?? '').trim().isNotEmpty).length;
+    final filled = lines.where((l) => (l.vendorRemark ?? '').trim().isNotEmpty).length;
 
     return Material(
       color: const Color(0xFFF0FDFA),
@@ -863,7 +863,8 @@ class _ComparisonTab extends StatelessWidget {
     final lineLabels = <String, String>{};
     final prRemarkById = {
       for (final l in sheet.purchaseRequest.lines)
-        if (l.id != null && (l.remark?.trim().isNotEmpty ?? false)) l.id!: l.remark!.trim(),
+        if (l.id != null && (l.vendorRemark?.trim().isNotEmpty ?? false))
+          l.id!: l.vendorRemark!.trim(),
     };
     for (final q in quotes) {
       for (final l in q.lines) {
@@ -1409,7 +1410,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                             final prLine = widget.purchaseRequest.lines
                                 .where((l) => l.id == _lines[i].purchaseRequestLineId)
                                 .firstOrNull;
-                            final remark = prLine?.remark?.trim();
+                            final remark = prLine?.vendorRemark?.trim();
                             if (remark == null || remark.isEmpty) return const SizedBox.shrink();
                             return Padding(
                               padding: const EdgeInsets.only(top: 4),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/calendar_date.dart';
 import '../../../../core/utils/name_utils.dart';
 import '../../../../core/utils/open_stored_document.dart';
 import '../../domain/profile_models.dart';
@@ -2408,5 +2409,6 @@ Future<void> _handleDocClick(BuildContext context, String title, String url) asy
 }
 
 String _formatDate(DateTime date) {
-  return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  final c = normalizeCalendarDate(date);
+  return '${c.day.toString().padLeft(2, '0')}/${c.month.toString().padLeft(2, '0')}/${c.year}';
 }

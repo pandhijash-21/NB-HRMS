@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/calendar_date.dart';
 import '../../../../core/utils/platform_file_picker.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/experience_models.dart';
@@ -424,8 +425,8 @@ class _EditExperienceTabState extends State<EditExperienceTab> {
                       'type': type,
                       'designation': designation.text.trim(),
                       'organizationName': organization.text.trim(),
-                      'fromDate': fromDate.toIso8601String(),
-                      'toDate': toDate.toIso8601String(),
+                      'fromDate': toUtcCalendarIsoString(fromDate),
+                      'toDate': toUtcCalendarIsoString(toDate),
                       'jobDescription': description.text.trim().isEmpty
                           ? null
                           : description.text.trim(),

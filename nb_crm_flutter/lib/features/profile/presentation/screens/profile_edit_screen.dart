@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/utils/calendar_date.dart';
 import '../../../../core/utils/platform_file_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
@@ -398,8 +399,9 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
     });
     _shift = info?.shift;
     _incrementMonth = parseIncrementMonth(info?.incrementMonth);
-    _joiningDate = info?.joiningDate ?? DateTime.now();
-    _originalJoiningDate = info?.originalJoiningDate ?? _joiningDate;
+    _joiningDate = normalizeCalendarDate(info?.joiningDate ?? DateTime.now());
+    _originalJoiningDate =
+        normalizeCalendarDate(info?.originalJoiningDate ?? _joiningDate);
     _employeeCategory = info?.employeeCategory ?? 'NON_TEACHING';
     _appointmentType = info?.appointmentType;
     _instituteId = info?.instituteId;
@@ -1025,8 +1027,8 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
         'employeeCategory': _employeeCategory,
         'appointmentType': _appointmentType,
         'shift': _shift?.trim().isEmpty ?? true ? null : _shift!.trim(),
-        'joiningDate': _joiningDate.toIso8601String(),
-        'originalJoiningDate': _originalJoiningDate.toIso8601String(),
+        'joiningDate': toUtcCalendarIsoString(_joiningDate),
+        'originalJoiningDate': toUtcCalendarIsoString(_originalJoiningDate),
         'incrementMonth': _incrementMonth == null
             ? null
             : formatIncrementMonth(_incrementMonth!),
@@ -1180,9 +1182,9 @@ class _EditPersonalTabState extends ConsumerState<EditPersonalTab> {
     _panNoCtrl.text = info?.panNo ?? '';
     _passportNoCtrl.text = info?.passportNo ?? '';
     _passportIssuePlaceCtrl.text = info?.passportIssuePlace ?? '';
-    _birthDate = info?.birthDate ?? DateTime(1970, 1, 1);
-    _passportIssueDate = info?.passportIssueDate;
-    _passportExpiryDate = info?.passportExpiryDate;
+    _birthDate = normalizeCalendarDate(info?.birthDate ?? DateTime(1970, 1, 1));
+    _passportIssueDate = normalizeCalendarDateOrNull(info?.passportIssueDate);
+    _passportExpiryDate = normalizeCalendarDateOrNull(info?.passportExpiryDate);
     _gender = info?.gender ?? 'MALE';
     _maritalStatus = info?.maritalStatus ?? 'SINGLE';
     _bloodGroup = info?.bloodGroup;
@@ -1624,10 +1626,10 @@ class _EditPersonalTabState extends ConsumerState<EditPersonalTab> {
       return t;
     }
 
-    String? dateKey(DateTime? d) => d?.toUtc().toIso8601String().substring(0, 10);
+    String? dateKey(DateTime? d) => calendarDateKey(d);
 
     final next = <String, dynamic>{
-      'birthDate': _birthDate.toUtc().toIso8601String(),
+      'birthDate': toUtcCalendarIsoString(_birthDate),
       'birthPlace': _optionalText(_birthPlaceCtrl.text),
       'homeTown': _optionalText(_homeTownCtrl.text),
       'gender': _gender,
@@ -1643,8 +1645,8 @@ class _EditPersonalTabState extends ConsumerState<EditPersonalTab> {
       'panNo': _optionalText(_panNoCtrl.text),
       'passportNo': _optionalText(_passportNoCtrl.text),
       'passportIssuePlace': _optionalText(_passportIssuePlaceCtrl.text),
-      'passportIssueDate': _passportIssueDate?.toUtc().toIso8601String(),
-      'passportExpiryDate': _passportExpiryDate?.toUtc().toIso8601String(),
+      'passportIssueDate': toUtcCalendarIsoStringOrNull(_passportIssueDate),
+      'passportExpiryDate': toUtcCalendarIsoStringOrNull(_passportExpiryDate),
       'aadhaarCardUrl': _pendingAadhaarCardUrl ?? personal?.aadhaarCardUrl,
       'panCardUrl': _pendingPanCardUrl ?? personal?.panCardUrl,
       'otherDocumentUrl': _pendingOtherDocUrl ?? personal?.otherDocumentUrl,
@@ -1657,7 +1659,7 @@ class _EditPersonalTabState extends ConsumerState<EditPersonalTab> {
       payload = next;
     } else {
       final prev = <String, dynamic>{
-        'birthDate': personal.birthDate.toUtc().toIso8601String(),
+        'birthDate': toUtcCalendarIsoString(personal.birthDate),
         'birthPlace': personal.birthPlace,
         'homeTown': personal.homeTown,
         'gender': personal.gender,
@@ -1673,8 +1675,8 @@ class _EditPersonalTabState extends ConsumerState<EditPersonalTab> {
         'panNo': personal.panNo,
         'passportNo': personal.passportNo,
         'passportIssuePlace': personal.passportIssuePlace,
-        'passportIssueDate': personal.passportIssueDate?.toUtc().toIso8601String(),
-        'passportExpiryDate': personal.passportExpiryDate?.toUtc().toIso8601String(),
+        'passportIssueDate': toUtcCalendarIsoStringOrNull(personal.passportIssueDate),
+        'passportExpiryDate': toUtcCalendarIsoStringOrNull(personal.passportExpiryDate),
         'aadhaarCardUrl': personal.aadhaarCardUrl,
         'panCardUrl': personal.panCardUrl,
         'otherDocumentUrl': personal.otherDocumentUrl,
@@ -3538,7 +3540,7 @@ class _FamilyMemberDialogState extends ConsumerState<FamilyMemberDialog> {
     _emailCtrl.text = m?.personalEmail ?? '';
     _employerCtrl.text = m?.employerName ?? '';
     _relation = m?.relation ?? 'SPOUSE';
-    _dateOfBirth = m?.dateOfBirth;
+    _dateOfBirth = normalizeCalendarDateOrNull(m?.dateOfBirth);
     _isDependent = m?.isDependent ?? false;
     _isEmployed = m?.isEmployed ?? false;
     _isNominee = m?.isNominee ?? false;
@@ -3860,7 +3862,7 @@ class _FamilyMemberDialogState extends ConsumerState<FamilyMemberDialog> {
       'city': _cityCtrl.text.trim(),
       'mobileNo': _mobileCtrl.text.trim(),
       'personalEmail': email.isEmpty ? null : email,
-      'dateOfBirth': _dateOfBirth?.toUtc().toIso8601String(),
+      'dateOfBirth': toUtcCalendarIsoStringOrNull(_dateOfBirth),
       'isNominee': _isNominee,
       'isDependent': _isDependent,
       'isEmployed': _isEmployed,

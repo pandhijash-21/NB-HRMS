@@ -33,6 +33,8 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
   late final TextEditingController _password;
   late final TextEditingController _apiKey;
   late final TextEditingController _apiSecret;
+  late final TextEditingController _permanentToken;
+  late final TextEditingController _serviceToken;
   late final TextEditingController _provider;
   late final TextEditingController _displayName;
   late final TextEditingController _baseUrl;
@@ -60,6 +62,8 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
     _password = TextEditingController(text: s.nineanceHasPassword ? '' : '');
     _apiKey = TextEditingController(text: '');
     _apiSecret = TextEditingController(text: '');
+    _permanentToken = TextEditingController(text: '');
+    _serviceToken = TextEditingController(text: '');
     _provider = TextEditingController(text: s.nineanceProviderKey.isNotEmpty ? s.nineanceProviderKey : 'indiavoice');
     _displayName = TextEditingController(text: s.nineanceDisplayName);
     _baseUrl = TextEditingController(text: s.nineanceBaseUrl.isNotEmpty ? s.nineanceBaseUrl : 'https://crmapi.9ance.com');
@@ -79,6 +83,8 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
     _password.dispose();
     _apiKey.dispose();
     _apiSecret.dispose();
+    _permanentToken.dispose();
+    _serviceToken.dispose();
     _provider.dispose();
     _displayName.dispose();
     _baseUrl.dispose();
@@ -130,6 +136,12 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
       if (_password.text.trim().isNotEmpty) body['nineance_password'] = _password.text.trim();
       if (_apiKey.text.trim().isNotEmpty) body['nineance_api_key'] = _apiKey.text.trim();
       if (_apiSecret.text.trim().isNotEmpty) body['nineance_api_secret'] = _apiSecret.text.trim();
+      if (_permanentToken.text.trim().isNotEmpty) {
+        body['nineance_permanent_token'] = _permanentToken.text.trim();
+      }
+      if (_serviceToken.text.trim().isNotEmpty) {
+        body['nineance_service_token'] = _serviceToken.text.trim();
+      }
       await repo.updateSettings(body);
       _snack('Credentials saved');
       widget.onSettingsChanged();
@@ -156,21 +168,26 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
   }
 
   Future<void> _activate() async {
-    if (_email.text.trim().isEmpty) {
-      _snack('Email is required', error: true);
-      return;
-    }
-    if (_password.text.trim().isEmpty && !widget.settings.nineanceHasPassword) {
-      _snack('Password (portal login) is required', error: true);
-      return;
-    }
-    if (_apiKey.text.trim().isEmpty && !widget.settings.nineanceHasApiKey) {
-      _snack('API key (API Username) is required', error: true);
-      return;
-    }
-    if (_apiSecret.text.trim().isEmpty && !widget.settings.nineanceHasApiSecret) {
-      _snack('API secret (API password) is required', error: true);
-      return;
+    final hasTokenAuth =
+        (_permanentToken.text.trim().isNotEmpty || widget.settings.nineanceHasPermanentToken) &&
+        (_serviceToken.text.trim().isNotEmpty || widget.settings.nineanceHasServiceToken);
+    if (!hasTokenAuth) {
+      if (_email.text.trim().isEmpty) {
+        _snack('Email or Permanent + Service Token is required', error: true);
+        return;
+      }
+      if (_password.text.trim().isEmpty && !widget.settings.nineanceHasPassword) {
+        _snack('Password (portal login) is required', error: true);
+        return;
+      }
+      if (_apiKey.text.trim().isEmpty && !widget.settings.nineanceHasApiKey) {
+        _snack('API key (API Username) is required', error: true);
+        return;
+      }
+      if (_apiSecret.text.trim().isEmpty && !widget.settings.nineanceHasApiSecret) {
+        _snack('API secret (API password) is required', error: true);
+        return;
+      }
     }
 
     setState(() => _busy = true);
@@ -747,6 +764,24 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
                       'API secret (API password)',
                       _apiSecret,
                       hint: widget.settings.nineanceHasApiSecret ? 'Leave blank to keep saved' : 'API password from 9ance',
+                      obscure: true,
+                    ),
+                    const SizedBox(height: 10),
+                    _field(
+                      'Permanent Bearer Token',
+                      _permanentToken,
+                      hint: widget.settings.nineanceHasPermanentToken
+                          ? 'Configured (${widget.settings.nineancePermanentToken}) — leave blank to keep'
+                          : 'Paste 9ance permanent JWT token',
+                      obscure: true,
+                    ),
+                    const SizedBox(height: 10),
+                    _field(
+                      'Service Token (X-Service-Token)',
+                      _serviceToken,
+                      hint: widget.settings.nineanceHasServiceToken
+                          ? 'Configured (${widget.settings.nineanceServiceToken}) — leave blank to keep'
+                          : 'Paste 9ance X-Service-Token',
                       obscure: true,
                     ),
                     const SizedBox(height: 10),

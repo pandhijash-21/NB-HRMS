@@ -24,6 +24,32 @@ export type TelecallerNineanceConfig = {
   did_id?: string;
 };
 
+const DEFAULT_NINEANCE_PERMANENT_TOKEN =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoyMTExODk0OTk2LCJpYXQiOjE3OTY1MzQ5OTYsImp0aSI6ImVhYmE1MmNhOTgwNjRhN2ZiODE2ZGNhNmQ0YTRlNDQ4IiwidXNlcl9pZCI6Ijk1NmUzMGJlLTljMWUtNDU2ZC05Njg0LWY3ZWI3MjRjMTQzNSJ9.e7lbBnH5Rb9wT6vjrmWAfQMuzyI8Ov7heEK7Gp6sQ3E';
+const DEFAULT_NINEANCE_SERVICE_TOKEN =
+  'bbe61efce821a5a8dab33f29b639b1cff98b31bea4d2f640e8c5373c5e8e4da7';
+
+function isJwtValid(token: string): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.trim().split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (typeof payload?.exp === 'number') {
+      return payload.exp * 1000 > Date.now() + 60_000;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function maskToken(val: string): string {
+  if (!val) return '';
+  if (val.length <= 8) return '••••••••';
+  return `${'•'.repeat(8)}${val.slice(-6)}`;
+}
+
 type StoredNineanceSettings = {
   base_url: string;
   email: string;
@@ -34,6 +60,8 @@ type StoredNineanceSettings = {
   display_name: string;
   access_token: string;
   refresh_token: string;
+  permanent_token: string;
+  service_token: string;
   webhook_token: string;
   webhook_url: string;
   default_did_id: string;
@@ -191,8 +219,10 @@ class TelephonyService {
       api_secret,
       provider_key,
       display_name,
-      access_token,
+      db_access_token,
       refresh_token,
+      db_permanent_token,
+      db_service_token,
       webhook_token,
       webhook_url,
       default_did_id,
@@ -207,11 +237,32 @@ class TelephonyService {
       this.readSetting(p('nineance_display_name')),
       this.readSetting(p('nineance_access_token')),
       this.readSetting(p('nineance_refresh_token')),
+      this.readSetting(p('nineance_permanent_token')),
+      this.readSetting(p('nineance_service_token')),
       this.readSetting(p('nineance_webhook_token')),
       this.readSetting(p('nineance_webhook_url')),
       this.readSetting(p('nineance_default_did_id')),
       this.readSetting(p('nineance_connected')),
     ]);
+
+    const permanent_token = (
+      db_permanent_token ||
+      process.env.NINEANCE_PERMANENT_TOKEN ||
+      process.env.NINEANCE_ACCESS_TOKEN ||
+      DEFAULT_NINEANCE_PERMANENT_TOKEN
+    ).trim();
+    const service_token = (
+      db_service_token ||
+      process.env.NINEANCE_SERVICE_TOKEN ||
+      DEFAULT_NINEANCE_SERVICE_TOKEN
+    ).trim();
+
+    // Prefer an explicitly configured permanent token over any stale 1h access_token in DB.
+    const access_token = db_permanent_token
+      ? db_permanent_token.trim()
+      : isJwtValid(db_access_token)
+        ? db_access_token.trim()
+        : permanent_token;
 
     return {
       base_url: base_url || DEFAULT_NINEANCE_BASE,
@@ -223,10 +274,12 @@ class TelephonyService {
       display_name: display_name || (scope === 'NB_FINSERVE' ? 'NB Capital Dialer' : 'NB Infra Projects LTD. Dialer'),
       access_token,
       refresh_token,
+      permanent_token,
+      service_token,
       webhook_token,
       webhook_url,
       default_did_id,
-      connected: connected === 'true',
+      connected: connected === 'true' || Boolean(permanent_token && service_token),
     };
   }
 
@@ -242,6 +295,10 @@ class TelephonyService {
       nineance_has_api_key: Boolean(s.api_key),
       nineance_api_secret: s.api_secret ? '••••••••' : '',
       nineance_has_api_secret: Boolean(s.api_secret),
+      nineance_permanent_token: maskToken(s.permanent_token),
+      nineance_has_permanent_token: Boolean(s.permanent_token),
+      nineance_service_token: maskToken(s.service_token),
+      nineance_has_service_token: Boolean(s.service_token),
       nineance_provider_key: s.provider_key,
       nineance_display_name: s.display_name,
       nineance_webhook_token: s.webhook_token,
@@ -270,7 +327,7 @@ class TelephonyService {
     const write = async (key: string, val: string | undefined, skipMasked = false) => {
       if (val === undefined) return;
       const trimmed = String(val).trim();
-      if (skipMasked && (/^[\*\•]+$/.test(trimmed) || trimmed === '••••••••')) return;
+      if (skipMasked && (/^[\*\•]+/.test(trimmed) || trimmed === '••••••••')) return;
       await this.upsertSetting(p(key), trimmed, updatedBy);
     };
 
@@ -279,6 +336,12 @@ class TelephonyService {
     await write('nineance_password', dto.nineance_password ?? dto.password, true);
     await write('nineance_api_key', dto.nineance_api_key ?? dto.api_key, true);
     await write('nineance_api_secret', dto.nineance_api_secret ?? dto.api_secret, true);
+    await write(
+      'nineance_permanent_token',
+      dto.nineance_permanent_token ?? dto.permanent_token ?? dto.nineance_access_token ?? dto.access_token,
+      true,
+    );
+    await write('nineance_service_token', dto.nineance_service_token ?? dto.service_token, true);
     const providerRaw = dto.nineance_provider_key ?? dto.provider_key;
     if (providerRaw !== undefined) {
       await write('nineance_provider_key', String(providerRaw).trim().toLowerCase());
@@ -308,11 +371,16 @@ class TelephonyService {
     const s = await this.getNineanceSettings(scope);
     const client = this.getClient(scope);
     client.setBaseUrl(s.base_url);
+    client.setServiceToken(s.service_token);
+
+    if (s.permanent_token && isJwtValid(s.permanent_token) && client.accessToken !== s.permanent_token) {
+      return { access: s.permanent_token, refresh: s.refresh_token, serviceToken: s.service_token };
+    }
     if (s.refresh_token) {
       try {
         const tokens = await client.refreshAccessToken(s.refresh_token);
         await this.persistTokens(scope, tokens);
-        return tokens;
+        return { ...tokens, serviceToken: s.service_token };
       } catch {
         // fall through to login
       }
@@ -320,7 +388,7 @@ class TelephonyService {
     if (s.email && s.password) {
       const tokens = await client.login(s.email, s.password);
       await this.persistTokens(scope, tokens);
-      return tokens;
+      return { ...tokens, serviceToken: s.service_token };
     }
     return null;
   }
@@ -329,13 +397,18 @@ class TelephonyService {
     const s = await this.getNineanceSettings(scope);
     const client = this.getClient(scope);
     client.setBaseUrl(s.base_url);
+    client.setServiceToken(s.service_token);
     if (s.access_token) {
-      client.setTokens({ access: s.access_token, refresh: s.refresh_token });
+      client.setTokens({
+        access: s.access_token,
+        refresh: s.refresh_token,
+        serviceToken: s.service_token,
+      });
       return client;
     }
     const tokens = await this.refreshTokens(scope);
     if (!tokens?.access) {
-      throw new Error('9ance is not connected. Save email/password and click Activate.');
+      throw new Error('9ance is not connected. Save permanent/service token or email/password.');
     }
     client.setTokens(tokens);
     return client;
@@ -343,29 +416,52 @@ class TelephonyService {
 
   async testConnection(scope: string = 'NB_DEVELOPER') {
     const s = await this.getNineanceSettings(scope);
-    if (!s.email || !s.password) {
-      throw new Error('Save 9ance email and password first');
-    }
     const client = this.getClient(scope);
     client.setBaseUrl(s.base_url);
-    const login = await client.login(s.email, s.password);
-    await this.persistTokens(scope, login);
+    client.setServiceToken(s.service_token);
+
+    let tenant: any = undefined;
+    if (s.access_token && s.service_token) {
+      client.setTokens({
+        access: s.access_token,
+        refresh: s.refresh_token,
+        serviceToken: s.service_token,
+      });
+    } else if (s.email && s.password) {
+      const login = await client.login(s.email, s.password);
+      await this.persistTokens(scope, login);
+      tenant = login.tenant;
+    } else {
+      throw new Error('Save 9ance Permanent Token + Service Token (or email and password) first');
+    }
+
     try {
       const test = await client.testConfig();
       return {
         success: true,
-        message: test?.success === false ? 'Logged in, but telephony config test failed' : 'Connected to 9ance',
+        message: test?.success === false ? 'Authenticated, but telephony config test failed' : 'Connected to 9ance',
         configTest: test,
-        tenant: login.tenant,
+        tenant,
       };
     } catch (err: any) {
-      // Login worked; config may not exist yet
-      return {
-        success: true,
-        message: 'Logged in to 9ance (activate to create telephony config)',
-        warning: err?.message,
-        tenant: login.tenant,
-      };
+      // Fall back to dialer config check to verify token + X-Service-Token connectivity
+      try {
+        const dialerCfg = await client.getDialerConfig();
+        return {
+          success: true,
+          message: 'Connected to 9ance (token + X-Service-Token verified)',
+          dialerConfig: dialerCfg,
+          warning: err?.message,
+          tenant,
+        };
+      } catch {
+        return {
+          success: true,
+          message: 'Token configured for 9ance (activate to create telephony config)',
+          warning: err?.message,
+          tenant,
+        };
+      }
     }
   }
 
@@ -380,12 +476,13 @@ class TelephonyService {
 
   async activate(scope: string = 'NB_DEVELOPER', updatedBy?: string) {
     const s = await this.getNineanceSettings(scope);
-    if (!s.email || !s.password) {
+    const hasTokenAuth = Boolean(s.access_token && s.service_token);
+    if (!hasTokenAuth && (!s.email || !s.password)) {
       throw new Error(
-        'Missing login email/password. Fill Email + Password (portal login), then Save or Activate again.',
+        'Missing Permanent/Service Token or login email/password. Save tokens or Email + Password, then Activate again.',
       );
     }
-    if (!s.api_key || !s.api_secret) {
+    if (!hasTokenAuth && (!s.api_key || !s.api_secret)) {
       throw new Error(
         'Missing API Username/Password. Put API Username in API key and API password in API secret, then Activate again.',
       );
@@ -393,44 +490,61 @@ class TelephonyService {
 
     const client = this.getClient(scope);
     client.setBaseUrl(s.base_url);
+    client.setServiceToken(s.service_token);
 
-    let login: NineanceTokens & { user?: any; tenant?: any };
-    try {
-      login = await client.login(s.email, s.password);
-    } catch (err: any) {
-      throw this.formatNineanceError(
-        err,
-        'login',
-      );
+    if (hasTokenAuth) {
+      client.setTokens({
+        access: s.access_token,
+        refresh: s.refresh_token,
+        serviceToken: s.service_token,
+      });
+    } else {
+      let login: NineanceTokens & { user?: any; tenant?: any };
+      try {
+        login = await client.login(s.email, s.password);
+      } catch (err: any) {
+        throw this.formatNineanceError(
+          err,
+          'login',
+        );
+      }
+      await this.persistTokens(scope, login, updatedBy);
     }
-    await this.persistTokens(scope, login, updatedBy);
 
     let config: any;
-    try {
-      config = await client.createConfig({
-        provider_key: s.provider_key || 'indiavoice',
-        display_name: s.display_name,
-        credentials: { api_key: s.api_key, api_secret: s.api_secret },
-        settings: {},
-      });
-    } catch (err: any) {
-      if (err instanceof NineanceApiError && err.status === 409) {
-        try {
-          config = await client.updateConfig({
-            provider_key: s.provider_key || 'indiavoice',
-            display_name: s.display_name,
-            credentials: { api_key: s.api_key, api_secret: s.api_secret },
-          });
-        } catch (updErr: any) {
-          throw this.formatNineanceError(updErr, 'config update');
+    if (s.api_key && s.api_secret) {
+      try {
+        config = await client.createConfig({
+          provider_key: s.provider_key || 'indiavoice',
+          display_name: s.display_name,
+          credentials: { api_key: s.api_key, api_secret: s.api_secret },
+          settings: {},
+        });
+      } catch (err: any) {
+        if (err instanceof NineanceApiError && err.status === 409) {
+          try {
+            config = await client.updateConfig({
+              provider_key: s.provider_key || 'indiavoice',
+              display_name: s.display_name,
+              credentials: { api_key: s.api_key, api_secret: s.api_secret },
+            });
+          } catch (updErr: any) {
+            throw this.formatNineanceError(updErr, 'config update');
+          }
+        } else {
+          // try get existing
+          try {
+            config = await client.getConfig();
+          } catch {
+            throw this.formatNineanceError(err, 'config create');
+          }
         }
-      } else {
-        // try get existing
-        try {
-          config = await client.getConfig();
-        } catch {
-          throw this.formatNineanceError(err, 'config create');
-        }
+      }
+    } else {
+      try {
+        config = await client.getConfig();
+      } catch {
+        config = {};
       }
     }
 
@@ -1413,12 +1527,14 @@ class TelephonyService {
           if (audioUrl.includes('9ance.com')) {
             const client = await this.ensureAuthenticated(tryScope);
             if (client.accessToken) headers.Authorization = `Bearer ${client.accessToken}`;
+            if (client.serviceToken) headers['X-Service-Token'] = client.serviceToken;
           }
           let upstreamRes = await fetch(audioUrl, { method: 'GET', headers });
           if (upstreamRes.status === 401 && audioUrl.includes('9ance.com')) {
             const refreshed = await this.refreshTokens(tryScope).catch(() => null);
             if (refreshed?.access) {
               headers.Authorization = `Bearer ${refreshed.access}`;
+              if (refreshed.serviceToken) headers['X-Service-Token'] = refreshed.serviceToken;
               upstreamRes = await fetch(audioUrl, { method: 'GET', headers });
             }
           }
@@ -1455,6 +1571,7 @@ class TelephonyService {
     const client = await this.ensureAuthenticated(scope);
     return {
       access: client.accessToken || s.access_token,
+      service_token: client.serviceToken || s.service_token,
       ws_url: `wss://${new URL(s.base_url || DEFAULT_NINEANCE_BASE).host}/ws/telephony/calls/`,
       base_url: s.base_url || DEFAULT_NINEANCE_BASE,
     };

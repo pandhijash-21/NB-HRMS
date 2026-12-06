@@ -9,6 +9,7 @@ const DEFAULT_BASE = 'https://crmapi.9ance.com';
 export interface NineanceTokens {
   access: string;
   refresh: string;
+  serviceToken?: string;
 }
 
 export interface NineanceRequestOptions {
@@ -19,6 +20,7 @@ export interface NineanceRequestOptions {
   rawBody?: BodyInit;
   contentType?: string;
   accessToken?: string;
+  serviceToken?: string;
   noAuth?: boolean;
   timeoutMs?: number;
 }
@@ -43,6 +45,7 @@ export class NineanceClient {
   baseUrl: string;
   accessToken = '';
   refreshToken = '';
+  serviceToken = '';
   private refreshHandler: (() => Promise<NineanceTokens | null>) | null = null;
 
   constructor(baseUrl: string = DEFAULT_BASE) {
@@ -53,9 +56,26 @@ export class NineanceClient {
     this.baseUrl = (url || DEFAULT_BASE).replace(/\/+$/, '');
   }
 
+  setServiceToken(token: string) {
+    if (token !== undefined) this.serviceToken = token.trim();
+  }
+
   setTokens(tokens: Partial<NineanceTokens>) {
     if (tokens.access) this.accessToken = tokens.access;
     if (tokens.refresh) this.refreshToken = tokens.refresh;
+    if (tokens.serviceToken) this.serviceToken = tokens.serviceToken;
+  }
+
+  /** Attach Bearer JWT and X-Service-Token headers required by 9ance APIs. */
+  private applyAuthHeaders(
+    headers: Record<string, string>,
+    accessOverride?: string,
+    serviceOverride?: string,
+  ) {
+    const token = accessOverride || this.accessToken;
+    const svcToken = serviceOverride || this.serviceToken;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (svcToken) headers['X-Service-Token'] = svcToken;
   }
 
   onNeedRefresh(handler: () => Promise<NineanceTokens | null>) {
@@ -103,9 +123,8 @@ export class NineanceClient {
   async request<T = any>(path: string, opts: NineanceRequestOptions = {}, retried = false): Promise<T> {
     const method = (opts.method || 'GET').toUpperCase();
     const headers: Record<string, string> = {};
-    const token = opts.accessToken || this.accessToken;
-    if (!opts.noAuth && token) {
-      headers.Authorization = `Bearer ${token}`;
+    if (!opts.noAuth) {
+      this.applyAuthHeaders(headers, opts.accessToken, opts.serviceToken);
     }
 
     let body: BodyInit | undefined;
@@ -437,7 +456,7 @@ export class NineanceClient {
     const headers: Record<string, string> = {
       Accept: 'audio/*,application/octet-stream,*/*',
     };
-    if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+    this.applyAuthHeaders(headers);
     if (rangeHeader) headers.Range = rangeHeader;
 
     const res = await fetch(url, { method: 'GET', headers });

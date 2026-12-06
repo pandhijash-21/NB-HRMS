@@ -964,6 +964,10 @@ class CrmSettings {
   final bool nineanceHasApiKey;
   final String nineanceApiSecret;
   final bool nineanceHasApiSecret;
+  final String nineancePermanentToken;
+  final bool nineanceHasPermanentToken;
+  final String nineanceServiceToken;
+  final bool nineanceHasServiceToken;
   final String nineanceProviderKey;
   final String nineanceDisplayName;
   final String nineanceWebhookToken;
@@ -1092,6 +1096,10 @@ class CrmSettings {
     this.nineanceHasApiKey = false,
     this.nineanceApiSecret = '',
     this.nineanceHasApiSecret = false,
+    this.nineancePermanentToken = '',
+    this.nineanceHasPermanentToken = false,
+    this.nineanceServiceToken = '',
+    this.nineanceHasServiceToken = false,
     this.nineanceProviderKey = 'indiavoice',
     this.nineanceDisplayName = 'NB Dialer',
     this.nineanceWebhookToken = '',
@@ -1251,6 +1259,12 @@ class CrmSettings {
       nineanceApiSecret: json['nineance_api_secret']?.toString() ?? '',
       nineanceHasApiSecret: json['nineance_has_api_secret'] == true ||
           json['nineance_has_api_secret']?.toString() == 'true',
+      nineancePermanentToken: json['nineance_permanent_token']?.toString() ?? '',
+      nineanceHasPermanentToken: json['nineance_has_permanent_token'] == true ||
+          json['nineance_has_permanent_token']?.toString() == 'true',
+      nineanceServiceToken: json['nineance_service_token']?.toString() ?? '',
+      nineanceHasServiceToken: json['nineance_has_service_token'] == true ||
+          json['nineance_has_service_token']?.toString() == 'true',
       nineanceProviderKey: json['nineance_provider_key']?.toString() ?? 'indiavoice',
       nineanceDisplayName: json['nineance_display_name']?.toString() ?? 'NB Dialer',
       nineanceWebhookToken: json['nineance_webhook_token']?.toString() ?? '',

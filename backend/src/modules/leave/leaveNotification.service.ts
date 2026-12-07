@@ -79,27 +79,55 @@ async function send(to: string, subject: string, html: string) {
 
 const BASE = env.FRONTEND_URL ?? 'http://localhost:3000';
 
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** WFH uses distinct copy so mails never say "leave". */
+function requestCopy(leaveType: { code?: string | null; name?: string | null }) {
+  const isWfh = String(leaveType.code ?? '').toUpperCase() === 'WFH';
+  const typeName = leaveType.name || (isWfh ? 'Work From Home (WFH)' : 'Leave');
+  return {
+    isWfh,
+    typeName,
+    noun: isWfh ? 'WFH' : 'Leave',
+    nounLower: isWfh ? 'WFH' : 'leave',
+    applicationLabel: isWfh ? 'WFH Application' : 'Leave Application',
+    kind: isWfh ? 'wfh' : 'leave',
+  };
+}
+
 export const leaveNotificationService = {
   async notifyApplied(applicationId: string) {
     const app = await prisma.leaveApplication.findUnique({
       where: { id: applicationId },
-      include: { leaveType: { select: { name: true } }, employee: { select: { id: true } } },
+      include: {
+        leaveType: { select: { name: true, code: true } },
+        employee: { select: { id: true } },
+      },
     });
     if (!app) return;
     const email = await getEmployeeEmail(app.employeeId);
     const name = await getEmployeeName(app.employeeId);
     if (!email) return;
+    const copy = requestCopy(app.leaveType);
+    const reason = String(app.reason ?? '').trim();
     await send(
       email,
-      `Leave Application Submitted — ${app.leaveType.name}`,
+      `${copy.applicationLabel} Submitted — ${copy.typeName}`,
       `
-      <h2>Leave Application Submitted</h2>
-      <p>Dear ${name},</p>
-      <p>Your leave application (<strong>${app.applicationNo}</strong>) has been submitted successfully.</p>
-      <p><strong>Type:</strong> ${app.leaveType.name}<br/>
+      <h2>${copy.applicationLabel} Submitted</h2>
+      <p>Dear ${escapeHtml(name)},</p>
+      <p>Your ${copy.nounLower} application (<strong>${escapeHtml(app.applicationNo)}</strong>) has been submitted successfully.</p>
+      <p><strong>Type:</strong> ${escapeHtml(copy.typeName)}<br/>
       <strong>From:</strong> ${app.fromDate.toDateString()}<br/>
       <strong>To:</strong> ${app.toDate.toDateString()}<br/>
-      <strong>Days:</strong> ${app.totalDays}</p>
+      <strong>Days:</strong> ${app.totalDays}<br/>
+      ${reason ? `<strong>Remarks:</strong> ${escapeHtml(reason)}` : ''}</p>
       <p>It is currently pending approval.</p>
       <a href="${BASE}/leave/history">View Application</a>
       `,
@@ -111,17 +139,21 @@ export const leaveNotificationService = {
       where: { id: stepId },
       include: {
         application: {
-          include: { leaveType: { select: { name: true } }, employee: { select: { id: true } } },
+          include: {
+            leaveType: { select: { name: true, code: true } },
+            employee: { select: { id: true } },
+          },
         },
       },
     });
     if (!step || !step.approverUserId) return;
     const empName = await getEmployeeName(step.application.employeeId);
-    const typeName = step.application.leaveType.name;
+    const copy = requestCopy(step.application.leaveType);
+    const reason = String(step.application.reason ?? '').trim();
     pushLive(step.approverUserId, {
-      kind: 'leave',
-      title: 'Leave approval required',
-      body: `${empName} applied for ${typeName} leave`,
+      kind: copy.kind,
+      title: `${copy.noun} approval required`,
+      body: `${empName} applied for ${copy.typeName}`,
       path: '/leave/approvals',
     });
     const approverEmployeeId = await getUserEmployeeId(step.approverUserId);
@@ -132,15 +164,15 @@ export const leaveNotificationService = {
     if (!approverEmail) return;
     await send(
       approverEmail,
-      `Leave Approval Required — ${empName}`,
+      `${copy.noun} Approval Required — ${empName}`,
       `
-      <h2>Leave Approval Action Required</h2>
-      <p>Dear ${approverName},</p>
-      <p><strong>${empName}</strong> has applied for ${step.application.leaveType.name} leave.</p>
+      <h2>${copy.noun} Approval Action Required</h2>
+      <p>Dear ${escapeHtml(approverName)},</p>
+      <p><strong>${escapeHtml(empName)}</strong> has applied for <strong>${escapeHtml(copy.typeName)}</strong>.</p>
       <p><strong>From:</strong> ${step.application.fromDate.toDateString()}<br/>
       <strong>To:</strong> ${step.application.toDate.toDateString()}<br/>
       <strong>Days:</strong> ${step.application.totalDays}<br/>
-      <strong>Reason:</strong> ${step.application.reason}</p>
+      <strong>Remarks:</strong> ${reason ? escapeHtml(reason) : '—'}</p>
       <a href="${BASE}/approvals">Review &amp; Approve</a>
       `,
     );
@@ -149,14 +181,25 @@ export const leaveNotificationService = {
   async notifyApplicantDecision(applicationId: string, approved: boolean) {
     const app = await prisma.leaveApplication.findUnique({
       where: { id: applicationId },
-      include: { leaveType: { select: { name: true } } },
+      include: {
+        leaveType: { select: { name: true, code: true } },
+        approvalSteps: {
+          where: { isSuperseded: false, action: { not: null } },
+          orderBy: { actionAt: 'desc' },
+          take: 1,
+          select: { remarks: true },
+        },
+      },
     });
     if (!app) return;
     const userId = await getUserIdByEmployeeId(app.employeeId);
+    const copy = requestCopy(app.leaveType);
+    const reason = String(app.reason ?? '').trim();
+    const lastRemarks = String(app.approvalSteps[0]?.remarks ?? '').trim();
     const decisionPayload = {
-      kind: 'leave',
-      title: approved ? 'Leave approved' : 'Leave rejected',
-      body: `Your ${app.leaveType.name} leave was ${approved ? 'approved' : 'rejected'}`,
+      kind: copy.kind,
+      title: approved ? `${copy.noun} approved` : `${copy.noun} rejected`,
+      body: `Your ${copy.typeName} was ${approved ? 'approved' : 'rejected'}`,
       path: '/leave/history',
     };
     pushLive(userId, decisionPayload);
@@ -167,14 +210,16 @@ export const leaveNotificationService = {
     const status = approved ? 'Approved ✅' : 'Rejected ❌';
     await send(
       email,
-      `Leave Application ${approved ? 'Approved' : 'Rejected'} — ${app.leaveType.name}`,
+      `${copy.applicationLabel} ${approved ? 'Approved' : 'Rejected'} — ${copy.typeName}`,
       `
-      <h2>Leave Application ${status}</h2>
-      <p>Dear ${name},</p>
-      <p>Your leave application (<strong>${app.applicationNo}</strong>) has been <strong>${approved ? 'approved' : 'rejected'}</strong>.</p>
-      <p><strong>Type:</strong> ${app.leaveType.name}<br/>
+      <h2>${copy.applicationLabel} ${status}</h2>
+      <p>Dear ${escapeHtml(name)},</p>
+      <p>Your ${copy.nounLower} application (<strong>${escapeHtml(app.applicationNo)}</strong>) has been <strong>${approved ? 'approved' : 'rejected'}</strong>.</p>
+      <p><strong>Type:</strong> ${escapeHtml(copy.typeName)}<br/>
       <strong>From:</strong> ${app.fromDate.toDateString()}<br/>
-      <strong>To:</strong> ${app.toDate.toDateString()}</p>
+      <strong>To:</strong> ${app.toDate.toDateString()}<br/>
+      ${reason ? `<strong>Remarks:</strong> ${escapeHtml(reason)}<br/>` : ''}
+      ${lastRemarks ? `<strong>Approver remarks:</strong> ${escapeHtml(lastRemarks)}` : ''}</p>
       <a href="${BASE}/leave/history">View Details</a>
       `,
     );

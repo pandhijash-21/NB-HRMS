@@ -347,6 +347,24 @@ class LeaveRepository {
     );
   }
 
+  Future<Map<String, dynamic>> getAdminWfhParallelApprovers() async {
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'leave/wfh/admin/parallel-approvers',
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid WFH parallel approvers response');
+        return Map<String, dynamic>.from(raw);
+      },
+    );
+  }
+
+  Future<void> updateAdminWfhParallelApprovers(List<int> employeeIds) async {
+    await _dio.postEnvelope<dynamic>(
+      'leave/wfh/admin/parallel-approvers',
+      data: {'employeeIds': employeeIds},
+      parse: (raw) => raw,
+    );
+  }
+
   Future<LeaveApplication> applyWfh({
     required String fromDate,
     required String toDate,

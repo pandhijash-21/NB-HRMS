@@ -404,6 +404,13 @@ export const SYSTEM_SUBMODULES: SystemSubmoduleDef[] = [
     sortOrder: 33,
   },
   {
+    key: 'VISITOR_DESK',
+    name: 'Front Desk · Visitors & Couriers',
+    description: 'Building visitor check-in/out, courier log, and front-desk operations',
+    category: 'HRMS',
+    sortOrder: 34,
+  },
+  {
     key: 'TASKS',
     name: 'Tasks & Projects Hub',
     description: 'Employee task assignments, subtasks, deadlines, and interactive Gantt charts',
@@ -705,7 +712,7 @@ export async function ensureErpModulePermissions(): Promise<void> {
           }
         }
         if (enabledUpper.includes('HRMS')) {
-          for (const k of ['GOOGLE_EARTH', 'TRACKING', 'ADMIN_STORAGE', 'AUDIT']) {
+          for (const k of ['GOOGLE_EARTH', 'TRACKING', 'ADMIN_STORAGE', 'AUDIT', 'VISITOR_DESK']) {
             await prisma.organizationAdminPermission.upsert({
               where: {
                 organizationId_moduleKey: {

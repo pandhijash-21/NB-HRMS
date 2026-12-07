@@ -214,6 +214,10 @@ class LeaveApprovalStep {
         return '2nd Reporting';
       case 'THIRD_REPORTING':
         return '3rd Reporting';
+      case 'REGISTRAR':
+        return 'IT Admin';
+      case 'VC':
+        return 'Special Approver';
       default:
         return approverRole?.replaceAll('_', ' ') ?? 'Approver';
     }

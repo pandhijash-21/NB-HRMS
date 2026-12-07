@@ -78,6 +78,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   bool _kpiShowFreshLeads = true;
   bool _kpiShowConversionRate = true;
   bool _kpiLoaded = false;
+  List<CrmKpiAnalysisEntry> _kpiAnalysisCatalog = [];
+  final Map<String, TextEditingController> _kpiDefCtrls = {};
+  final Map<String, TextEditingController> _kpiCalcCtrls = {};
+  final Map<String, TextEditingController> _kpiActionCtrls = {};
 
   // Pre-Sales & Front Desk Configuration
   bool _presalesConfigLoaded = false;
@@ -153,6 +157,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _settingsHydrated = false;
       _kpiLoaded = false;
       _quotationRemarksLoaded = false;
+      _kpiAnalysisCatalog = [];
       _activePresalesSection = null;
       _bankSubTab = 0;
       context.read<CrmSettingsBloc>().add(const CrmSettingsLoadRequested());
@@ -176,7 +181,37 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     _untouchedTimeoutController.dispose();
     _idleTimeoutController.dispose();
     _quotationGeneralRemarksController.dispose();
+    for (final c in _kpiDefCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiCalcCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiActionCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _hydrateKpiAnalysis(List<CrmKpiAnalysisEntry> catalog) {
+    for (final c in _kpiDefCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiCalcCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiActionCtrls.values) {
+      c.dispose();
+    }
+    _kpiDefCtrls.clear();
+    _kpiCalcCtrls.clear();
+    _kpiActionCtrls.clear();
+    _kpiAnalysisCatalog = List<CrmKpiAnalysisEntry>.from(catalog);
+    for (final e in _kpiAnalysisCatalog) {
+      _kpiDefCtrls[e.key] = TextEditingController(text: e.definition);
+      _kpiCalcCtrls[e.key] = TextEditingController(text: e.calculation);
+      _kpiActionCtrls[e.key] = TextEditingController(text: e.action);
+    }
   }
 
   void _syncSettings(CrmSettings settings) {
@@ -197,6 +232,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _kpiShowTalkTime = settings.kpiShowTalkTime;
       _kpiShowFreshLeads = settings.kpiShowFreshLeads;
       _kpiShowConversionRate = settings.kpiShowConversionRate;
+      _hydrateKpiAnalysis(settings.kpiAnalysisCatalog);
       _kpiLoaded = true;
     }
     if (!_quotationRemarksLoaded) {
@@ -795,6 +831,95 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                     ),
                   ],
                 ),
+              const SizedBox(height: 28),
+
+              Row(
+                children: [
+                  const Icon(Icons.analytics_outlined, size: 20, color: Color(0xFF6366F1)),
+                  const SizedBox(width: 8),
+                  Text(
+                    'KPI Analysis Copy (Dashboard Info)',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Edit the Definition / Calculation / Action texts shown when users open a KPI card. Use {{totalActiveLeads}}, {{binCount}}, {{interestedDeals}}, etc. for live values.',
+                style: TextStyle(fontSize: 12.5, color: textMuted),
+              ),
+              const SizedBox(height: 12),
+              if (_kpiAnalysisCatalog.isEmpty)
+                Text(
+                  'Analysis catalog will appear after settings load from the server.',
+                  style: TextStyle(fontSize: 13, color: textMuted),
+                )
+              else
+                ..._kpiAnalysisCatalog.map((entry) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ExpansionTile(
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: borderColor),
+                      ),
+                      collapsedShape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: borderColor),
+                      ),
+                      title: Text(
+                        entry.title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: isDark ? Colors.white : const Color(0xFF1E293B),
+                        ),
+                      ),
+                      subtitle: Text(
+                        entry.key,
+                        style: TextStyle(fontSize: 11, color: textMuted),
+                      ),
+                      children: [
+                        TextField(
+                          controller: _kpiDefCtrls[entry.key],
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Definition',
+                            border: OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _kpiCalcCtrls[entry.key],
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Calculation',
+                            border: OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _kpiActionCtrls[entry.key],
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Action / Insight',
+                            border: OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+
               const SizedBox(height: 28),
 
               // Save Button (Responsive)
@@ -1452,6 +1577,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   }
 
   void _saveKpiSettings() {
+    final catalog = _kpiAnalysisCatalog
+        .map(
+          (e) => CrmKpiAnalysisEntry(
+            key: e.key,
+            title: e.title,
+            definition: _kpiDefCtrls[e.key]?.text.trim() ?? e.definition,
+            calculation: _kpiCalcCtrls[e.key]?.text.trim() ?? e.calculation,
+            action: _kpiActionCtrls[e.key]?.text.trim() ?? e.action,
+          ).toJson(),
+        )
+        .toList();
     context.read<CrmSettingsBloc>().add(CrmSettingsSaved({
       'kpi_show_active_leads': _kpiShowActiveLeads.toString(),
       'kpi_show_today_followups': _kpiShowTodayFollowups.toString(),
@@ -1463,6 +1599,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       'kpi_show_talk_time': _kpiShowTalkTime.toString(),
       'kpi_show_fresh_leads': _kpiShowFreshLeads.toString(),
       'kpi_show_conversion_rate': _kpiShowConversionRate.toString(),
+      'kpi_analysis_catalog': catalog,
     }));
   }
 

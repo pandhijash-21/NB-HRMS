@@ -226,14 +226,23 @@ class LeaveApplicationCard extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              if (application.reason.isNotEmpty) ...[
+              if (application.reason.trim().isNotEmpty) ...[
                 Divider(
                   height: 24,
                   thickness: 1,
                   color: isDark ? const Color(0xFFC5A059).withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.06),
                 ),
                 Text(
-                  application.reason,
+                  'Remarks',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white60 : const Color(0xFF607D8B),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  application.reason.trim(),
                   style: TextStyle(
                     color: isDark ? Colors.white70 : const Color(0xFF263238).withValues(alpha: 0.85),
                     fontSize: 13,
@@ -335,6 +344,7 @@ class _StepChip extends StatelessWidget {
       text = Colors.orange.shade800;
     }
 
+    final stepRemarks = (step.remarks ?? '').trim();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -342,9 +352,26 @@ class _StepChip extends StatelessWidget {
         border: Border.all(color: border, width: 1.1),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(
-        '$who · ${step.statusLabel}',
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: text),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$who · ${step.statusLabel}',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: text),
+          ),
+          if (stepRemarks.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              stepRemarks,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: text.withValues(alpha: 0.85),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

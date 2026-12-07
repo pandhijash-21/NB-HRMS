@@ -1,6 +1,17 @@
 import { prisma } from '../../config/prisma';
 import { leaveBalanceService } from './leaveBalance.service';
 
+/**
+ * WFH parallel final authorities are checkbox-selected employees from leave settings
+ * (`wfh_parallel_approver_employee_ids`). Notified with the 1st reporting tier; may fully approve anytime.
+ * Steps use approverRole REGISTRAR so existing parallel-role checks continue to work.
+ */
+export const WFH_PARALLEL_ROLES = new Set(['REGISTRAR', 'VC']);
+
+export function isWfhParallelRole(role: string | null | undefined): boolean {
+  return WFH_PARALLEL_ROLES.has(String(role ?? '').toUpperCase());
+}
+
 async function getLeaveSettingInt(key: string): Promise<number | null> {
   const row = await prisma.leaveSetting.findUnique({ where: { key } });
   if (!row) return null;
@@ -8,6 +19,46 @@ async function getLeaveSettingInt(key: string): Promise<number | null> {
   if (!raw || raw.toLowerCase() === 'null') return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
+}
+
+async function getLeaveSettingJsonNumberArray(key: string): Promise<number[]> {
+  const row = await prisma.leaveSetting.findUnique({ where: { key } });
+  if (!row?.value) return [];
+  try {
+    const parsed = JSON.parse(row.value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(Number).filter((n) => Number.isFinite(n));
+  } catch {
+    return [];
+  }
+}
+
+/** Resolve parallel WFH final approvers from checkbox-selected employee IDs only. */
+async function resolveWfhParallelApprovers(excludeUserIds: Set<string>): Promise<
+  Array<{ userId: string; approverRole: 'REGISTRAR' | 'VC' }>
+> {
+  const out: Array<{ userId: string; approverRole: 'REGISTRAR' | 'VC' }> = [];
+  const seen = new Set(excludeUserIds);
+
+  const employeeIds = await getLeaveSettingJsonNumberArray('wfh_parallel_approver_employee_ids');
+  if (!employeeIds.length) return out;
+
+  const users = await prisma.user.findMany({
+    where: {
+      employeeId: { in: employeeIds },
+      isActive: true,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+
+  for (const u of users) {
+    if (!u.id || seen.has(u.id)) continue;
+    seen.add(u.id);
+    out.push({ userId: u.id, approverRole: 'REGISTRAR' });
+  }
+
+  return out;
 }
 
 function addHours(d: Date, hours: number): Date {
@@ -133,9 +184,15 @@ export const leaveApprovalWorkflowService = {
   async createStepsForApplication(applicationId: string) {
     const app = await prisma.leaveApplication.findUnique({
       where: { id: applicationId },
-      select: { id: true, employeeId: true },
+      select: {
+        id: true,
+        employeeId: true,
+        leaveType: { select: { code: true } },
+      },
     });
     if (!app) throw new Error('Application not found');
+
+    const isWfh = String(app.leaveType?.code ?? '').toUpperCase() === 'WFH';
 
     const [firstHours, secondHours, thirdHours, fallbackHours] = await Promise.all([
       getLeaveSettingInt('hod_window_hours'),
@@ -218,6 +275,23 @@ export const leaveApprovalWorkflowService = {
       });
     }
 
+    // WFH: also route to checkbox-selected parallel final approvers
+    if (isWfh) {
+      const exclude = new Set(
+        steps.map((s) => s.approverUserId).filter((id): id is string => Boolean(id)),
+      );
+      const parallel = await resolveWfhParallelApprovers(exclude);
+      const firstWindow = steps[0]?.windowExpiresAt ?? windowFor(firstHours);
+      for (const p of parallel) {
+        steps.push({
+          stepNumber: 1,
+          approverRole: p.approverRole,
+          approverUserId: p.userId,
+          windowExpiresAt: firstWindow,
+        });
+      }
+    }
+
     await prisma.leaveApprovalStep.createMany({
       data: steps.map((s) => ({
         applicationId: app.id,
@@ -242,8 +316,12 @@ export const leaveApprovalWorkflowService = {
     });
     if (steps.length === 0) return;
 
-    const minTier = Math.min(...steps.map((s) => s.stepNumber));
-    const current = steps.filter((s) => s.stepNumber === minTier);
+    // Advance reporting-chain windows only (ignore WFH parallel finalizer steps)
+    const reporting = steps.filter((s) => !isWfhParallelRole(String(s.approverRole)));
+    if (reporting.length === 0) return;
+
+    const minTier = Math.min(...reporting.map((s) => s.stepNumber));
+    const current = reporting.filter((s) => s.stepNumber === minTier);
     if (current.every((s) => s.windowExpiresAt != null)) return;
 
     const role = String(current[0]?.approverRole ?? '');
@@ -262,6 +340,7 @@ export const leaveApprovalWorkflowService = {
         action: null,
         isSuperseded: false,
         windowExpiresAt: null,
+        approverRole: { in: ['FIRST_REPORTING', 'SECOND_REPORTING', 'THIRD_REPORTING', 'HOD', 'HOI'] },
       },
       data: { windowExpiresAt: expiresAt },
     });
@@ -290,8 +369,17 @@ export const leaveApprovalWorkflowService = {
       const skipBalance = ['LWP', 'DL', 'AL', 'OT', 'WFH'].includes(app.leaveType?.code ?? '');
 
       const steps = app.approvalSteps;
-      const finalTier = steps.length ? Math.max(...steps.map((s) => s.stepNumber)) : 0;
+      const reportingSteps = steps.filter((s) => !isWfhParallelRole(String(s.approverRole)));
+      const finalReportingTier = reportingSteps.length
+        ? Math.max(...reportingSteps.map((s) => s.stepNumber))
+        : 0;
       const pendingSteps = steps.filter((s) => isPendingStep(s));
+      const reportingPending = pendingSteps.filter(
+        (s) => !isWfhParallelRole(String(s.approverRole)),
+      );
+      const parallelPending = pendingSteps.filter((s) =>
+        isWfhParallelRole(String(s.approverRole)),
+      );
 
       if (pendingSteps.length === 0) {
         if (!actorIsAdminFinal) {
@@ -303,7 +391,7 @@ export const leaveApprovalWorkflowService = {
         await tx.leaveApprovalStep.create({
           data: {
             applicationId: app.id,
-            stepNumber: (finalTier || 0) + 1,
+            stepNumber: (finalReportingTier || 0) + 1,
             approverRole: 'THIRD_REPORTING',
             approverUserId,
             action: action === 'REJECT' ? 'REJECTED' : 'APPROVED',
@@ -347,19 +435,26 @@ export const leaveApprovalWorkflowService = {
         return { status: finalStatus };
       }
 
-      const minTier = Math.min(...pendingSteps.map((s) => s.stepNumber));
-      const tierPending = pendingSteps.filter((s) => s.stepNumber === minTier);
+      const minReportingTier = reportingPending.length
+        ? Math.min(...reportingPending.map((s) => s.stepNumber))
+        : Number.POSITIVE_INFINITY;
+      const tierPending = reportingPending.filter((s) => s.stepNumber === minReportingTier);
 
+      const myParallelStep = parallelPending.find((s) => s.approverUserId === approverUserId);
       const myStep =
+        myParallelStep ??
         tierPending.find((s) => s.approverUserId === approverUserId) ??
-        (actorIsAdminFinal ? tierPending[0] : undefined);
+        (actorIsAdminFinal ? tierPending[0] ?? parallelPending[0] : undefined);
       if (!myStep) {
         throw new Error('Not authorized for current approval tier');
       }
 
-      // Last reporting layer is final. Admin role/designation/override is also final authority.
-      const treatAsFinal = minTier >= finalTier || actorIsAdminFinal;
-
+      const isParallelFinalizer = isWfhParallelRole(String(myStep.approverRole));
+      // Last reporting layer is final. WFH parallel finalizers or Admin override also final.
+      const treatAsFinal =
+        isParallelFinalizer ||
+        minReportingTier >= finalReportingTier ||
+        actorIsAdminFinal;
       const prismaAction =
         action === 'REJECT' ? 'REJECTED' : treatAsFinal ? 'APPROVED' : 'RECOMMENDED';
 

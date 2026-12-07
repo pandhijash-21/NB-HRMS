@@ -416,7 +416,7 @@ export const purchaseService = {
 
   async exportComparisonSheet(purchaseRequestId: string) {
     const sheet = await quotationService.getComparisonSheet(purchaseRequestId);
-    return buildComparisonSheetXlsx({
+    return await buildComparisonSheetXlsx({
       purchaseRequest: {
         prNumber: sheet.purchaseRequest.prNumber,
         status: sheet.purchaseRequest.status,

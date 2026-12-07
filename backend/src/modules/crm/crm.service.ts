@@ -192,6 +192,42 @@ import {
   BankQueryItem,
   DisbursementDetails,
 } from './crm.types';
+import {
+  DEFAULT_KPI_ANALYSIS_CATALOG,
+  KpiAnalysisEntry,
+} from './kpiAnalysis.defaults';
+
+function mergeKpiAnalysisCatalog(raw: unknown): KpiAnalysisEntry[] {
+  let stored: KpiAnalysisEntry[] = [];
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed)) {
+      stored = parsed
+        .filter((e) => e && typeof e === 'object' && (e as any).key)
+        .map((e: any) => ({
+          key: String(e.key),
+          title: String(e.title ?? e.key),
+          definition: String(e.definition ?? ''),
+          calculation: String(e.calculation ?? ''),
+          action: String(e.action ?? ''),
+        }));
+    }
+  } catch {
+    stored = [];
+  }
+  const byKey = new Map(stored.map((e) => [e.key, e]));
+  return DEFAULT_KPI_ANALYSIS_CATALOG.map((def) => {
+    const override = byKey.get(def.key);
+    if (!override) return { ...def };
+    return {
+      key: def.key,
+      title: override.title?.trim() || def.title,
+      definition: override.definition?.trim() || def.definition,
+      calculation: override.calculation?.trim() || def.calculation,
+      action: override.action?.trim() || def.action,
+    };
+  });
+}
 
 const DEFAULT_PRE_SALES_COLUMNS: Array<{
   columnKey: string;
@@ -5692,6 +5728,8 @@ export const crmService = {
       kpi_show_talk_time: 'true',
       kpi_show_fresh_leads: 'true',
       kpi_show_conversion_rate: 'true',
+      /** Editable dashboard KPI analysis copy (definition / calculation / action) */
+      kpi_analysis_catalog: JSON.stringify(DEFAULT_KPI_ANALYSIS_CATALOG),
       excel_assigned_telecaller_ids: JSON.stringify([]),
       webhook_assigned_telecaller_ids: JSON.stringify([]),
       google_assigned_telecaller_ids: JSON.stringify([]),
@@ -5800,6 +5838,11 @@ export const crmService = {
       const nine = await telephonyService.getPublicNineanceFields(scope);
       Object.assign(map, nine);
     } catch (_) {}
+
+    // Merge KPI analysis catalog with defaults so new keys always appear
+    map.kpi_analysis_catalog = JSON.stringify(
+      mergeKpiAnalysisCatalog(map.kpi_analysis_catalog),
+    );
 
     return map;
   },

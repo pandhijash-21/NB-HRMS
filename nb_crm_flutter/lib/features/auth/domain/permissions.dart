@@ -714,15 +714,17 @@ class Permissions {
 
   static bool canReadVisitorDesk(PermissionMap? perms, [String? role]) {
     if (isAdmin(role)) return true;
-    if (role != null) {
-      final r = role.toUpperCase();
-      if (r.contains('RECEPTION') || r.contains('FRONT') || r.contains('ADMIN') || r.contains('HR') || r.contains('SECURITY')) {
-        return true;
-      }
-    }
+    // Matrix grant only — do not unlock from role-name heuristics (HR/ADMIN substrings).
     return hasPermission(perms, 'VISITOR_DESK', 'READ') ||
         hasPermission(perms, 'FRONT_DESK', 'READ') ||
         hasPermission(perms, 'VISITORS', 'READ');
+  }
+
+  static bool canWriteVisitorDesk(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    return hasPermission(perms, 'VISITOR_DESK', 'WRITE') ||
+        hasPermission(perms, 'FRONT_DESK', 'WRITE') ||
+        hasPermission(perms, 'VISITORS', 'WRITE');
   }
 
   static bool canReadCrmVisitorDesk(PermissionMap? perms, [String? role, String? scope]) {
@@ -878,6 +880,17 @@ class Permissions {
   static bool canReadErpConfig(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
     return hasPermission(perms, 'ERP_CONFIGURATIONS', 'READ');
+  }
+
+  static bool canWriteErpConfig(PermissionMap? perms, [String? role]) {
+    if (isSuperAdmin(role)) return true;
+    return hasPermission(perms, 'ERP_CONFIGURATIONS', 'WRITE');
+  }
+
+  static bool canApprovePurchase(PermissionMap? perms, [String? role]) {
+    if (isSuperAdmin(role)) return true;
+    return hasPermission(perms, 'PURCHASE', 'APPROVE') ||
+        hasPermission(perms, 'PURCHASE', 'WRITE');
   }
 
   static bool canReadPayroll(PermissionMap? perms, [String? role]) {

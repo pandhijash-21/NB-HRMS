@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../middleware/auth';
-import { requirePermission } from '../../middleware/rbac';
+import { requireAnyAction, requireAnyPermission, requirePermission } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { prisma } from '../../config/prisma';
 import { purchaseService } from './purchase.service';
@@ -38,38 +38,44 @@ purchaseRouter.patch('/settings', requireAuth, requirePermission('PURCHASE', 'WR
 });
 
 // List / get
-purchaseRouter.get('/requests', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const status = String(req.query.status ?? '') || undefined;
-    const mine = String(req.query.mine ?? '') === 'true';
-    const pendingForMe = String(req.query.pendingForMe ?? '') === 'true';
-    const employeeId = await resolveEmployeeId(req.user?.id);
+purchaseRouter.get(
+  '/requests',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const status = String(req.query.status ?? '') || undefined;
+      const mine = String(req.query.mine ?? '') === 'true';
+      const pendingForMe = String(req.query.pendingForMe ?? '') === 'true';
+      const employeeId = await resolveEmployeeId(req.user?.id);
 
-    // STORE or PURCHASE read
-    const canStore = true; // gated below loosely; prefer either permission
-    void canStore;
+      return res.json(
+        ok(
+          await purchaseService.list({
+            status,
+            approverEmployeeId: pendingForMe ? employeeId : undefined,
+            requestedByEmployeeId: mine ? employeeId : undefined,
+          }),
+        ),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
-    return res.json(
-      ok(
-        await purchaseService.list({
-          status,
-          approverEmployeeId: pendingForMe ? employeeId : undefined,
-          requestedByEmployeeId: mine ? employeeId : undefined,
-        }),
-      ),
-    );
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
-
-purchaseRouter.get('/requests/:id', requireAuth, async (req: Request, res: Response) => {
-  try {
-    return res.json(ok(await purchaseService.getById(p(req.params.id))));
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+purchaseRouter.get(
+  '/requests/:id',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.getById(p(req.params.id))));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
 purchaseRouter.post('/requests', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
   try {
@@ -103,25 +109,35 @@ purchaseRouter.post('/requests/:id/submit', requireAuth, requirePermission('STOR
   }
 });
 
-purchaseRouter.post('/requests/:id/approve', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const employeeId = await resolveEmployeeId(req.user?.id);
-    return res.json(ok(await purchaseService.approve(p(req.params.id), employeeId)));
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+purchaseRouter.post(
+  '/requests/:id/approve',
+  requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = await resolveEmployeeId(req.user?.id);
+      return res.json(ok(await purchaseService.approve(p(req.params.id), employeeId)));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
-purchaseRouter.post('/requests/:id/reject', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const employeeId = await resolveEmployeeId(req.user?.id);
-    return res.json(
-      ok(await purchaseService.reject(p(req.params.id), (req.body as { reason?: string })?.reason, employeeId)),
-    );
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+purchaseRouter.post(
+  '/requests/:id/reject',
+  requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = await resolveEmployeeId(req.user?.id);
+      return res.json(
+        ok(await purchaseService.reject(p(req.params.id), (req.body as { reason?: string })?.reason, employeeId)),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
 purchaseRouter.delete('/requests/:id', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
   try {
@@ -234,6 +250,7 @@ purchaseRouter.post(
 purchaseRouter.post(
   '/quotations/:id/select',
   requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);

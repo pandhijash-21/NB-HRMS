@@ -83,7 +83,7 @@ export type DprExportSource = {
     statusCode?: string | null;
     gradeCode?: string | null;
     remarks?: string | null;
-    labour?: Array<{ name?: string | null; consumedQty?: unknown }>;
+    labour?: Array<{ name?: string | null; consumedQty?: unknown; remarks?: string | null }>;
     materials?: Array<{
       itemName?: string | null;
       brand?: string | null;
@@ -102,6 +102,23 @@ export type DprExportSource = {
     }>;
   }>;
 };
+
+/** Combine task remarks with per-labour remarks for export columns. */
+function lineRemarksWithLabour(line: {
+  remarks?: string | null;
+  labour?: Array<{ name?: string | null; remarks?: string | null }>;
+}): string {
+  const parts: string[] = [];
+  const task = String(line.remarks ?? '').trim();
+  if (task) parts.push(task);
+  for (const lb of line.labour || []) {
+    const r = String(lb.remarks ?? '').trim();
+    if (!r) continue;
+    const name = String(lb.name ?? '').trim();
+    parts.push(name ? `${name}: ${r}` : r);
+  }
+  return parts.join(' · ');
+}
 
 const thinBorder: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FF334155' } },
@@ -245,7 +262,7 @@ export async function buildDprDailyReportXlsx(
       line.activityName || '',
       line.taskName || '',
       ...labourCats.map((c) => (cats[c] ? cats[c] : '')),
-      line.remarks || '',
+      lineRemarksWithLabour(line),
       line.completionPct != null && line.completionPct !== ''
         ? Number(line.completionPct)
         : '',
@@ -589,7 +606,7 @@ export async function buildDprDailyReportPdf(
       line.activityName || '',
       line.taskName || '',
       ...labourCats.map((c) => (cats[c] ? String(cats[c]) : '')),
-      line.remarks || '',
+      lineRemarksWithLabour(line),
       line.completionPct != null && line.completionPct !== '' ? String(line.completionPct) : '',
       line.statusCode || '',
       ...(showGrade ? [line.gradeCode || ''] : []),

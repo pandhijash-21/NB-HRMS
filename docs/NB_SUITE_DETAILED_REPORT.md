@@ -16,7 +16,7 @@ flowchart TB
     end
 
     subgraph Gateway["Security & Transport Layer"]
-        RP["Reverse Proxy / Traefik / Netlify"]
+        RP["Reverse Proxy / Traefik (Hostinger)"]
         ENC["AES-GCM Double Transport Encryption"]
         VPN["VPN / Proxy Gate Filter (/vpn-gate)"]
         AUTH["JWT + Redis Single-Session Engine"]
@@ -33,7 +33,7 @@ flowchart TB
     subgraph Data["Persistence & Caching Layer"]
         PG[("PostgreSQL 15 (nb_crm_db)<br/>116+ Relational Models")]
         REDIS[("Redis 7/8 Cache<br/>Active Sessions & Queues")]
-        MINIO[("MinIO / Cloudinary<br/>Object Storage")]
+        MINIO[("Cloudinary + MinIO<br/>Object Storage")]
     end
 
     subgraph External["External Integrations & Hardware Bridges"]
@@ -377,8 +377,8 @@ erDiagram
 
 | Component | Production Target | Deployment Mode | Port / Routing |
 | :--- | :--- | :--- | :--- |
-| **API Server** | Hostinger VPS / Render | Docker Compose / Systemd | `https://crm.nbsince1946.com/api` (:4000) |
-| **Flutter Web** | Netlify / Hostinger Web | Static WASM/HTML5 Distribution | `https://crm.nbsince1946.com` |
+| **API Server** | Hostinger VPS | Docker Compose / Systemd | `https://crm.nbsince1946.com/api` (:4000) |
+| **Flutter Web** | Hostinger VPS | Static WASM/HTML5 Distribution | `https://crm.nbsince1946.com` |
 | **PostgreSQL** | Linux VPS Hostinger | Dedicated Docker Container | Internal port 5434 |
 | **Redis** | Linux VPS Hostinger | Dedicated Docker Container | Internal port 6380 |
 | **LiveKit Meet** | Linux VPS Hostinger | Docker Container with UDP range | Port 7880 + WebRTC UDP ports |

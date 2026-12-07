@@ -955,6 +955,56 @@ class CrmPaymentTermTemplate {
   }
 }
 
+/// Dashboard KPI analysis copy (definition / calculation / action) from CRM settings.
+class CrmKpiAnalysisEntry {
+  final String key;
+  final String title;
+  final String definition;
+  final String calculation;
+  final String action;
+
+  const CrmKpiAnalysisEntry({
+    required this.key,
+    required this.title,
+    this.definition = '',
+    this.calculation = '',
+    this.action = '',
+  });
+
+  factory CrmKpiAnalysisEntry.fromJson(Map<String, dynamic> json) {
+    return CrmKpiAnalysisEntry(
+      key: json['key']?.toString() ?? '',
+      title: json['title']?.toString() ?? json['key']?.toString() ?? '',
+      definition: json['definition']?.toString() ?? '',
+      calculation: json['calculation']?.toString() ?? '',
+      action: json['action']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'key': key,
+        'title': title,
+        'definition': definition,
+        'calculation': calculation,
+        'action': action,
+      };
+
+  CrmKpiAnalysisEntry copyWith({
+    String? title,
+    String? definition,
+    String? calculation,
+    String? action,
+  }) {
+    return CrmKpiAnalysisEntry(
+      key: key,
+      title: title ?? this.title,
+      definition: definition ?? this.definition,
+      calculation: calculation ?? this.calculation,
+      action: action ?? this.action,
+    );
+  }
+}
+
 class CrmSettings {
   final String nineanceBaseUrl;
   final String nineanceEmail;
@@ -1007,6 +1057,8 @@ class CrmSettings {
   final bool kpiShowTalkTime;
   final bool kpiShowFreshLeads;
   final bool kpiShowConversionRate;
+  /// Editable KPI analysis texts shown on dashboard cards (from API settings).
+  final List<CrmKpiAnalysisEntry> kpiAnalysisCatalog;
 
   // Dual-Flow Lead Routing & Assignment
   final List<int> excelAssignedTelecallerIds;
@@ -1145,6 +1197,7 @@ class CrmSettings {
     this.kpiShowTalkTime = true,
     this.kpiShowFreshLeads = true,
     this.kpiShowConversionRate = true,
+    this.kpiAnalysisCatalog = const [],
     this.excelAssignedTelecallerIds = const [],
     this.webhookAssignedTelecallerIds = const [],
     this.googleAssignedTelecallerIds = const [],
@@ -1312,6 +1365,7 @@ class CrmSettings {
       kpiShowTalkTime: json['kpi_show_talk_time']?.toString() != 'false',
       kpiShowFreshLeads: json['kpi_show_fresh_leads']?.toString() != 'false',
       kpiShowConversionRate: json['kpi_show_conversion_rate']?.toString() != 'false',
+      kpiAnalysisCatalog: _parseKpiAnalysisCatalog(json['kpi_analysis_catalog']),
       excelAssignedTelecallerIds: _parseIntList(json['excel_assigned_telecaller_ids']),
       webhookAssignedTelecallerIds: _parseIntList(json['webhook_assigned_telecaller_ids']),
       googleAssignedTelecallerIds: _parseIntList(json['google_assigned_telecaller_ids']),
@@ -1351,6 +1405,31 @@ class CrmSettings {
         .whereType<Map>()
         .map((m) => CrmPaymentTermTemplate.fromJson(Map<String, dynamic>.from(m)))
         .toList();
+  }
+
+  static List<CrmKpiAnalysisEntry> _parseKpiAnalysisCatalog(dynamic raw) {
+    if (raw == null) return const [];
+    dynamic decoded = raw;
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        decoded = jsonDecode(raw);
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map>()
+        .map((m) => CrmKpiAnalysisEntry.fromJson(Map<String, dynamic>.from(m)))
+        .where((e) => e.key.isNotEmpty)
+        .toList();
+  }
+
+  CrmKpiAnalysisEntry? kpiAnalysisFor(String key) {
+    for (final e in kpiAnalysisCatalog) {
+      if (e.key == key) return e;
+    }
+    return null;
   }
 
   static List<FinserveApplicationField> _parseFinserveAppFields(dynamic raw) {

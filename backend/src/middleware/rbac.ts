@@ -60,6 +60,35 @@ export function requirePermission(moduleKey: string, action: PermissionAction) {
 }
 
 /**
+ * Allow when the user has ANY of the listed actions on a single module
+ * (e.g. PURCHASE WRITE or APPROVE for request approval).
+ */
+export function requireAnyAction(moduleKey: string, actions: PermissionAction[]) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) return res.status(401).json(fail('Unauthenticated'));
+
+    if (isSuperAdminRole(req.user.roleName ?? req.user.role)) {
+      return next();
+    }
+
+    const has = (acts: string[]) => {
+      const owned = req.user?.permissions?.[moduleKey] ?? [];
+      return acts.some((a) => owned.includes(a));
+    };
+
+    if (!has(actions)) {
+      await refreshUserPermissions(req);
+    }
+    if (!has(actions)) {
+      return res
+        .status(403)
+        .json(fail(`You do not have ${actions.join('/')} permission on ${moduleKey}`));
+    }
+    return next();
+  };
+}
+
+/**
  * Check if the user has permission on ANY of the specified module keys.
  * Allows checking granular submodule keys with fallback to parent module keys (e.g. ['DPR', 'WORK_ORDERS']).
  */

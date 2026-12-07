@@ -736,8 +736,13 @@ export const employeeService = {
       take: 2000,
     });
 
-    const now = new Date();
-    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    // Calendar day in IST so birthday strip / celebration match the 10:30 IST email job
+    const IST_OFFSET_MS = 330 * 60 * 1000;
+    const shifted = new Date(Date.now() + IST_OFFSET_MS);
+    const todayY = shifted.getUTCFullYear();
+    const todayM = shifted.getUTCMonth();
+    const todayD = shifted.getUTCDate();
+    const todayUtc = new Date(Date.UTC(todayY, todayM, todayD));
 
     type Item = {
       employeeId: number;
@@ -761,9 +766,9 @@ export const employeeService = {
       // Skip placeholder / empty DOBs used as defaults
       if (y <= 1970 && m === 0 && d === 1) continue;
 
-      let next = new Date(Date.UTC(todayUtc.getUTCFullYear(), m, d));
+      let next = new Date(Date.UTC(todayY, m, d));
       if (next < todayUtc) {
-        next = new Date(Date.UTC(todayUtc.getUTCFullYear() + 1, m, d));
+        next = new Date(Date.UTC(todayY + 1, m, d));
       }
       const daysUntil = Math.round((next.getTime() - todayUtc.getTime()) / 86400000);
       if (daysUntil > daysAhead) continue;
@@ -775,7 +780,7 @@ export const employeeService = {
         employeeCode: row.generalInfo?.employeeCode ?? null,
         photoUrl: row.photoUrl ?? null,
         birthDate: bd.toISOString().slice(0, 10),
-        nextOccurrence: next.toISOString().slice(0, 10),
+        nextOccurrence: `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`,
         daysUntil,
         turningAge: turningAge > 0 && turningAge < 120 ? turningAge : null,
       });

@@ -1,10 +1,16 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../middleware/auth';
+import { requirePermission } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
 import { visitorService } from './visitor.service';
 
 export const visitorRouter = Router();
+visitorRouter.use(requireAuth);
+visitorRouter.use((req, res, next) => {
+  const action = req.method === 'GET' || req.method === 'HEAD' ? 'READ' : 'WRITE';
+  return requirePermission('VISITOR_DESK', action)(req, res, next);
+});
 
 async function resolveBuildingScope(req: Request) {
   const user = (req as any).user;
@@ -25,7 +31,7 @@ async function resolveBuildingScope(req: Request) {
 // ── Building & Desk Operator Management ────────────────────────────────────
 
 // Check current user's operator assignment and admin status
-visitorRouter.get('/my-desk', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/my-desk', async (req: Request, res: Response) => {
   try {
     const scope = await resolveBuildingScope(req);
     return res.json(ok({
@@ -40,7 +46,7 @@ visitorRouter.get('/my-desk', requireAuth, async (req: Request, res: Response) =
 });
 
 // List all buildings for front desk
-visitorRouter.get('/buildings', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/buildings', async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const buildings = await visitorService.listBuildings({ subOrganization: subOrg });
@@ -51,7 +57,7 @@ visitorRouter.get('/buildings', requireAuth, async (req: Request, res: Response)
 });
 
 // Create building (Admin/HR only)
-visitorRouter.post('/buildings', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.post('/buildings', async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
     const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
@@ -67,7 +73,7 @@ visitorRouter.post('/buildings', requireAuth, async (req: Request, res: Response
 });
 
 // Update building & operator assignment (Admin/HR only)
-visitorRouter.patch('/buildings/:id', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.patch('/buildings/:id', async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
     const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
@@ -83,7 +89,7 @@ visitorRouter.patch('/buildings/:id', requireAuth, async (req: Request, res: Res
 });
 
 // Soft-delete building (Admin/HR only)
-visitorRouter.delete('/buildings/:id', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.delete('/buildings/:id', async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
     const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
@@ -101,7 +107,7 @@ visitorRouter.delete('/buildings/:id', requireAuth, async (req: Request, res: Re
 // ── Visitor Logs ───────────────────────────────────────────────────────────
 
 // List visitors with optional status, search, and building scoping
-visitorRouter.get('/', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/', async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
     const search = req.query.search as string | undefined;
@@ -120,7 +126,7 @@ visitorRouter.get('/', requireAuth, async (req: Request, res: Response) => {
 });
 
 // Front desk stats (in-building, expected, today, checked out, overstay)
-visitorRouter.get('/stats', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/stats', async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
@@ -132,7 +138,7 @@ visitorRouter.get('/stats', requireAuth, async (req: Request, res: Response) => 
 });
 
 // Quick phone lookup for returning visitors
-visitorRouter.get('/lookup/:phone', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
   try {
     const phone = Array.isArray(req.params.phone) ? req.params.phone[0] : req.params.phone;
     const profile = await visitorService.lookupByPhone(phone);
@@ -143,7 +149,7 @@ visitorRouter.get('/lookup/:phone', requireAuth, async (req: Request, res: Respo
 });
 
 // Check-in new visitor
-visitorRouter.post('/check-in', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.post('/check-in', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const subOrg = req.body.subOrganization || (req as any).user?.subOrganization;
@@ -167,7 +173,7 @@ visitorRouter.post('/check-in', requireAuth, async (req: Request, res: Response)
 });
 
 // Check-out visitor
-visitorRouter.patch('/:id/check-out', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.patch('/:id/check-out', async (req: Request, res: Response) => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const visitor = await visitorService.checkOut(id, req.body.remarks);
@@ -178,7 +184,7 @@ visitorRouter.patch('/:id/check-out', requireAuth, async (req: Request, res: Res
 });
 
 // Pre-register expected visitor
-visitorRouter.post('/pre-register', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.post('/pre-register', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const subOrg = req.body.subOrganization || (req as any).user?.subOrganization;
@@ -203,7 +209,7 @@ visitorRouter.post('/pre-register', requireAuth, async (req: Request, res: Respo
 
 // ── Couriers ─────────────────────────────────────────────────────────────────
 
-visitorRouter.get('/couriers', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/couriers', async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
@@ -219,7 +225,7 @@ visitorRouter.get('/couriers', requireAuth, async (req: Request, res: Response) 
   }
 });
 
-visitorRouter.post('/couriers', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.post('/couriers', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const subOrg = req.body.subOrganization || (req as any).user?.subOrganization;
@@ -238,7 +244,7 @@ visitorRouter.post('/couriers', requireAuth, async (req: Request, res: Response)
   }
 });
 
-visitorRouter.patch('/couriers/:id/collect', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.patch('/couriers/:id/collect', async (req: Request, res: Response) => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const courier = await visitorService.collectCourier(id, req.body.remarks);
@@ -250,7 +256,7 @@ visitorRouter.patch('/couriers/:id/collect', requireAuth, async (req: Request, r
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
-visitorRouter.get('/config', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/config', async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const config = await visitorService.getConfig(subOrg);
@@ -260,9 +266,16 @@ visitorRouter.get('/config', requireAuth, async (req: Request, res: Response) =>
   }
 });
 
-visitorRouter.patch('/config', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.patch('/config', async (req: Request, res: Response) => {
   try {
-    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
+    const user = (req as any).user;
+    const isAdmin =
+      hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) ||
+      isAdminRole(user?.roleName);
+    if (!isAdmin) {
+      return res.status(403).json(fail('Only administrators can update front-desk config'));
+    }
+    const subOrg = (req.query.subOrganization as string | undefined) || user?.subOrganization;
     const config = await visitorService.updateConfig(subOrg, req.body);
     return res.json(ok(config));
   } catch (e: any) {

@@ -342,6 +342,52 @@ leaveRouter.post('/wfh/admin/config', requireAuth, adminOrHR, async (req: Reques
   }
 });
 
+leaveRouter.get('/wfh/admin/parallel-approvers', requireAuth, adminOrHR, async (req: Request, res: Response) => {
+  try {
+    const selectedEmployeeIds = await leaveAdminService.getWfhParallelApproverEmployeeIds();
+    const employees = await prisma.employee.findMany({
+      where: { status: 'ACTIVE' },
+      include: {
+        generalInfo: {
+          select: {
+            fullName: true,
+            employeeCode: true,
+            designation: true,
+            department: true,
+          },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+
+    return res.json(
+      ok({
+        selectedEmployeeIds,
+        employees: employees.map((e) => ({
+          id: e.id,
+          fullName: e.generalInfo?.fullName ?? `Employee #${e.id}`,
+          employeeCode: e.generalInfo?.employeeCode ?? '',
+          designation: e.generalInfo?.designation ?? '',
+          department: e.generalInfo?.department ?? '',
+        })),
+      }),
+    );
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message));
+  }
+});
+
+leaveRouter.post('/wfh/admin/parallel-approvers', requireAuth, adminOrHR, async (req: Request, res: Response) => {
+  try {
+    const rawIds = req.body.employeeIds;
+    const employeeIds = Array.isArray(rawIds) ? rawIds.map(Number).filter((n: number) => Number.isFinite(n)) : [];
+    await leaveAdminService.setWfhParallelApproverEmployeeIds(employeeIds, req.user!.id);
+    return res.json(ok({ success: true, count: employeeIds.length }));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message));
+  }
+});
+
 leaveRouter.post('/wfh/apply', requireAuth, async (req: Request, res: Response) => {
   try {
     const employeeId = Number(req.user!.employeeId);

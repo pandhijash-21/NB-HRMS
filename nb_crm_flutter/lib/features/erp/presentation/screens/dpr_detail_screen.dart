@@ -411,11 +411,20 @@ class _DprReportPreview extends StatelessWidget {
                       DataCell(Text(_qtyCell(lineCats[i][c] ?? 0))),
                     DataCell(
                       SizedBox(
-                        width: 160,
+                        width: 200,
                         child: Text(
-                          (dpr.lines[i].remarks ?? '').trim().isEmpty
-                              ? '—'
-                              : dpr.lines[i].remarks!,
+                          () {
+                            final parts = <String>[];
+                            final task = (dpr.lines[i].remarks ?? '').trim();
+                            if (task.isNotEmpty) parts.add(task);
+                            for (final lb in dpr.lines[i].labour) {
+                              final r = (lb.remarks ?? '').trim();
+                              if (r.isEmpty) continue;
+                              final name = lb.name.trim();
+                              parts.add(name.isEmpty ? r : '$name: $r');
+                            }
+                            return parts.isEmpty ? '—' : parts.join(' · ');
+                          }(),
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),

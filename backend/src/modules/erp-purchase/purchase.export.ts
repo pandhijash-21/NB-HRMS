@@ -2,7 +2,6 @@ import ExcelJS from 'exceljs';
 import * as fs from 'fs';
 import * as path from 'path';
 import PDFDocument from 'pdfkit';
-import * as xlsx from 'xlsx';
 
 /** Default PO Terms & Conditions */
 export const DEFAULT_PO_TERMS: string[] = [
@@ -116,10 +115,6 @@ function amountInWords(amount: number): string {
   return `${words} Only`;
 }
 
-function colWidths(widths: number[]) {
-  return widths.map((wch) => ({ wch }));
-}
-
 export type CsExportInput = {
   purchaseRequest: {
     prNumber: string;
@@ -166,7 +161,9 @@ export type CsExportInput = {
   }>;
 };
 
-export function buildComparisonSheetXlsx(input: CsExportInput): { buffer: Buffer; fileName: string } {
+export async function buildComparisonSheetXlsx(
+  input: CsExportInput,
+): Promise<{ buffer: Buffer; fileName: string }> {
   const { purchaseRequest: pr, quotations } = input;
   const lineKeys: string[] = [];
   const lineLabels: Record<string, string> = {};
@@ -201,88 +198,209 @@ export function buildComparisonSheetXlsx(input: CsExportInput): { buffer: Buffer
     lineKeys.push(...ordered);
   }
 
-  const header = [
-    'Item / Qty',
-    ...quotations.map((q) => `${q.vendorName} (${q.quotationNo})`),
-  ];
-  const aoa: (string | number)[][] = [
-    ['COMPARISON SHEET'],
-    [`PR No.: ${pr.prNumber}`, `Status: ${pr.status}`, pr.projectName ? `Project: ${pr.projectName}` : ''],
-    [],
-    header,
-  ];
+  const colCount = 1 + Math.max(quotations.length, 1);
+  const navy = 'FF1E3A5F';
+  const headerFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: navy },
+  };
+  const altFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFF1F5F9' },
+  };
+  const summaryFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFE2E8F0' },
+  };
+  const finalFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFDCFCE7' },
+  };
+  const thin: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  };
 
-  for (const key of lineKeys) {
-    const row: (string | number)[] = [lineLabels[key] ?? key];
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'NB CRM';
+  wb.created = new Date();
+  const ws = wb.addWorksheet('Comparison Sheet', {
+    views: [{ state: 'frozen', ySplit: 5 }],
+  });
+
+  ws.mergeCells(1, 1, 1, colCount);
+  const title = ws.getCell(1, 1);
+  title.value = 'COMPARISON SHEET';
+  title.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
+  title.fill = headerFill;
+  title.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 28;
+
+  ws.mergeCells(2, 1, 2, colCount);
+  ws.getCell(2, 1).value = [
+    `PR No.: ${pr.prNumber}`,
+    `Status: ${pr.status}`,
+    pr.projectName ? `Project: ${pr.projectName}` : '',
+  ]
+    .filter(Boolean)
+    .join('   |   ');
+  ws.getCell(2, 1).font = { size: 10, color: { argb: 'FF334155' } };
+  ws.getCell(2, 1).alignment = { vertical: 'middle' };
+  ws.getRow(2).height = 20;
+
+  ws.getRow(3).height = 8;
+
+  const headerRow = ws.getRow(5);
+  headerRow.values = [
+    'Item / Qty',
+    ...quotations.map((q) => `${q.vendorName}\n(${q.quotationNo})`),
+  ];
+  headerRow.height = 36;
+  for (let c = 1; c <= colCount; c++) {
+    const cell = headerRow.getCell(c);
+    cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    cell.fill = headerFill;
+    cell.alignment = { horizontal: c === 1 ? 'left' : 'center', vertical: 'middle', wrapText: true };
+    cell.border = thin;
+  }
+
+  let rowIdx = 6;
+  for (let i = 0; i < lineKeys.length; i++) {
+    const key = lineKeys[i];
+    const row = ws.getRow(rowIdx);
+    const values: (string | number)[] = [lineLabels[key] ?? key];
     for (const q of quotations) {
       const line = q.lines.find(
         (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
       );
-      row.push(line ? money(Number(line.rate)) : '');
+      values.push(line ? money(Number(line.rate)) : '');
     }
-    aoa.push(row);
+    row.values = values;
+    for (let c = 1; c <= colCount; c++) {
+      const cell = row.getCell(c);
+      cell.border = thin;
+      cell.alignment = {
+        horizontal: c === 1 ? 'left' : 'right',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      if (c > 1 && typeof values[c - 1] === 'number') {
+        cell.numFmt = '#,##0.00';
+      }
+      if (i % 2 === 1) cell.fill = altFill;
+    }
+    rowIdx++;
   }
 
-  aoa.push([]);
-  const subtotalRow: (string | number)[] = ['Subtotal'];
-  for (const q of quotations) subtotalRow.push(money(Number(q.totalAmount)));
-  aoa.push(subtotalRow);
+  rowIdx++; // blank spacer
 
-  const gstModeRow: (string | number)[] = ['GST'];
-  for (const q of quotations) {
-    if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') {
-      gstModeRow.push('Inclusive');
-    } else if (q.gstTaxType === 'IGST') {
-      gstModeRow.push(`Exclusive IGST ${q.igstRate ?? 0}% = ${money(Number(q.igstAmount ?? 0))}`);
-    } else {
-      gstModeRow.push(
-        `Exclusive CGST ${q.cgstRate ?? 0}% (${money(Number(q.cgstAmount ?? 0))}) + SGST ${q.sgstRate ?? 0}% (${money(Number(q.sgstAmount ?? 0))})`,
-      );
+  const pushSummary = (
+    label: string,
+    values: (string | number)[],
+    opts?: { fill?: ExcelJS.Fill; bold?: boolean },
+  ) => {
+    const row = ws.getRow(rowIdx);
+    row.values = [label, ...values];
+    for (let c = 1; c <= colCount; c++) {
+      const cell = row.getCell(c);
+      cell.border = thin;
+      cell.font = { bold: !!opts?.bold || c === 1, size: 10 };
+      cell.alignment = {
+        horizontal: c === 1 ? 'left' : 'right',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      if (opts?.fill) cell.fill = opts.fill;
+      if (c > 1 && typeof values[c - 2] === 'number') cell.numFmt = '#,##0.00';
+    }
+    rowIdx++;
+  };
+
+  pushSummary(
+    'Subtotal',
+    quotations.map((q) => money(Number(q.totalAmount))),
+    { fill: summaryFill, bold: true },
+  );
+
+  pushSummary(
+    'GST',
+    quotations.map((q) => {
+      if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') return 'Inclusive';
+      if (q.gstTaxType === 'IGST') {
+        return `Exclusive IGST ${q.igstRate ?? 0}% = ${money(Number(q.igstAmount ?? 0))}`;
+      }
+      return `Exclusive CGST ${q.cgstRate ?? 0}% (${money(Number(q.cgstAmount ?? 0))}) + SGST ${q.sgstRate ?? 0}% (${money(Number(q.sgstAmount ?? 0))})`;
+    }),
+    { fill: summaryFill },
+  );
+
+  pushSummary(
+    'Freight',
+    quotations.map((q) =>
+      (q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE'
+        ? 'Inclusive'
+        : `Exclusive ${money(Number(q.freightAmount ?? 0))}`,
+    ),
+    { fill: summaryFill },
+  );
+
+  pushSummary(
+    'Final amount',
+    quotations.map((q) => money(Number(q.finalAmount ?? q.totalAmount))),
+    { fill: finalFill, bold: true },
+  );
+
+  pushSummary(
+    'Payment terms',
+    quotations.map((q) => q.paymentTerms ?? ''),
+  );
+  pushSummary(
+    'Delivery (days)',
+    quotations.map((q) => q.deliveryDays ?? ''),
+  );
+  pushSummary(
+    'Rating',
+    quotations.map((q) => q.rating ?? ''),
+  );
+  pushSummary(
+    'Status',
+    quotations.map((q) => q.status),
+  );
+  pushSummary(
+    'GST No.',
+    quotations.map((q) => q.gstNo ?? ''),
+  );
+
+  ws.getColumn(1).width = 42;
+  for (let c = 2; c <= colCount; c++) {
+    ws.getColumn(c).width = 24;
+  }
+
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
+    try {
+      const imgId = wb.addImage({
+        buffer: Buffer.from(logoBuf) as unknown as ExcelJS.Buffer,
+        extension: 'png',
+      });
+      ws.addImage(imgId, {
+        tl: { col: Math.max(colCount - 1.2, 0), row: 0.15 },
+        ext: { width: 96, height: 42 },
+        editAs: 'oneCell',
+      });
+    } catch (e) {
+      console.warn('[purchase.export] CS logo embed failed:', e);
     }
   }
-  aoa.push(gstModeRow);
 
-  const freightRow: (string | number)[] = ['Freight'];
-  for (const q of quotations) {
-    if ((q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE') {
-      freightRow.push('Inclusive');
-    } else {
-      freightRow.push(`Exclusive ${money(Number(q.freightAmount ?? 0))}`);
-    }
-  }
-  aoa.push(freightRow);
-
-  const finalRow: (string | number)[] = ['Final amount'];
-  for (const q of quotations) {
-    finalRow.push(money(Number(q.finalAmount ?? q.totalAmount)));
-  }
-  aoa.push(finalRow);
-
-  const payRow: (string | number)[] = ['Payment terms'];
-  for (const q of quotations) payRow.push(q.paymentTerms ?? '');
-  aoa.push(payRow);
-
-  const delRow: (string | number)[] = ['Delivery (days)'];
-  for (const q of quotations) delRow.push(q.deliveryDays ?? '');
-  aoa.push(delRow);
-
-  const ratingRow: (string | number)[] = ['Rating'];
-  for (const q of quotations) ratingRow.push(q.rating ?? '');
-  aoa.push(ratingRow);
-
-  const statusRow: (string | number)[] = ['Status'];
-  for (const q of quotations) statusRow.push(q.status);
-  aoa.push(statusRow);
-
-  const gstRow: (string | number)[] = ['GST No.'];
-  for (const q of quotations) gstRow.push(q.gstNo ?? '');
-  aoa.push(gstRow);
-
-  const ws = xlsx.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = colWidths([40, ...quotations.map(() => 22)]);
-  const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, ws, 'Comparison Sheet');
-  const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const arrayBuf = await wb.xlsx.writeBuffer();
+  const buffer = Buffer.from(arrayBuf);
   const safePr = pr.prNumber.replace(/[^\w.-]+/g, '_');
   return { buffer, fileName: `CS_${safePr}.xlsx` };
 }
@@ -369,6 +487,10 @@ function orgAddress(org: PoExportInput['organization']): string {
 
 function resolveLogoPath(): string | null {
   const candidates = [
+    // Packaged next to the API (preferred for PDF/XLSX in prod + local)
+    path.resolve(process.cwd(), 'assets/nb-logo.png'),
+    path.resolve(__dirname, '../../../assets/nb-logo.png'),
+    path.resolve(__dirname, '../../../../assets/nb-logo.png'),
     path.resolve(process.cwd(), 'frontend/public/nb-logo.png'),
     path.resolve(process.cwd(), '../frontend/public/nb-logo.png'),
     path.resolve(process.cwd(), 'nb_crm_flutter/assets/images/nb-logo.png'),
@@ -383,7 +505,19 @@ function resolveLogoPath(): string | null {
       /* ignore */
     }
   }
+  console.warn('[purchase.export] NB logo not found — PDF/XLSX will omit logo');
   return null;
+}
+
+function loadLogoBuffer(): Buffer | null {
+  const p = resolveLogoPath();
+  if (!p) return null;
+  try {
+    return fs.readFileSync(p);
+  } catch (e) {
+    console.warn('[purchase.export] Failed to read logo:', e);
+    return null;
+  }
 }
 
 const thinBorder: Partial<ExcelJS.Borders> = {
@@ -528,11 +662,11 @@ export async function buildPurchaseOrderXlsx(
   ws.getCell(3, 1).font = { size: 9, color: { argb: 'FF475569' } };
 
   // Logo top-right
-  const logoPath = resolveLogoPath();
-  if (logoPath) {
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
     try {
       const imgId = wb.addImage({
-        filename: logoPath,
+        buffer: Buffer.from(logoBuf) as unknown as ExcelJS.Buffer,
         extension: 'png',
       });
       ws.addImage(imgId, {
@@ -540,8 +674,8 @@ export async function buildPurchaseOrderXlsx(
         ext: { width: 110, height: 52 },
         editAs: 'oneCell',
       });
-    } catch {
-      /* logo optional */
+    } catch (e) {
+      console.warn('[purchase.export] PO XLSX logo embed failed:', e);
     }
   }
 
@@ -927,12 +1061,12 @@ export async function buildPurchaseOrderPdf(
   const right = pageW - 36;
   const contentW = right - left;
 
-  const logoPath = resolveLogoPath();
-  if (logoPath) {
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
     try {
-      doc.image(logoPath, right - 72, 32, { width: 64, height: 32 });
-    } catch {
-      /* optional */
+      doc.image(logoBuf, right - 110, 28, { fit: [96, 48] });
+    } catch (e) {
+      console.warn('[purchase.export] PDF logo embed failed:', e);
     }
   }
 
@@ -940,7 +1074,7 @@ export async function buildPurchaseOrderPdf(
     .fillColor('#1E3A5F')
     .font('Helvetica-Bold')
     .fontSize(14)
-    .text(companyName, left, 36, { width: contentW - 90 });
+    .text(companyName, left, 36, { width: contentW - 120 });
   doc
     .font('Helvetica')
     .fontSize(8)

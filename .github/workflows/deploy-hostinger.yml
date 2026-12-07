@@ -311,15 +311,23 @@ jobs:
           # shellcheck disable=SC2086
           rsh="ssh -p ${port} -i $HOME/.ssh/deploy_key $SSH_OPTS"
 
-          $rsh "$remote" "mkdir -p /opt/nb-crm/backend /opt/nb-crm/deploy/nginx /opt/nb-crm/whisper"
+          $rsh "$remote" "mkdir -p /opt/nb-crm/backend/assets /opt/nb-crm/backend/src/assets /opt/nb-crm/deploy/nginx /opt/nb-crm/whisper"
 
           # --delete only within these app dirs — never .env.production or Docker volumes
           rsync -az --delete -e "$rsh" backend/src/ "$remote:/opt/nb-crm/backend/src/"
           rsync -az --delete -e "$rsh" backend/prisma/ "$remote:/opt/nb-crm/backend/prisma/"
           rsync -az --delete -e "$rsh" backend/docker/ "$remote:/opt/nb-crm/backend/docker/"
-          # PO/CS PDF+Excel logo (Dockerfile.prod: COPY assets ./assets)
-          rsync -az --delete -e "$rsh" backend/assets/ "$remote:/opt/nb-crm/backend/assets/"
+          # Optional top-level assets (logo also ships under src/assets for Docker)
+          if [ -d backend/assets ]; then
+            rsync -az --delete -e "$rsh" backend/assets/ "$remote:/opt/nb-crm/backend/assets/"
+          fi
           rsync -az --delete -e "$rsh" whisper/ "$remote:/opt/nb-crm/whisper/"
+          # Fail fast if logo source is missing from the checkout (Dockerfile seeds /app/assets from here)
+          if [ ! -f backend/src/assets/nb-logo.png ]; then
+            echo "ERROR: backend/src/assets/nb-logo.png missing from CI checkout"
+            exit 1
+          fi
+          $rsh "$remote" "test -f /opt/nb-crm/backend/src/assets/nb-logo.png"
           # downloads/ holds the manually uploaded APK — never delete it on web deploys
           rsync -az --delete --exclude 'downloads/' -e "$rsh" deploy/frontend/ "$remote:/opt/nb-crm/deploy/frontend/"
           rsync -az --delete -e "$rsh" deploy/nginx/ "$remote:/opt/nb-crm/deploy/nginx/"

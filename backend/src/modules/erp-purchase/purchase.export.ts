@@ -491,6 +491,9 @@ function resolveLogoPath(): string | null {
     path.resolve(process.cwd(), 'assets/nb-logo.png'),
     path.resolve(__dirname, '../../../assets/nb-logo.png'),
     path.resolve(__dirname, '../../../../assets/nb-logo.png'),
+    // Always-synced source tree (used by Dockerfile.prod to seed /app/assets)
+    path.resolve(process.cwd(), 'src/assets/nb-logo.png'),
+    path.resolve(__dirname, '../../assets/nb-logo.png'),
     path.resolve(process.cwd(), 'frontend/public/nb-logo.png'),
     path.resolve(process.cwd(), '../frontend/public/nb-logo.png'),
     path.resolve(process.cwd(), 'nb_crm_flutter/assets/images/nb-logo.png'),

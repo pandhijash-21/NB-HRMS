@@ -14,7 +14,10 @@ COPY package.json package-lock.json* ./
 COPY prisma ./prisma
 COPY tsconfig.json ./
 COPY src ./src
-COPY assets ./assets
+# Logo lives under src/assets (always rsynced with src). Do NOT require top-level ./assets on the VPS.
+RUN mkdir -p ./assets \
+  && if [ -f ./src/assets/nb-logo.png ]; then cp ./src/assets/nb-logo.png ./assets/nb-logo.png; fi \
+  && touch ./assets/.keep
 RUN npx prisma generate
 RUN npm run build
 RUN npm prune --omit=dev

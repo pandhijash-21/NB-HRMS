@@ -317,6 +317,8 @@ jobs:
           rsync -az --delete -e "$rsh" backend/src/ "$remote:/opt/nb-crm/backend/src/"
           rsync -az --delete -e "$rsh" backend/prisma/ "$remote:/opt/nb-crm/backend/prisma/"
           rsync -az --delete -e "$rsh" backend/docker/ "$remote:/opt/nb-crm/backend/docker/"
+          # PO/CS PDF+Excel logo (Dockerfile.prod: COPY assets ./assets)
+          rsync -az --delete -e "$rsh" backend/assets/ "$remote:/opt/nb-crm/backend/assets/"
           rsync -az --delete -e "$rsh" whisper/ "$remote:/opt/nb-crm/whisper/"
           # downloads/ holds the manually uploaded APK — never delete it on web deploys
           rsync -az --delete --exclude 'downloads/' -e "$rsh" deploy/frontend/ "$remote:/opt/nb-crm/deploy/frontend/"

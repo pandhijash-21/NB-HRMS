@@ -1049,6 +1049,8 @@ class CrmSettings {
 
   // Pre-Sales and Visitor Check-in Configurations
   final List<String> notInterestedReasons;
+  /// CNR (Call Not Received) remark dropdown options
+  final List<String> cnrRemarks;
   final List<String> leadSources;
   final List<String> referenceTypes;
   final int? siteVisitDeskEmployeeId;
@@ -1091,6 +1093,17 @@ class CrmSettings {
   final List<FinserveApplicationField> finserveApplicationFields;
   final String quotationGeneralRemarks;
   final List<CrmPaymentTermTemplate> paymentTermTemplates;
+
+  static const List<String> defaultCnrRemarks = [
+    'Call Rejected',
+    'Other Call Busy',
+    'Call Disconnected / Call Cut',
+    'Forwarded to Voicemail',
+    'Switched Off',
+    'Not Reachable',
+    'Network Error',
+    'Other (please specify)',
+  ];
 
   static const String defaultQuotationGeneralRemarks =
       '1. Prices and availability are subject to change without prior notice.\n2. Applicable Government GST and Stamp Duty charges are subject to statutory revisions.\n3. Booking is subject to clearance of booking token and standard terms of agreement.\n4. All payments to be made via Cheque / Demand Draft / RTGS in favor of NB Infra Projects LTD.';
@@ -1184,6 +1197,7 @@ class CrmSettings {
       'Locality mismatch',
       'Others',
     ],
+    this.cnrRemarks = defaultCnrRemarks,
     this.leadSources = const [
       'Walk IN',
       'Channel Partner',
@@ -1352,6 +1366,7 @@ class CrmSettings {
         'Locality mismatch',
         'Others',
       ]),
+      cnrRemarks: _parseList(json['cnr_remarks'], defaultCnrRemarks),
       leadSources: _parseList(json['lead_sources'], const [
         'Walk IN',
         'Channel Partner',

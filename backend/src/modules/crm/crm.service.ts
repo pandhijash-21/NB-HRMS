@@ -5705,6 +5705,17 @@ export const crmService = {
         'Locality mismatch',
         'Others',
       ]),
+      /** CNR (Call Not Received) remark dropdown options for Pre-Sales */
+      cnr_remarks: JSON.stringify([
+        'Call Rejected',
+        'Other Call Busy',
+        'Call Disconnected / Call Cut',
+        'Forwarded to Voicemail',
+        'Switched Off',
+        'Not Reachable',
+        'Network Error',
+        'Other (please specify)',
+      ]),
       lead_sources: JSON.stringify([
         'Walk IN',
         'Channel Partner',

@@ -3120,7 +3120,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
   // ---------------------------------------------------------------------------
   void _handleQuickStatusChange(BuildContext context, CrmLead lead, String newStatus) {
     if (newStatus == 'CNR') {
-      _showCnrModal(context, lead);
+      _showCnrModal(context, lead, context.read<CrmLeadsBloc>().state.settings);
       return;
     }
     if (newStatus == 'FOLLOW_UP') {
@@ -3178,11 +3178,22 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
         );
   }
 
-  void _showCnrModal(BuildContext context, CrmLead lead) {
+  bool _isCnrOtherRemark(String value) {
+    final t = value.trim().toLowerCase();
+    return t == 'other' || t == 'others' || t.startsWith('other (');
+  }
+
+  void _showCnrModal(BuildContext context, CrmLead lead, CrmSettings? settings) {
     final tomorrow = DateTime.now().add(const Duration(hours: 24));
     DateTime selectedDate = tomorrow;
     TimeOfDay selectedTime = TimeOfDay.fromDateTime(tomorrow);
-    final remarkController = TextEditingController(text: 'CNR - Call Not Received. Auto rescheduled after 24 hours.');
+    final configuredRemarks = settings?.cnrRemarks ?? [];
+    final remarksOptions = configuredRemarks.isNotEmpty
+        ? configuredRemarks
+        : CrmSettings.defaultCnrRemarks;
+    String selectedRemark = remarksOptions.first;
+    final remarkController = TextEditingController();
+    String? remarkError;
 
     showDialog(
       context: context,
@@ -3193,6 +3204,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
             final isDark = Theme.of(ctx).brightness == Brightness.dark;
             final dateStr = DateFormat('yyyy-MM-dd').format(selectedDate);
             final timeStr = '${selectedTime.hour.toString().padLeft(2, '0')}:${selectedTime.minute.toString().padLeft(2, '0')}';
+            final isOther = _isCnrOtherRemark(selectedRemark);
 
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -3333,16 +3345,55 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         ),
                       ),
                       const SizedBox(height: 14),
-                      const Text('Remarks (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const Text('Remark *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: remarksOptions.contains(selectedRemark) ? selectedRemark : remarksOptions.first,
+                        decoration: InputDecoration(
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        items: remarksOptions
+                            .map((r) => DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setModalState(() {
+                              selectedRemark = val;
+                              remarkError = null;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          const Text('Additional note', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          if (isOther) ...[
+                            const SizedBox(width: 6),
+                            const Text('(Mandatory for Other)', style: TextStyle(fontSize: 11, color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                          ] else ...[
+                            const SizedBox(width: 6),
+                            const Text('(Optional)', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       TextField(
                         controller: remarkController,
                         maxLines: 2,
                         decoration: InputDecoration(
-                          hintText: 'Add remark for this reschedule...',
+                          hintText: isOther ? 'Please specify the CNR reason...' : 'Optional extra note...',
+                          errorText: remarkError,
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         ),
+                        onChanged: (_) {
+                          if (remarkError != null) {
+                            setModalState(() => remarkError = null);
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -3360,9 +3411,18 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: () {
-                    final remarks = remarkController.text.trim().isNotEmpty
-                        ? remarkController.text.trim()
-                        : 'CNR - Call Not Received. Auto rescheduled after 24 hours.';
+                    final detail = remarkController.text.trim();
+                    if (isOther && detail.isEmpty) {
+                      setModalState(() {
+                        remarkError = 'Please specify the CNR reason.';
+                      });
+                      return;
+                    }
+                    final remarks = isOther
+                        ? 'CNR: $selectedRemark — $detail'
+                        : (detail.isEmpty
+                            ? 'CNR: $selectedRemark'
+                            : 'CNR: $selectedRemark — $detail');
                     Navigator.pop(dialogCtx);
                     context.read<CrmLeadsBloc>().add(
                           CrmLeadsLeadStatusUpdated(

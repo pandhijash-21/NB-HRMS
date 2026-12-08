@@ -85,7 +85,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
 
   // Pre-Sales & Front Desk Configuration
   bool _presalesConfigLoaded = false;
-  String? _activePresalesSection; // null = Hub Overview; or 'loans_docs', 'application_fields', 'lead_routing', 'workload_queue', 'site_visit', 'lead_sources', 'reference_types', 'not_interested'
+  String? _activePresalesSection; // null = Hub Overview; or 'loans_docs', 'application_fields', 'lead_routing', 'workload_queue', 'site_visit', 'lead_sources', 'reference_types', 'not_interested', 'cnr_remarks'
   int _bankSubTab = 0; // 0 = Loan Products & Document Checklists, 1 = Master Document Pool
   List<String> _notInterestedReasons = [
     'Budget mismatch',
@@ -93,6 +93,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     'Locality mismatch',
     'Others',
   ];
+  List<String> _cnrRemarks = List<String>.from(CrmSettings.defaultCnrRemarks);
   List<String> _leadSources = [
     'Walk IN',
     'Channel Partner',
@@ -129,6 +130,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   final _newDocNameController = TextEditingController();
   final _newDocMaxMbController = TextEditingController(text: '5');
   final _newReasonController = TextEditingController();
+  final _newCnrRemarkController = TextEditingController();
   final _newSourceController = TextEditingController();
   final _newRefTypeController = TextEditingController();
 
@@ -175,6 +177,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     _newDocNameController.dispose();
     _newDocMaxMbController.dispose();
     _newReasonController.dispose();
+    _newCnrRemarkController.dispose();
     _newSourceController.dispose();
     _newRefTypeController.dispose();
     _maxWorkloadController.dispose();
@@ -243,6 +246,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     }
     if (!_presalesConfigLoaded) {
       _notInterestedReasons = List<String>.from(settings.notInterestedReasons);
+      _cnrRemarks = List<String>.from(settings.cnrRemarks);
       _leadSources = List<String>.from(settings.leadSources);
       _referenceTypes = List<String>.from(settings.referenceTypes);
       _siteVisitDeskEmployeeId = settings.siteVisitDeskEmployeeId;
@@ -2359,6 +2363,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               borderColor: borderColor,
               textMuted: textMuted,
               primaryColor: primaryColor,
+            )
+          else if (sectionId == 'cnr_remarks')
+            _buildCnrRemarksSection(
+              isDark: isDark,
+              cardBg: cardBg,
+              borderColor: borderColor,
+              textMuted: textMuted,
+              primaryColor: primaryColor,
             ),
 
           const SizedBox(height: 28),
@@ -2513,6 +2525,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
           ],
           previews: _notInterestedReasons.take(3).toList(),
         ),
+        _PresalesCategoryMeta(
+          id: 'cnr_remarks',
+          title: 'CNR Remarks',
+          subtitle: 'Dropdown options when marking a lead as CNR (Call Not Received)',
+          icon: Icons.phone_missed_rounded,
+          color: const Color(0xFFD97706),
+          badges: [
+            '${_cnrRemarks.length} Remarks Defined',
+          ],
+          previews: _cnrRemarks.take(3).toList(),
+        ),
       ];
     }
 
@@ -2642,6 +2665,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
           '${_notInterestedReasons.length} Reasons Defined',
         ],
         previews: _notInterestedReasons.take(3).toList(),
+      ),
+      _PresalesCategoryMeta(
+        id: 'cnr_remarks',
+        title: 'CNR Remarks',
+        subtitle: 'Dropdown options when marking a lead as CNR (Call Not Received)',
+        icon: Icons.phone_missed_rounded,
+        color: const Color(0xFFD97706),
+        badges: [
+          '${_cnrRemarks.length} Remarks Defined',
+        ],
+        previews: _cnrRemarks.take(3).toList(),
       ),
     ];
   }
@@ -4392,6 +4426,107 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     );
   }
 
+  Widget _buildCnrRemarksSection({
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required Color primaryColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.phone_missed_rounded, color: Color(0xFFD97706), size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pre-Sales: CNR Remarks',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Dropdown options shown when marking a lead as CNR (Call Not Received). Selecting "Other (please specify)" prompts for a manual remark.',
+                      style: TextStyle(fontSize: 13, color: textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _cnrRemarks.map((remark) {
+              final locked = _isProtectedCnrRemark(remark);
+              return Chip(
+                label: Text(remark),
+                deleteIcon: locked ? null : const Icon(Icons.close_rounded, size: 16),
+                onDeleted: locked
+                    ? null
+                    : () {
+                        setState(() {
+                          _cnrRemarks.remove(remark);
+                        });
+                      },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _newCnrRemarkController,
+                  decoration: InputDecoration(
+                    hintText: 'Add new CNR remark (e.g. Ringing no response)...',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onSubmitted: (_) => _addCnrRemark(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                onPressed: _addCnrRemark,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _addLoanType() {
     final text = _newLoanTypeController.text.trim();
     if (text.isEmpty) return;
@@ -4478,6 +4613,22 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         _newReasonController.clear();
       });
     }
+  }
+
+  void _addCnrRemark() {
+    final text = _newCnrRemarkController.text.trim();
+    if (text.isEmpty) return;
+    if (!_cnrRemarks.contains(text)) {
+      setState(() {
+        _cnrRemarks.add(text);
+        _newCnrRemarkController.clear();
+      });
+    }
+  }
+
+  bool _isProtectedCnrRemark(String remark) {
+    final t = remark.trim().toLowerCase();
+    return t == 'other' || t == 'others' || t.startsWith('other (');
   }
 
   void _addSource() {
@@ -5017,6 +5168,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'loan_type_docs_map': jsonEncode(_loanTypeDocsMap),
         'finserve_application_fields': jsonEncode(_finserveApplicationFields.map((f) => f.toJson()).toList()),
         'not_interested_reasons': jsonEncode(_notInterestedReasons),
+        'cnr_remarks': jsonEncode(_cnrRemarks),
         'excel_assigned_telecaller_ids': jsonEncode(_excelAssignedTelecallerIds),
         'webhook_assigned_telecaller_ids': jsonEncode(_webhookAssignedTelecallerIds),
         'google_assigned_telecaller_ids': jsonEncode(_googleAssignedTelecallerIds),
@@ -5032,6 +5184,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       context.read<CrmSettingsBloc>().add(CrmSettingsSaved({
         'loan_doc_types': jsonEncode(_loanDocTypes.map((d) => d.toJson()).toList()),
         'not_interested_reasons': jsonEncode(_notInterestedReasons),
+        'cnr_remarks': jsonEncode(_cnrRemarks),
         'lead_sources': jsonEncode(_leadSources),
         'reference_types': jsonEncode(_referenceTypes),
         'site_visit_desk_employee_id': _siteVisitDeskEmployeeId?.toString() ?? '',

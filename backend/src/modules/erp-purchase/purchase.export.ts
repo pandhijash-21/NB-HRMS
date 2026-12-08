@@ -1072,7 +1072,7 @@ export async function buildPurchaseOrderPdf(
   const logoBuf = loadLogoBuffer();
   if (logoBuf) {
     try {
-      doc.image(logoBuf, right - logoW, 30, { fit: [logoW, logoH], align: 'right', valign: 'top' });
+      doc.image(logoBuf, right - logoW, 30, { fit: [logoW, logoH], align: 'right' });
       hasLogo = true;
     } catch (e) {
       console.warn('[purchase.export] PDF logo embed failed:', e);

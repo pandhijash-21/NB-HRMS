@@ -158,18 +158,46 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
   }
 
   Future<void> _printCs() async {
+    final format = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Print / Download PDF'),
+              onTap: () => Navigator.pop(ctx, 'pdf'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: const Text('Download Excel'),
+              onTap: () => Navigator.pop(ctx, 'xlsx'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (format == null || !mounted) return;
     try {
-      final bytes =
-          await context.read<PurchaseRepository>().exportComparisonExcel(widget.purchaseRequestId);
+      final repo = context.read<PurchaseRepository>();
+      final bytes = format == 'pdf'
+          ? await repo.exportComparisonPdf(widget.purchaseRequestId)
+          : await repo.exportComparisonExcel(widget.purchaseRequestId);
       final prNo = _sheet?.purchaseRequest.prNumber ?? 'PR';
+      final safe = prNo.replaceAll(RegExp(r'[^\w.-]+'), '_');
       await downloadBytes(
         bytes,
-        'CS_${prNo.replaceAll(RegExp(r'[^\w.-]+'), '_')}.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'CS_$safe.${format == 'pdf' ? 'pdf' : 'xlsx'}',
+        mimeType: format == 'pdf'
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Comparison Sheet downloaded')),
+        SnackBar(content: Text(format == 'pdf' ? 'CS PDF downloaded' : 'CS Excel downloaded')),
       );
     } catch (e) {
       if (!mounted) return;

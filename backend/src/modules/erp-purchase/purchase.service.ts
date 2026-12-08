@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import {
   DEFAULT_PO_TERMS,
   parseTerms,
+  buildComparisonSheetPdf,
   buildComparisonSheetXlsx,
   buildPurchaseOrderPdf,
   buildPurchaseOrderXlsx,
@@ -414,9 +415,9 @@ export const purchaseService = {
     return this.getPurchaseOrder(id);
   },
 
-  async exportComparisonSheet(purchaseRequestId: string) {
+  async buildCsExportInput(purchaseRequestId: string) {
     const sheet = await quotationService.getComparisonSheet(purchaseRequestId);
-    return await buildComparisonSheetXlsx({
+    return {
       purchaseRequest: {
         prNumber: sheet.purchaseRequest.prNumber,
         status: sheet.purchaseRequest.status,
@@ -453,7 +454,15 @@ export const purchaseService = {
           unitCode: l.unitCode,
         })),
       })),
-    });
+    };
+  },
+
+  async exportComparisonSheet(purchaseRequestId: string) {
+    return buildComparisonSheetXlsx(await this.buildCsExportInput(purchaseRequestId));
+  },
+
+  async exportComparisonSheetPdf(purchaseRequestId: string) {
+    return buildComparisonSheetPdf(await this.buildCsExportInput(purchaseRequestId));
   },
 
   async buildPoExportInput(id: string): Promise<PoExportInput> {

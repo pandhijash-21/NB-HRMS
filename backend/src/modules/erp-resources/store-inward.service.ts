@@ -226,12 +226,18 @@ export const storeInwardService = {
   },
 
   // ── Purchase orders (stub for Purchase menu) ─────────────────────────────
-  async listPurchaseOrders(params?: { status?: string; openOnly?: boolean }) {
+  async listPurchaseOrders(params?: { status?: string; openOnly?: boolean; projectId?: string }) {
     const where: Prisma.ErpPurchaseOrderWhereInput = {};
     if (params?.openOnly) {
       where.status = { in: ['OPEN', 'PARTIALLY_RECEIVED', 'DRAFT'] };
     } else if (params?.status) {
       where.status = params.status as never;
+    }
+    if (params?.projectId) {
+      where.OR = [
+        { projectId: params.projectId },
+        { purchaseRequest: { projectId: params.projectId } },
+      ];
     }
     const rows = await prisma.erpPurchaseOrder.findMany({
       where,
@@ -247,6 +253,12 @@ export const storeInwardService = {
             contractorTypeCode: true,
           },
         },
+        purchaseRequest: {
+          select: {
+            projectId: true,
+            project: { select: { id: true, name: true } },
+          },
+        },
         items: {
           orderBy: { sortOrder: 'asc' },
           include: { material: { select: { id: true, name: true, qtyOnHand: true } } },
@@ -256,7 +268,33 @@ export const storeInwardService = {
     });
     const allItemIds = rows.flatMap((r) => r.items.map((i) => i.id));
     const accepted = await acceptedByPoItem(allItemIds);
-    return rows.map((r) => mapPoWithRemaining(r, accepted));
+
+    // Resolve project names for POs that only store projectId
+    const orphanProjectIds = [
+      ...new Set(
+        rows
+          .map((r) => r.projectId || r.purchaseRequest?.projectId || null)
+          .filter((id): id is string => !!id && !rows.some((x) => x.purchaseRequest?.project?.id === id)),
+      ),
+    ];
+    const projectNameById = new Map<string, string>();
+    if (orphanProjectIds.length) {
+      const projects = await prisma.erpProject.findMany({
+        where: { id: { in: orphanProjectIds } },
+        select: { id: true, name: true },
+      });
+      for (const p of projects) projectNameById.set(p.id, p.name);
+    }
+
+    return rows.map((r) => {
+      const mapped = mapPoWithRemaining(r, accepted);
+      const projectId = r.projectId || r.purchaseRequest?.projectId || null;
+      const projectName =
+        r.purchaseRequest?.project?.name ||
+        (projectId ? projectNameById.get(projectId) : null) ||
+        null;
+      return { ...mapped, projectId, projectName };
+    });
   },
 
   async cancelPurchaseOrder(id: string, opts?: { reason?: string | null }) {

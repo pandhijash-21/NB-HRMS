@@ -308,10 +308,16 @@ class BoqRepository {
     );
   }
 
-  Future<List<ErpPurchaseOrder>> listPurchaseOrders({bool openOnly = true}) async {
+  Future<List<ErpPurchaseOrder>> listPurchaseOrders({
+    bool openOnly = true,
+    String? projectId,
+  }) async {
     return _dio.getEnvelope<List<ErpPurchaseOrder>>(
       'erp/resources/purchase-orders',
-      queryParameters: openOnly ? {'openOnly': 'true'} : null,
+      queryParameters: {
+        if (openOnly) 'openOnly': 'true',
+        if (projectId != null && projectId.isNotEmpty) 'projectId': projectId,
+      },
       parse: (raw) {
         if (raw is! List) return [];
         return raw

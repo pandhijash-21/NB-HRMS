@@ -45,6 +45,7 @@ class _InwardLineDraft {
 
 class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
   List<ErpPurchaseOrder> _pos = [];
+  List<ErpPurchaseOrder> _allPos = [];
   List<ErpStoreMaster> _stores = [];
   List<ErpStoreInward> _recent = [];
   List<ErpMaterial> _materials = [];
@@ -53,6 +54,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
   bool _saving = false;
   String? _error;
 
+  String? _projectFilterId;
   String? _poId;
   ErpPurchaseOrder? _selectedPo;
   String? _storeId;
@@ -70,6 +72,23 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
   final List<_InwardLineDraft> _lines = [_InwardLineDraft()];
 
   bool get _isNa => _poId == kNaPurchaseOrder;
+
+  List<ErpPurchaseOrder> _filterPosByProject(List<ErpPurchaseOrder> all, String? projectId) {
+    if (projectId == null || projectId.isEmpty) return all;
+    return all.where((p) => p.projectId == projectId).toList();
+  }
+
+  List<({String id, String name})> get _projectOptions {
+    final map = <String, String>{};
+    for (final po in _allPos) {
+      final id = po.projectId;
+      if (id == null || id.isEmpty) continue;
+      map.putIfAbsent(id, () => po.projectName?.trim().isNotEmpty == true ? po.projectName! : id);
+    }
+    final list = map.entries.map((e) => (id: e.key, name: e.value)).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
 
   @override
   void initState() {
@@ -106,7 +125,8 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
       ]);
       if (!mounted) return;
       setState(() {
-        _pos = res[0] as List<ErpPurchaseOrder>;
+        _allPos = res[0] as List<ErpPurchaseOrder>;
+        _pos = _filterPosByProject(_allPos, _projectFilterId);
         _stores = res[1] as List<ErpStoreMaster>;
         _recent = (res[2] as List<ErpStoreInward>).take(20).toList();
         if (isMachine) {
@@ -577,6 +597,39 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                     label: const Text('No POs yet — create sample PO (optional)'),
                   ),
                 ),
+              if (_projectOptions.isNotEmpty) ...[
+                DropdownButtonFormField<String?>(
+                  value: _projectFilterId,
+                  decoration: const InputDecoration(
+                    labelText: 'Filter by project',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('All projects'),
+                    ),
+                    for (final p in _projectOptions)
+                      DropdownMenuItem<String?>(
+                        value: p.id,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    setState(() {
+                      _projectFilterId = v;
+                      _pos = _filterPosByProject(_allPos, v);
+                      if (_poId != null &&
+                          _poId != kNaPurchaseOrder &&
+                          !_pos.any((p) => p.id == _poId)) {
+                        _poId = null;
+                        _selectedPo = null;
+                      }
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
               DropdownButtonFormField<String>(
                 value: _poId,
                 decoration: const InputDecoration(
@@ -593,7 +646,9 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                     DropdownMenuItem(
                       value: po.id,
                       child: Text(
-                        '${po.poNumber} — ${po.vendorName} (rem ${po.totalRemaining.toStringAsFixed(0)})',
+                        '${po.poNumber} — ${po.vendorName}'
+                        '${po.projectName != null ? ' · ${po.projectName}' : ''}'
+                        ' (rem ${po.totalRemaining.toStringAsFixed(0)})',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),

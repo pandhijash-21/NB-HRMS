@@ -405,6 +405,198 @@ export async function buildComparisonSheetXlsx(
   return { buffer, fileName: `CS_${safePr}.xlsx` };
 }
 
+/**
+ * Comparison Sheet PDF — landscape, same rows as Excel.
+ */
+export async function buildComparisonSheetPdf(
+  input: CsExportInput,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const { purchaseRequest: pr, quotations } = input;
+  const lineKeys: string[] = [];
+  const lineLabels: Record<string, string> = {};
+
+  for (const q of quotations) {
+    for (const l of q.lines) {
+      const key = l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`;
+      if (!lineKeys.includes(key)) {
+        lineKeys.push(key);
+        lineLabels[key] =
+          `${l.itemName}${l.unitCode ? ` (${l.unitCode})` : ''} · Qty ${l.qty}`;
+      }
+    }
+  }
+  if (pr.lines.length) {
+    const ordered: string[] = [];
+    for (const l of pr.lines) {
+      const key = l.id || `${l.itemName}|`;
+      if (!ordered.includes(key)) {
+        ordered.push(key);
+        if (!lineLabels[key]) {
+          lineLabels[key] =
+            `${l.itemName}${l.unitCode ? ` (${l.unitCode})` : ''} · Qty ${l.qty}`;
+        }
+      }
+    }
+    for (const k of lineKeys) {
+      if (!ordered.includes(k)) ordered.push(k);
+    }
+    lineKeys.length = 0;
+    lineKeys.push(...ordered);
+  }
+
+  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
+  const chunks: Buffer[] = [];
+  doc.on('data', (c) => chunks.push(c as Buffer));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  const pageW = doc.page.width;
+  const left = 36;
+  const contentW = pageW - 72;
+
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
+    try {
+      doc.image(logoBuf, pageW - 36 - 64, 28, { fit: [64, 36], align: 'right' });
+    } catch {
+      /* optional */
+    }
+  }
+
+  doc
+    .fillColor('#1E3A5F')
+    .font('Helvetica-Bold')
+    .fontSize(16)
+    .text('COMPARISON SHEET', left, 36, { width: contentW - 80, align: 'center' });
+  doc
+    .font('Helvetica')
+    .fontSize(9)
+    .fillColor('#334155')
+    .text(
+      [
+        `PR No.: ${pr.prNumber}`,
+        `Status: ${pr.status}`,
+        pr.projectName ? `Project: ${pr.projectName}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  '),
+      left,
+      doc.y + 4,
+      { width: contentW, align: 'center' },
+    );
+  doc.moveDown(0.8);
+
+  const itemW = 160;
+  const vendorW = Math.max(90, (contentW - itemW) / Math.max(quotations.length, 1));
+  const colW = [itemW, ...quotations.map(() => vendorW)];
+
+  const drawRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
+    const y = doc.y;
+    const startX = left;
+    let rowH = opts?.header ? 28 : 16;
+    doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
+    for (let i = 0; i < cells.length; i++) {
+      const w = colW[i] ?? 80;
+      const hNeeded = doc.heightOfString(cells[i] ?? '', { width: w - 4 }) + 8;
+      if (hNeeded > rowH) rowH = Math.min(hNeeded, 56);
+    }
+    if (y + rowH > doc.page.height - 40) {
+      doc.addPage();
+    }
+    const drawY = doc.y;
+    let x = startX;
+    for (let i = 0; i < cells.length; i++) {
+      const w = colW[i] ?? 80;
+      if (opts?.header) doc.fillColor('#1E3A5F');
+      else if (opts?.total) doc.fillColor('#DCFCE7');
+      else doc.fillColor('#FFFFFF');
+      doc.rect(x, drawY, w, rowH).fillAndStroke(
+        opts?.header ? '#1E3A5F' : opts?.total ? '#DCFCE7' : '#FFFFFF',
+        '#94A3B8',
+      );
+      doc
+        .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
+        .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7.5)
+        .text(cells[i] ?? '', x + 2, drawY + 3, { width: w - 4, height: rowH - 4 });
+      x += w;
+    }
+    doc.y = drawY + rowH;
+    doc.x = startX;
+  };
+
+  drawRow(
+    ['Item / Qty', ...quotations.map((q) => `${q.vendorName}\n(${q.quotationNo})`)],
+    { header: true },
+  );
+
+  for (const key of lineKeys) {
+    drawRow([
+      lineLabels[key] ?? key,
+      ...quotations.map((q) => {
+        const line = q.lines.find(
+          (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
+        );
+        return line ? money(Number(line.rate)).toFixed(2) : '—';
+      }),
+    ]);
+  }
+
+  const summary = (
+    label: string,
+    values: string[],
+    total?: boolean,
+  ) => drawRow([label, ...values], { total });
+
+  summary(
+    'Subtotal',
+    quotations.map((q) => money(Number(q.totalAmount)).toFixed(2)),
+    true,
+  );
+  summary(
+    'GST',
+    quotations.map((q) => {
+      if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') return 'Inclusive';
+      if (q.gstTaxType === 'IGST') {
+        return `IGST ${q.igstRate ?? 0}% = ${money(Number(q.igstAmount ?? 0)).toFixed(2)}`;
+      }
+      return `CGST ${q.cgstRate ?? 0}% + SGST ${q.sgstRate ?? 0}%`;
+    }),
+  );
+  summary(
+    'Freight',
+    quotations.map((q) =>
+      (q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE'
+        ? 'Inclusive'
+        : `Extra ${money(Number(q.freightAmount ?? 0)).toFixed(2)}`,
+    ),
+  );
+  summary(
+    'Final amount',
+    quotations.map((q) => money(Number(q.finalAmount ?? q.totalAmount)).toFixed(2)),
+    true,
+  );
+  summary(
+    'Payment terms',
+    quotations.map((q) => q.paymentTerms || '—'),
+  );
+  summary(
+    'Delivery (days)',
+    quotations.map((q) => (q.deliveryDays != null ? String(q.deliveryDays) : '—')),
+  );
+  summary(
+    'Status',
+    quotations.map((q) => q.status),
+  );
+
+  doc.end();
+  const buffer = await done;
+  const safePr = pr.prNumber.replace(/[^\w.-]+/g, '_');
+  return { buffer, fileName: `CS_${safePr}.pdf` };
+}
+
 export type PoExportInput = {
   po: {
     poNumber: string;
@@ -1051,13 +1243,22 @@ export async function buildPurchaseOrderPdf(
         companyPan ? `PAN: ${companyPan}` : '',
       ].filter(Boolean);
 
-  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait' });
+  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait', autoFirstPage: true });
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));
   const done = new Promise<Buffer>((resolve, reject) => {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
+
+  // Hard cap: never more than 2 pages (avoids empty trailing page 3)
+  let pageCount = 1;
+  const addPageOnce = () => {
+    if (pageCount >= 2) return false;
+    doc.addPage();
+    pageCount += 1;
+    return true;
+  };
 
   const pageW = doc.page.width;
   const left = 36;
@@ -1215,9 +1416,10 @@ export async function buildPurchaseOrderPdf(
     { h: 'Total', w: 52 },
   ];
   const drawTableRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
-    if (doc.y > 720) doc.addPage();
+    // Allow at most one overflow page for line items (PO max 2 pages total)
+    if (doc.y > 700) addPageOnce();
     const y = doc.y;
-    const h = opts?.header ? 18 : 16;
+    const h = opts?.header ? 16 : 14;
     let x = left;
     for (let i = 0; i < cols.length; i++) {
       const w = cols[i].w;
@@ -1286,51 +1488,99 @@ export async function buildPurchaseOrderPdf(
     .font('Helvetica-Oblique')
     .fontSize(8)
     .fillColor('#1E3A5F')
-    .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, { width: contentW });
+    .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, {
+      width: contentW,
+      height: 24,
+      ellipsis: true,
+    });
+  doc.y += 20;
   doc
-    .moveDown(0.3)
     .font('Helvetica')
     .fillColor('#B45309')
     .text(
       'Note: Please mention our Purchase Order number on every invoice / challan / e-way bill.',
       left,
       doc.y,
-      { width: contentW },
+      { width: contentW, height: 18, ellipsis: true },
     );
+  doc.y += 16;
 
-  doc.moveDown(0.6);
+  // Keep PO within 2 pages: compact TnC + fixed signature footer on last page
+  const pageBottom = () => doc.page.height - 36;
+  const sigBlockH = 58;
+  const tnCCeiling = () => pageBottom() - sigBlockH - 6;
+
+  doc.moveDown(0.3);
+  // If TnC won't fit with signatures on this page, move to page 2 once
+  if (doc.y > tnCCeiling() - 40 && addPageOnce()) {
+    doc.y = 40;
+  }
   sectionBar('TERMS & CONDITIONS');
-  doc.fillColor('#0F172A').font('Helvetica').fontSize(7.5);
-  terms.forEach((t, i) => {
-    if (doc.y > 760) doc.addPage();
-    doc.text(`${i + 1}. ${t}`, left, doc.y, { width: contentW });
-    doc.moveDown(0.15);
-  });
-
-  if (po.remarks) {
-    doc.moveDown(0.4).font('Helvetica-Oblique').text(`Remarks: ${po.remarks}`, left, doc.y, {
+  doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5);
+  for (let i = 0; i < terms.length; i++) {
+    const line = `${i + 1}. ${terms[i]}`;
+    const needed = doc.heightOfString(line, { width: contentW }) + 2;
+    if (doc.y + needed > tnCCeiling()) {
+      if (pageCount < 2 && addPageOnce()) {
+        doc.y = 40;
+        doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5);
+      } else {
+        // Truncate remaining terms — never create page 3
+        doc
+          .font('Helvetica-Oblique')
+          .fontSize(6)
+          .fillColor('#64748B')
+          .text(`… +${terms.length - i} more terms (see Excel / full TnC)`, left, doc.y, {
+            width: contentW,
+            height: 12,
+            ellipsis: true,
+          });
+        break;
+      }
+    }
+    doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5).text(line, left, doc.y, {
       width: contentW,
+      height: needed,
+      ellipsis: true,
     });
+    doc.y += needed;
   }
 
-  doc.moveDown(1.2);
-  const sigY = doc.y;
+  if (po.remarks) {
+    const rem = `Remarks: ${po.remarks}`;
+    const remH = doc.heightOfString(rem, { width: contentW });
+    if (doc.y + remH < tnCCeiling()) {
+      doc.moveDown(0.2).font('Helvetica-Oblique').fontSize(6.5).text(rem, left, doc.y, {
+        width: contentW,
+        height: remH,
+        ellipsis: true,
+      });
+    }
+  }
+
+  // Signature block anchored near bottom of current (last) page — never adds a page
+  let sigY = Math.max(doc.y + 12, pageBottom() - sigBlockH);
+  if (sigY + sigBlockH > pageBottom()) {
+    sigY = pageBottom() - sigBlockH;
+  }
   doc
     .font('Helvetica-Bold')
-    .fontSize(9)
+    .fontSize(8)
     .fillColor('#0F172A')
-    .text('Prepared / Checked By', left, sigY)
+    .text('Prepared / Checked By', left, sigY, { width: contentW / 2 - 8, height: 12 })
     .text('Approved by Purchase Manager', left + contentW / 2, sigY, {
       width: contentW / 2,
       align: 'right',
+      height: 12,
     });
   doc
-    .moveDown(2)
     .font('Helvetica')
-    .text('________________________', left, doc.y)
-    .text('________________________', left + contentW / 2, doc.y - 12, {
+    .fontSize(8)
+    .text('________________________', left, sigY + 28, { width: contentW / 2 - 8, height: 12 })
+    .text('________________________', left + contentW / 2, sigY + 28, {
       width: contentW / 2,
       align: 'right',
+      height: 12,
     });
 
   doc.end();

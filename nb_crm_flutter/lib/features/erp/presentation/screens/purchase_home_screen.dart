@@ -28,7 +28,29 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   List<ErpPurchaseRequest> _rejected = [];
   bool _loading = true;
   String? _error;
+  String? _projectFilterId;
   StreamSubscription<ErpRealtimeEvent>? _erpSub;
+
+  List<({String id, String name})> get _projectOptions {
+    final map = <String, String>{};
+    for (final pr in [..._pending, ..._approved, ..._rejected]) {
+      final id = pr.projectId;
+      if (id == null || id.isEmpty) continue;
+      map.putIfAbsent(
+        id,
+        () => pr.projectName?.trim().isNotEmpty == true ? pr.projectName! : id,
+      );
+    }
+    final list = map.entries.map((e) => (id: e.key, name: e.value)).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  List<ErpPurchaseRequest> _filterByProject(List<ErpPurchaseRequest> items) {
+    final id = _projectFilterId;
+    if (id == null || id.isEmpty) return items;
+    return items.where((pr) => pr.projectId == id).toList();
+  }
 
   @override
   void initState() {
@@ -367,40 +389,70 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(child: Text(_error!))
-              : TabBarView(
-                  controller: _tabs,
+              : Column(
                   children: [
-                    _SettingsTab(
-                      settings: _settings,
-                      onSavePrApprover: _savePrApprover,
-                      onSaveCsApprover: _saveCsApprover,
-                      onEditDefaultPoTerms: _editDefaultPoTerms,
-                      onSavePriorityThresholds: _savePriorityThresholds,
-                      onSaveVendorPortal: _saveVendorPortal,
-                    ),
-                    _RequestList(
-                      items: _pending,
-                      emptyLabel: 'No pending purchase requests.',
-                      showStockInSubtitle: true,
-                      onTap: _showRequestDetail,
-                      trailingBuilder: (pr) => Row(
-                        mainAxisSize: MainAxisSize.min,
+                    if (_projectOptions.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: DropdownButtonFormField<String?>(
+                          value: _projectFilterId,
+                          decoration: const InputDecoration(
+                            labelText: 'Filter by project',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('All projects'),
+                            ),
+                            for (final p in _projectOptions)
+                              DropdownMenuItem<String?>(
+                                value: p.id,
+                                child: Text(p.name, overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _projectFilterId = v),
+                        ),
+                      ),
+                    Expanded(
+                      child: TabBarView(
+                        controller: _tabs,
                         children: [
-                          TextButton(onPressed: () => _reject(pr), child: const Text('Reject')),
-                          FilledButton(onPressed: () => _approve(pr), child: const Text('Approve')),
+                          _SettingsTab(
+                            settings: _settings,
+                            onSavePrApprover: _savePrApprover,
+                            onSaveCsApprover: _saveCsApprover,
+                            onEditDefaultPoTerms: _editDefaultPoTerms,
+                            onSavePriorityThresholds: _savePriorityThresholds,
+                            onSaveVendorPortal: _saveVendorPortal,
+                          ),
+                          _RequestList(
+                            items: _filterByProject(_pending),
+                            emptyLabel: 'No pending purchase requests.',
+                            showStockInSubtitle: true,
+                            onTap: _showRequestDetail,
+                            trailingBuilder: (pr) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TextButton(onPressed: () => _reject(pr), child: const Text('Reject')),
+                                FilledButton(onPressed: () => _approve(pr), child: const Text('Approve')),
+                              ],
+                            ),
+                          ),
+                          _RequestList(
+                            items: _filterByProject(_approved),
+                            emptyLabel: 'No approved purchase requests yet.',
+                            onTap: _showRequestDetail,
+                            trailingBuilder: (pr) => const Icon(Icons.chevron_right),
+                          ),
+                          _RequestList(
+                            items: _filterByProject(_rejected),
+                            emptyLabel: 'No rejected purchase requests.',
+                            onTap: _showRequestDetail,
+                          ),
                         ],
                       ),
-                    ),
-                    _RequestList(
-                      items: _approved,
-                      emptyLabel: 'No approved purchase requests yet.',
-                      onTap: _showRequestDetail,
-                      trailingBuilder: (pr) => const Icon(Icons.chevron_right),
-                    ),
-                    _RequestList(
-                      items: _rejected,
-                      emptyLabel: 'No rejected purchase requests.',
-                      onTap: _showRequestDetail,
                     ),
                   ],
                 ),

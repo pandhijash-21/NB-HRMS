@@ -298,6 +298,7 @@ resourceRouter.get('/purchase-orders', requireAuth, requirePermission('STORE', '
         await storeInwardService.listPurchaseOrders({
           status: String(req.query.status ?? '') || undefined,
           openOnly: String(req.query.openOnly ?? '') === 'true',
+          projectId: String(req.query.projectId ?? '') || undefined,
         }),
       ),
     );

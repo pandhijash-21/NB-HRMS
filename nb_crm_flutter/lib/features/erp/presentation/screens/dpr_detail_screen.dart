@@ -699,8 +699,10 @@ class _DprReportPreview extends StatelessWidget {
   }
 
   static String _floorLabel(ErpDprLine line) {
-    if (line.floorNo == -1) return 'ALL';
+    if (line.floorNo == -999) return 'ALL';
     if (line.floorNo == null) return '—';
+    if (line.floorNo == 0) return 'Ground';
+    if (line.floorNo! < 0) return '${line.floorNo}';
     return '${line.floorNo}';
   }
 

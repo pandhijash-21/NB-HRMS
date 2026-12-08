@@ -244,6 +244,14 @@ class PurchaseRepository {
     return Uint8List.fromList(response.data ?? const []);
   }
 
+  Future<Uint8List> exportComparisonPdf(String purchaseRequestId) async {
+    final response = await _dio.dio.get<List<int>>(
+      'erp/purchase/requests/$purchaseRequestId/comparison/export.pdf',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
+  }
+
   Future<ErpPurchaseOrderDetail> getPurchaseOrder(String id) {
     return _dio.getEnvelope(
       'erp/purchase/orders/$id',

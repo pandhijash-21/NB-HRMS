@@ -7906,7 +7906,7 @@ export const crmService = {
     const floors = sortedFloorNumbers.map((floorNo) => {
       let floorLabel = `Floor ${floorNo}`;
       if (floorNo === 0) floorLabel = 'Ground Floor (GF)';
-      else if (floorNo < 0) floorLabel = `Basement ${Math.abs(floorNo)} (B${Math.abs(floorNo)})`;
+      else if (floorNo < 0) floorLabel = `Basement ${floorNo}`;
 
       const units = floorMap.get(floorNo) || [];
       units.sort((a, b) => a.sortOrder - b.sortOrder || a.unitNo.localeCompare(b.unitNo));

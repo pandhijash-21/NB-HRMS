@@ -275,6 +275,49 @@ export class HubApiService {
     });
     return res.data || [];
   }
+
+  /**
+   * Best-effort sync of CRM-selected Hub admins.
+   * Returns null if Hub does not expose the endpoint yet (404).
+   */
+  async syncCrmAdmins(
+    admins: Array<{
+      employeeId: number;
+      email: string;
+      fullName?: string | null;
+      username?: string | null;
+      userId?: string | null;
+    }>,
+  ): Promise<{ ok: boolean; skipped?: boolean; message?: string } | null> {
+    const candidates = ['/admin/crm-admins', '/admin/admins', '/crm/admins'];
+    let lastErr: Error | null = null;
+    for (const endpoint of candidates) {
+      try {
+        await this.request(endpoint, {
+          method: 'PUT',
+          body: JSON.stringify({
+            admins,
+            employeeIds: admins.map((a) => a.employeeId),
+            emails: admins.map((a) => a.email),
+            source: 'NB_CRM',
+          }),
+        });
+        return { ok: true };
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        if (/404|not found|cannot\s+put/i.test(msg)) {
+          lastErr = err;
+          continue;
+        }
+        throw err;
+      }
+    }
+    return {
+      ok: false,
+      skipped: true,
+      message: lastErr?.message || 'Hub admin sync endpoint not available',
+    };
+  }
 }
 
 export const hubApiService = new HubApiService();

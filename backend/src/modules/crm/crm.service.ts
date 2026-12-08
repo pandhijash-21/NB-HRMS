@@ -5733,6 +5733,8 @@ export const crmService = {
       excel_assigned_telecaller_ids: JSON.stringify([]),
       webhook_assigned_telecaller_ids: JSON.stringify([]),
       google_assigned_telecaller_ids: JSON.stringify([]),
+      /** Employee IDs granted NB Hub admin access (synced to app2_hub_admins) */
+      hub_admin_employee_ids: JSON.stringify([]),
       crm_number_masking_enabled: 'false',
       max_telecaller_active_workload: '20',
       telecaller_max_workload_map: JSON.stringify({}),

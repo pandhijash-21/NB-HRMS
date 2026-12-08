@@ -21,6 +21,10 @@ hubRouter.get('/health', hubController.health);
 hubRouter.get('/trash', hubController.getTrash);
 hubRouter.get('/trash/records', hubController.getTrash);
 
+// CRM-managed Hub admins (must precede /:identifier)
+hubRouter.get('/admins', hubController.getHubAdmins);
+hubRouter.put('/admins', hubController.setHubAdmins);
+
 // Explicit profile endpoint
 hubRouter.get('/profile', hubController.getPartnerByIdentifier);
 hubRouter.get('/profile/:identifier', hubController.getPartnerByIdentifier);

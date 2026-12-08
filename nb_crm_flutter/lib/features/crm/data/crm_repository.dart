@@ -1522,6 +1522,48 @@ class CrmRepository {
     );
   }
 
+  /// CRM employees currently granted NB Hub admin access.
+  Future<({List<int> employeeIds, List<Map<String, dynamic>> admins})> getHubAdmins() async {
+    return _dio.getEnvelope(
+      'crm/partners/admins',
+      parse: (raw) {
+        final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+        final ids = (m['employeeIds'] is List)
+            ? (m['employeeIds'] as List)
+                .map((e) => int.tryParse('$e') ?? 0)
+                .where((e) => e > 0)
+                .toList()
+            : <int>[];
+        final admins = (m['admins'] is List)
+            ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
+            : <Map<String, dynamic>>[];
+        return (employeeIds: ids, admins: admins);
+      },
+    );
+  }
+
+  Future<({List<int> employeeIds, List<Map<String, dynamic>> admins})> setHubAdmins(
+    List<int> employeeIds,
+  ) async {
+    return _dio.putEnvelope(
+      'crm/partners/admins',
+      data: {'employeeIds': employeeIds},
+      parse: (raw) {
+        final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+        final ids = (m['employeeIds'] is List)
+            ? (m['employeeIds'] as List)
+                .map((e) => int.tryParse('$e') ?? 0)
+                .where((e) => e > 0)
+                .toList()
+            : <int>[];
+        final admins = (m['admins'] is List)
+            ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
+            : <Map<String, dynamic>>[];
+        return (employeeIds: ids, admins: admins);
+      },
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Ops Health (admin / ITADMIN)
   // ---------------------------------------------------------------------------

@@ -1064,35 +1064,44 @@ export async function buildPurchaseOrderPdf(
   const right = pageW - 36;
   const contentW = right - left;
 
+  // Logo sits in a reserved right column so company text never overlaps it
+  const logoW = 70;
+  const logoH = 70;
+  const logoGap = 14;
+  let hasLogo = false;
   const logoBuf = loadLogoBuffer();
   if (logoBuf) {
     try {
-      doc.image(logoBuf, right - 110, 28, { fit: [96, 48] });
+      doc.image(logoBuf, right - logoW, 30, { fit: [logoW, logoH], align: 'right', valign: 'top' });
+      hasLogo = true;
     } catch (e) {
       console.warn('[purchase.export] PDF logo embed failed:', e);
     }
   }
+  const textW = contentW - (hasLogo ? logoW + logoGap : 0);
+  const headerTop = 36;
 
   doc
     .fillColor('#1E3A5F')
     .font('Helvetica-Bold')
     .fontSize(14)
-    .text(companyName, left, 36, { width: contentW - 120 });
+    .text(companyName, left, headerTop, { width: textW });
   doc
     .font('Helvetica')
     .fontSize(8)
     .fillColor('#475569')
-    .text(companyAddr, left, doc.y + 2, { width: contentW - 90 });
+    .text(companyAddr, left, doc.y + 2, { width: textW });
   doc.text(
     [companyGst ? `GSTIN: ${companyGst}` : '', companyPan ? `PAN: ${companyPan}` : '']
       .filter(Boolean)
       .join('  |  '),
     left,
     doc.y + 2,
-    { width: contentW - 90 },
+    { width: textW },
   );
 
-  doc.moveDown(0.8);
+  // Drop below whichever is taller: company block or logo
+  doc.y = Math.max(doc.y, headerTop + (hasLogo ? logoH : 0)) + 10;
   const titleY = doc.y;
   doc.rect(left, titleY, contentW, 22).fill('#1E3A5F');
   doc

@@ -4145,7 +4145,8 @@ model CrmSetting {
   @@map("crm_settings")
 }
 
-/// CRM-managed NB Hub admins (shared DB — Hub should grant admin access for active rows).
+/// CRM-managed NB Hub admins (shared DB).
+/// Hub MUST authorize by employee_id (= CRM employees.id), never by this table's UUID `id`.
 model App2HubAdmin {
   id         String   @id @default(uuid())
   employeeId Int      @unique @map("employee_id")

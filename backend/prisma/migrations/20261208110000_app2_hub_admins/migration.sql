@@ -1,5 +1,6 @@
 -- Shared table: CRM selects which employees are NB Hub admins.
--- NB Hub (app2) should treat rows with is_active=true as Hub admins (match by email / employee_id).
+-- NB Hub (app2) MUST authorize by employee_id (= CRM employees.id) for active rows.
+-- Do NOT use this table's UUID "id" for login / isHubAdmin checks.
 CREATE TABLE IF NOT EXISTS "app2_hub_admins" (
   "id"            TEXT PRIMARY KEY,
   "employee_id"   INTEGER NOT NULL,

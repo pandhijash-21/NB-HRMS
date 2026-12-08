@@ -111,10 +111,17 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           final filtered = _employees.where((e) {
             if (query.isEmpty) return true;
             final q = query.toLowerCase();
+            final empId = '${e.employeeId}';
+            // Match CRM employee id with or without leading zeros (035 → 35)
+            final qDigits = q.replaceFirst(RegExp(r'^0+'), '');
+            final idMatch = empId == q ||
+                (qDigits.isNotEmpty && empId == qDigits) ||
+                empId.contains(q);
             return e.fullName.toLowerCase().contains(q) ||
                 (e.designation ?? '').toLowerCase().contains(q) ||
                 (e.role ?? '').toLowerCase().contains(q) ||
-                '#${e.employeeId}'.contains(q);
+                '#$empId'.contains(q) ||
+                idMatch;
           }).toList();
           return AlertDialog(
             title: const Text('Select NB Hub admins'),
@@ -156,9 +163,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                                 title: Text(e.fullName),
                                 subtitle: Text(
                                   [
+                                    'Emp #${e.employeeId}',
                                     if (e.designation != null) e.designation,
                                     if (e.role != null) e.role,
-                                    '#${e.employeeId}',
                                   ].whereType<String>().join(' · '),
                                 ),
                                 onChanged: (v) {
@@ -1281,13 +1288,18 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final labels = selected.isNotEmpty
         ? selected
         : _hubAdmins
-            .map(
-              (a) => CrmSalesUser(
-                employeeId: int.tryParse('${a['employeeId']}') ?? 0,
+            .map((a) {
+              // CRM employee id only — never Hub admin row UUID (`rowId` / UUID `id`)
+              final raw = a['employeeId'] ?? a['employee_id'] ?? a['id'];
+              final empId = raw is num
+                  ? raw.toInt()
+                  : int.tryParse('$raw'.trim()) ?? 0;
+              return CrmSalesUser(
+                employeeId: empId,
                 fullName: (a['fullName'] ?? a['email'] ?? 'Admin').toString(),
-                designation: a['email']?.toString(),
-              ),
-            )
+                designation: 'Emp #$empId',
+              );
+            })
             .where((e) => e.employeeId > 0)
             .toList();
 
@@ -1332,7 +1344,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Employees you check here get admin access to NB Hub. Managed only from CRM.',
+            'Employees you check here get admin access to NB Hub (keyed by CRM Emp #). Managed only from CRM.',
             style: TextStyle(
               fontSize: 12,
               color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
@@ -1372,7 +1384,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               children: labels
                   .map(
                     (e) => InputChip(
-                      label: Text(e.fullName, style: const TextStyle(fontSize: 12)),
+                      label: Text(
+                        '${e.fullName} · Emp #${e.employeeId}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                       onDeleted: _savingHubAdmins
                           ? null
                           : () => _saveHubAdmins(

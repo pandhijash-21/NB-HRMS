@@ -2,24 +2,65 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/prisma';
 import { hubApiService } from './hub.service';
 
-function parseIdList(raw: unknown): number[] {
-  if (Array.isArray(raw)) {
-    return [...new Set(raw.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0))];
-  }
+/**
+ * Parse CRM employee IDs only (employees.id).
+ * Rejects Hub admin row UUIDs / non-numeric values.
+ * Leading zeros are fine: "035" → 35.
+ */
+function parseCrmEmployeeIdList(raw: unknown): number[] {
+  const toIds = (items: unknown[]): number[] =>
+    [
+      ...new Set(
+        items
+          .map((n) => {
+            if (typeof n === 'number' && Number.isFinite(n)) return Math.trunc(n);
+            const s = String(n ?? '').trim();
+            // UUID / email / username are not CRM employee IDs
+            if (!/^\d+$/.test(s)) return NaN;
+            return Number(s);
+          })
+          .filter((n) => Number.isFinite(n) && n > 0),
+      ),
+    ];
+
+  if (Array.isArray(raw)) return toIds(raw);
   if (typeof raw === 'string' && raw.trim()) {
     try {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return [...new Set(parsed.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0))];
-      }
+      if (Array.isArray(parsed)) return toIds(parsed);
     } catch {
-      return raw
-        .split(/[,;\s]+/)
-        .map((n) => Number(n))
-        .filter((n) => Number.isFinite(n) && n > 0);
+      return toIds(raw.split(/[,;\s]+/));
     }
   }
   return [];
+}
+
+function toAdminDto(row: {
+  id: string;
+  employeeId: number;
+  userId: string | null;
+  email: string;
+  fullName: string | null;
+  username: string | null;
+  isActive: boolean;
+  grantedBy: string | null;
+  updatedAt: Date;
+}) {
+  // Canonical identity for Hub = CRM employees.id (never app2_hub_admins UUID).
+  return {
+    id: row.employeeId,
+    employeeId: row.employeeId,
+    employee_id: row.employeeId,
+    userId: row.userId,
+    email: row.email,
+    fullName: row.fullName,
+    username: row.username,
+    isActive: row.isActive,
+    grantedBy: row.grantedBy,
+    updatedAt: row.updatedAt,
+    /** Internal row PK only — do not use for login / isHubAdmin */
+    rowId: row.id,
+  };
 }
 
 function pickEmail(emp: {
@@ -51,24 +92,17 @@ export const hubAdminsService = {
       where: { isActive: true },
       orderBy: { fullName: 'asc' },
     });
+    const employeeIds = rows.map((r) => r.employeeId);
     return {
-      employeeIds: rows.map((r) => r.employeeId),
-      admins: rows.map((r) => ({
-        id: r.id,
-        employeeId: r.employeeId,
-        userId: r.userId,
-        email: r.email,
-        fullName: r.fullName,
-        username: r.username,
-        isActive: r.isActive,
-        grantedBy: r.grantedBy,
-        updatedAt: r.updatedAt,
-      })),
+      /** CRM employees.id values — the only IDs Hub should use for admin checks */
+      employeeIds,
+      employee_ids: employeeIds,
+      admins: rows.map(toAdminDto),
     };
   },
 
   async setAdmins(employeeIdsRaw: unknown, grantedBy?: string) {
-    const employeeIds = parseIdList(employeeIdsRaw);
+    const employeeIds = parseCrmEmployeeIdList(employeeIdsRaw);
 
     const employees = employeeIds.length
       ? await prisma.employee.findMany({
@@ -167,7 +201,10 @@ export const hubAdminsService = {
     try {
       await hubApiService.syncCrmAdmins(
         resolved.map((r) => ({
+          // Hub must key admins by CRM employee id — never by app2_hub_admins UUID
+          id: r.employeeId,
           employeeId: r.employeeId,
+          employee_id: r.employeeId,
           email: r.email,
           fullName: r.fullName,
           username: r.username,

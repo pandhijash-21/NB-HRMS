@@ -801,8 +801,17 @@ class CrmSalesUser {
   }
 
   factory CrmSalesUser.fromJson(Map<String, dynamic> json) {
-    final empId = (json['employeeId'] as num?)?.toInt() ??
-        (json['id'] as num?)?.toInt() ??
+    // Prefer CRM employeeId / employee_id. Never treat a UUID string as the id.
+    int? asEmpId(dynamic v) {
+      if (v is num) return v.toInt();
+      final s = '$v'.trim();
+      if (!RegExp(r'^\d+$').hasMatch(s)) return null;
+      return int.tryParse(s);
+    }
+
+    final empId = asEmpId(json['employeeId']) ??
+        asEmpId(json['employee_id']) ??
+        asEmpId(json['id']) ??
         0;
     String name = json['fullName']?.toString() ??
         json['name']?.toString() ??

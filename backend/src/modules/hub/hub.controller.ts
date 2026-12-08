@@ -186,11 +186,16 @@ export const hubController = {
 
   /**
    * PUT /api/crm/partners/admins — replace Hub admin set from CRM multi-select.
-   * Body: { employeeIds: number[] }
+   * Body: { employeeIds: number[] } — CRM employees.id only (not Hub admin row UUIDs).
    */
   async setHubAdmins(req: Request, res: Response) {
     try {
-      const employeeIds = req.body?.employeeIds ?? req.body?.ids ?? [];
+      // Prefer employeeIds; `ids` is accepted only as CRM employee IDs (numeric).
+      const employeeIds =
+        req.body?.employeeIds ??
+        req.body?.employee_ids ??
+        req.body?.ids ??
+        [];
       const grantedBy =
         (req as any).user?.username ||
         (req as any).user?.id ||

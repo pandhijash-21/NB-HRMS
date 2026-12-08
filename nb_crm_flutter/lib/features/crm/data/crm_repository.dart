@@ -1522,18 +1522,27 @@ class CrmRepository {
     );
   }
 
-  /// CRM employees currently granted NB Hub admin access.
+  /// Parse CRM employee IDs only (rejects Hub admin row UUIDs).
+  static List<int> _parseCrmEmployeeIds(dynamic raw) {
+    if (raw is! List) return <int>[];
+    return raw
+        .map((e) {
+          if (e is num) return e.toInt();
+          final s = '$e'.trim();
+          if (!RegExp(r'^\d+$').hasMatch(s)) return 0;
+          return int.tryParse(s) ?? 0;
+        })
+        .where((e) => e > 0)
+        .toList();
+  }
+
+  /// CRM employees currently granted NB Hub admin access (keyed by CRM employees.id).
   Future<({List<int> employeeIds, List<Map<String, dynamic>> admins})> getHubAdmins() async {
     return _dio.getEnvelope(
       'crm/partners/admins',
       parse: (raw) {
         final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-        final ids = (m['employeeIds'] is List)
-            ? (m['employeeIds'] as List)
-                .map((e) => int.tryParse('$e') ?? 0)
-                .where((e) => e > 0)
-                .toList()
-            : <int>[];
+        final ids = _parseCrmEmployeeIds(m['employeeIds'] ?? m['employee_ids']);
         final admins = (m['admins'] is List)
             ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
             : <Map<String, dynamic>>[];
@@ -1547,15 +1556,11 @@ class CrmRepository {
   ) async {
     return _dio.putEnvelope(
       'crm/partners/admins',
-      data: {'employeeIds': employeeIds},
+      // CRM employees.id only — never Hub admin UUID row ids
+      data: {'employeeIds': employeeIds, 'employee_ids': employeeIds},
       parse: (raw) {
         final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-        final ids = (m['employeeIds'] is List)
-            ? (m['employeeIds'] as List)
-                .map((e) => int.tryParse('$e') ?? 0)
-                .where((e) => e > 0)
-                .toList()
-            : <int>[];
+        final ids = _parseCrmEmployeeIds(m['employeeIds'] ?? m['employee_ids']);
         final admins = (m['admins'] is List)
             ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
             : <Map<String, dynamic>>[];

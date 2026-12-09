@@ -454,6 +454,11 @@ export async function buildComparisonSheetXlsx(
     'Status',
     quotations.map((q) => q.status),
   );
+  pushSummary(
+    'CS Rank',
+    quotations.map((q) => q.comparisonRank ?? ''),
+    { fill: summaryFill, bold: true },
+  );
 
   ws.getColumn(1).width = 42;
   for (let c = 2; c <= colCount; c++) {
@@ -717,6 +722,11 @@ export async function buildComparisonSheetPdf(
   summary(
     'Status',
     quotations.map((q) => q.status),
+  );
+  summary(
+    'CS Rank',
+    quotations.map((q) => q.comparisonRank || '—'),
+    true,
   );
 
   doc.end();

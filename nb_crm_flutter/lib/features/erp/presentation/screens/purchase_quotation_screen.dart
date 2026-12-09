@@ -1459,6 +1459,24 @@ class _ComparisonTab extends StatelessWidget {
                         ),
                     ],
                   ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('CS Rank'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              (q.comparisonRank != null && q.comparisonRank!.isNotEmpty)
+                                  ? q.comparisonRank!
+                                  : '—',
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),

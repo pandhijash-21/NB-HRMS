@@ -12,6 +12,8 @@ import {
 } from './purchase.export';
 import { quotationService } from './quotation.service';
 import { emitErpUpdate } from '../collaboration/socket';
+import { pad2, resolveFinancialYear } from './purchase-numbering';
+import { allocateNextPrNumber } from './purchase-sequence';
 
 const str = (v: unknown) => {
   if (v == null) return null;
@@ -32,6 +34,21 @@ const dateOnly = (v: unknown) => {
 };
 
 const SETTINGS_KEY = 'DEFAULT';
+
+function settingsFyMeta(fyStartMonth: number, fyStartDay: number, now = new Date()) {
+  const fy = resolveFinancialYear(now, fyStartMonth, fyStartDay);
+  return {
+    fyStartMonth,
+    fyStartDay,
+    financialYear: fy.label,
+    financialYearCode: fy.code,
+    /** Current FY document-number reset date (start of FY) */
+    documentNumberResetDate: `${pad2(fy.startDate.getDate())}-${pad2(fy.startDate.getMonth() + 1)}-${fy.startDate.getFullYear()}`,
+    nextDocumentNumberResetDate: `${pad2(fy.nextResetDate.getDate())}-${pad2(fy.nextResetDate.getMonth() + 1)}-${fy.nextResetDate.getFullYear()}`,
+    financialYearStart: fy.startDate.toISOString().slice(0, 10),
+    financialYearEnd: fy.endDate.toISOString().slice(0, 10),
+  };
+}
 
 const prInclude = {
   project: { select: { id: true, name: true, projectNo: true } },
@@ -186,6 +203,8 @@ export const purchaseService = {
         include: settingsInclude,
       });
     }
+    const fyStartMonth = row.fyStartMonth ?? 4;
+    const fyStartDay = row.fyStartDay ?? 1;
     return {
       id: row.id,
       key: row.key,
@@ -198,6 +217,7 @@ export const purchaseService = {
       priorityMedWithinDays: row.priorityMedWithinDays ?? 7,
       vendorPortalEnabled: row.vendorPortalEnabled ?? false,
       vendorPortalAutoEmail: row.vendorPortalAutoEmail ?? false,
+      ...settingsFyMeta(fyStartMonth, fyStartDay),
     };
   },
 
@@ -238,6 +258,16 @@ export const purchaseService = {
     if ('vendorPortalAutoEmail' in body) {
       data.vendorPortalAutoEmail = Boolean(body.vendorPortalAutoEmail);
     }
+    if ('fyStartMonth' in body) {
+      const n = num(body.fyStartMonth);
+      if (n == null || n < 1 || n > 12) throw new Error('fyStartMonth must be 1–12');
+      data.fyStartMonth = Math.floor(n);
+    }
+    if ('fyStartDay' in body) {
+      const n = num(body.fyStartDay);
+      if (n == null || n < 1 || n > 28) throw new Error('fyStartDay must be 1–28');
+      data.fyStartDay = Math.floor(n);
+    }
     await this.getSettings();
     const row = await prisma.erpPurchaseSettings.update({
       where: { key: SETTINGS_KEY },
@@ -257,6 +287,8 @@ export const purchaseService = {
         },
       },
     });
+    const fyStartMonth = row.fyStartMonth ?? 4;
+    const fyStartDay = row.fyStartDay ?? 1;
     return {
       id: row.id,
       key: row.key,
@@ -269,6 +301,7 @@ export const purchaseService = {
       priorityMedWithinDays: row.priorityMedWithinDays ?? 7,
       vendorPortalEnabled: row.vendorPortalEnabled ?? false,
       vendorPortalAutoEmail: row.vendorPortalAutoEmail ?? false,
+      ...settingsFyMeta(fyStartMonth, fyStartDay),
     };
   },
 
@@ -443,7 +476,7 @@ export const purchaseService = {
         freightAmount: q.freightAmount != null ? Number(q.freightAmount) : null,
         paymentTerms: q.paymentTerms,
         deliveryDays: q.deliveryDays,
-        rating: q.rating != null ? Number(q.rating) : null,
+        rating: (q as { comparisonRank?: string | null }).comparisonRank ?? null,
         lines: q.lines.map((l) => ({
           purchaseRequestLineId: l.purchaseRequestLineId,
           itemName: l.itemName,
@@ -573,22 +606,20 @@ export const purchaseService = {
     body: Record<string, unknown>,
     ctx: { userId?: string; employeeId?: number },
   ) {
-    const prNumber = str(body.prNumber);
-    if (!prNumber) throw new Error('PR No. is required');
     const prDate = dateOnly(body.prDate) ?? new Date();
+    const projectId = str(body.projectId);
+    if (!projectId) throw new Error('Project is required for PR numbering');
+
     const linesRaw = Array.isArray(body.lines) ? body.lines : [];
     if (!linesRaw.length) throw new Error('At least one material line is required');
-
-    const existing = await prisma.erpPurchaseRequest.findUnique({ where: { prNumber } });
-    if (existing) throw new Error(`PR No. ${prNumber} already exists`);
 
     const submit = body.submit === true || body.status === 'PENDING';
     let approverEmployeeId: number | null = num(body.approverEmployeeId);
     let status: ErpPurchaseRequestStatus = 'DRAFT';
 
+    const settingsForPriority = await this.getSettings();
     if (submit) {
-      const settings = await this.getSettings();
-      approverEmployeeId = settings.defaultApproverEmployeeId;
+      approverEmployeeId = settingsForPriority.defaultApproverEmployeeId;
       if (approverEmployeeId == null) {
         throw new Error('Set a default Purchase Request approver in Purchase settings before submitting');
       }
@@ -618,7 +649,6 @@ export const purchaseService = {
     });
 
     const requiredByDate = dateOnly(body.requiredByDate);
-    const settingsForPriority = await this.getSettings();
     const priorityCode =
       str(body.priorityCode) ??
       autoPriorityCode(
@@ -627,28 +657,37 @@ export const purchaseService = {
         settingsForPriority.priorityMedWithinDays,
       );
 
-    const row = await prisma.erpPurchaseRequest.create({
-      data: {
-        id: randomUUID(),
-        prNumber,
+    const row = await prisma.$transaction(async (tx) => {
+      const { prNumber } = await allocateNextPrNumber(
+        tx,
+        projectId,
         prDate,
-        prTypeCode: str(body.prTypeCode),
-        projectId: str(body.projectId),
-        activityId: str(body.activityId),
-        vendorId: str(body.vendorId),
-        requestedByEmployeeId: num(body.requestedByEmployeeId) ?? ctx.employeeId ?? null,
-        requestedByUserId: str(body.requestedByUserId) ?? ctx.userId ?? null,
-        requiredByDate,
-        priorityCode,
-        storeId: str(body.storeId),
-        propertyId: str(body.propertyId),
-        status,
-        approverEmployeeId,
-        remarks: str(body.remarks),
-        createdBy: ctx.userId ?? null,
-        lines: { create: linesData },
-      },
-      include: prInclude,
+        settingsForPriority.fyStartMonth ?? 4,
+        settingsForPriority.fyStartDay ?? 1,
+      );
+      return tx.erpPurchaseRequest.create({
+        data: {
+          id: randomUUID(),
+          prNumber,
+          prDate,
+          prTypeCode: str(body.prTypeCode),
+          projectId,
+          activityId: str(body.activityId),
+          vendorId: str(body.vendorId),
+          requestedByEmployeeId: num(body.requestedByEmployeeId) ?? ctx.employeeId ?? null,
+          requestedByUserId: str(body.requestedByUserId) ?? ctx.userId ?? null,
+          requiredByDate,
+          priorityCode,
+          storeId: str(body.storeId),
+          propertyId: str(body.propertyId),
+          status,
+          approverEmployeeId,
+          remarks: str(body.remarks),
+          createdBy: ctx.userId ?? null,
+          lines: { create: linesData },
+        },
+        include: prInclude,
+      });
     });
     emitErpUpdate({ module: 'purchase', id: row.id, action: 'created' });
     const stock = await materialStockMap();
@@ -665,11 +704,7 @@ export const purchaseService = {
     }
 
     const data: Prisma.ErpPurchaseRequestUpdateInput = {};
-    if (body.prNumber !== undefined) {
-      const prNumber = str(body.prNumber);
-      if (!prNumber) throw new Error('PR No. is required');
-      data.prNumber = prNumber;
-    }
+    // PR numbers are system-allocated (Proj/PR/####/MM-FY); do not allow client edits.
     if (body.prDate !== undefined) {
       const d = dateOnly(body.prDate);
       if (!d) throw new Error('Invalid PR date');

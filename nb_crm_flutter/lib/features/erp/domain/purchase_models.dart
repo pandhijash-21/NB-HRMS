@@ -10,6 +10,12 @@ class ErpPurchaseSettings {
     this.priorityMedWithinDays = 7,
     this.vendorPortalEnabled = false,
     this.vendorPortalAutoEmail = false,
+    this.fyStartMonth = 4,
+    this.fyStartDay = 1,
+    this.financialYear,
+    this.financialYearCode,
+    this.documentNumberResetDate,
+    this.nextDocumentNumberResetDate,
   });
 
   final String id;
@@ -24,6 +30,15 @@ class ErpPurchaseSettings {
   final int priorityMedWithinDays;
   final bool vendorPortalEnabled;
   final bool vendorPortalAutoEmail;
+  final int fyStartMonth;
+  final int fyStartDay;
+  /// e.g. 2026-2027
+  final String? financialYear;
+  /// e.g. 202627
+  final String? financialYearCode;
+  /// Current FY reset date display e.g. 01-04-2026
+  final String? documentNumberResetDate;
+  final String? nextDocumentNumberResetDate;
 
   factory ErpPurchaseSettings.fromJson(Map<String, dynamic> json) {
     final approver = json['defaultApprover'];
@@ -46,6 +61,12 @@ class ErpPurchaseSettings {
       priorityMedWithinDays: int.tryParse('${json['priorityMedWithinDays'] ?? 7}') ?? 7,
       vendorPortalEnabled: json['vendorPortalEnabled'] == true,
       vendorPortalAutoEmail: json['vendorPortalAutoEmail'] == true,
+      fyStartMonth: int.tryParse('${json['fyStartMonth'] ?? 4}') ?? 4,
+      fyStartDay: int.tryParse('${json['fyStartDay'] ?? 1}') ?? 1,
+      financialYear: json['financialYear']?.toString(),
+      financialYearCode: json['financialYearCode']?.toString(),
+      documentNumberResetDate: json['documentNumberResetDate']?.toString(),
+      nextDocumentNumberResetDate: json['nextDocumentNumberResetDate']?.toString(),
     );
   }
 }
@@ -398,6 +419,7 @@ class ErpPurchaseQuotation {
     this.paymentTerms,
     this.deliveryDays,
     this.rating,
+    this.comparisonRank,
     required this.status,
     required this.totalAmount,
     this.finalAmount = 0,
@@ -432,6 +454,8 @@ class ErpPurchaseQuotation {
   final String? paymentTerms;
   final int? deliveryDays;
   final double? rating;
+  /// Auto CS rank from final amount (L1 / L2-A …). Null when outside top 3 tiers.
+  final String? comparisonRank;
   final String status;
   final double totalAmount;
   final double finalAmount;
@@ -476,6 +500,7 @@ class ErpPurchaseQuotation {
           ? null
           : int.tryParse('${json['deliveryDays']}'),
       rating: json['rating'] == null ? null : double.tryParse('${json['rating']}'),
+      comparisonRank: json['comparisonRank']?.toString(),
       status: json['status']?.toString() ?? 'DRAFT',
       totalAmount: total,
       finalAmount: double.tryParse('${json['finalAmount'] ?? total}') ?? total,

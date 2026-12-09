@@ -1,7 +1,10 @@
 import { Prisma, ErpPurchaseQuotationStatus, ErpPurchaseRequestStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/prisma';
+import { emitErpUpdate } from '../collaboration/socket';
 import { DEFAULT_PO_TERMS, parseTerms } from './purchase.export';
+import { computeComparisonRanks, prNumberToPoNumber } from './purchase-numbering';
+import { allocateNextPrNumber } from './purchase-sequence';
 
 const str = (v: unknown) => {
   if (v == null) return null;
@@ -283,12 +286,19 @@ export const quotationService = {
     const pr = await prisma.erpPurchaseRequest.findUnique({
       where: { id: purchaseRequestId },
       include: {
-        project: { select: { id: true, name: true } },
+        project: { select: { id: true, name: true, purchaseCode: true } },
         lines: { orderBy: { sortOrder: 'asc' } },
       },
     });
     if (!pr) throw new Error('Purchase request not found');
     const quotations = await this.listByPurchaseRequest(purchaseRequestId);
+    const ranks = computeComparisonRanks(
+      quotations.map((q) => ({
+        id: q.id,
+        finalAmount: Number(q.finalAmount ?? q.totalAmount ?? 0),
+        createdAt: q.createdAt,
+      })),
+    );
     return {
       purchaseRequest: {
         id: pr.id,
@@ -296,12 +306,16 @@ export const quotationService = {
         status: pr.status,
         projectId: pr.projectId,
         projectName: pr.project?.name,
+        projectPurchaseCode: pr.project?.purchaseCode ?? null,
         lines: pr.lines.map((l) => ({
           ...l,
           qty: Number(l.qty),
         })),
       },
-      quotations,
+      quotations: quotations.map((q) => ({
+        ...q,
+        comparisonRank: ranks.get(q.id) ?? null,
+      })),
     };
   },
 
@@ -515,7 +529,9 @@ export const quotationService = {
       throw new Error('A quotation is already selected for this purchase request');
     }
 
-    const poNumber = `PO-${quote.purchaseRequest.prNumber}-${Date.now().toString().slice(-4)}`;
+    const poNumber = prNumberToPoNumber(quote.purchaseRequest.prNumber);
+    const existingPoNo = await prisma.erpPurchaseOrder.findUnique({ where: { poNumber } });
+    if (existingPoNo) throw new Error(`Purchase order ${poNumber} already exists`);
     const totalAmount = Number(quote.finalAmount || quote.totalAmount);
     const terms = parseTerms(
       Array.isArray(settings.defaultPoTerms) && settings.defaultPoTerms.length > 0
@@ -661,6 +677,240 @@ export const quotationService = {
         ...result,
         totalAmount: result.totalAmount != null ? Number(result.totalAmount) : null,
         items: result.items.map((i) => ({
+          ...i,
+          orderedQty: Number(i.orderedQty),
+          rate: i.rate != null ? Number(i.rate) : null,
+          amount: i.amount != null ? Number(i.amount) : null,
+        })),
+      },
+    };
+  },
+
+  /**
+   * Approving manager creates a PO directly (no PR → quote → CS flow).
+   * Collects the same commercial fields as the vendor portal link.
+   * Resulting PO is OPEN (auto-approved).
+   */
+  async createDirectPurchaseOrder(
+    body: Record<string, unknown>,
+    opts: { userId?: string; employeeId?: number },
+  ) {
+    const vendorName = str(body.vendorName);
+    if (!vendorName) throw new Error('Vendor / company name is required');
+    const address = str(body.address);
+    if (!address) throw new Error('Address is required');
+    const gstNo = str(body.gstNo);
+    if (!gstNo) throw new Error('GST number is required');
+    const panNo = str(body.panNo);
+    if (!panNo) throw new Error('PAN is required');
+    const paymentTerms = str(body.paymentTerms);
+    if (!paymentTerms) throw new Error('Payment terms are required');
+    const deliveryDaysRaw = num(body.deliveryDays);
+    if (deliveryDaysRaw == null) throw new Error('Delivery days are required');
+
+    const linesData = parseLines(body.lines);
+    for (let i = 0; i < linesData.length; i++) {
+      if (Number(linesData[i].rate) <= 0) {
+        throw new Error(`Line ${i + 1}: rate must be greater than 0`);
+      }
+    }
+
+    const subtotal = linesData.reduce((s, l) => s + Number(l.amount), 0);
+    const commercial = parseCommercial(
+      { ...body, paymentTerms, deliveryDays: deliveryDaysRaw },
+      subtotal,
+    );
+
+    const settings = await prisma.erpPurchaseSettings.findUnique({ where: { key: 'DEFAULT' } });
+    const projectId = str(body.projectId);
+    if (!projectId) throw new Error('Project is required for direct PO numbering');
+    const vendorId = str(body.vendorId);
+    const now = new Date();
+    const terms = parseTerms(
+      Array.isArray(settings?.defaultPoTerms) && (settings?.defaultPoTerms as unknown[]).length > 0
+        ? settings!.defaultPoTerms
+        : DEFAULT_PO_TERMS,
+    );
+
+    const quoteGstExclusive = commercial.gstMode === 'EXCLUSIVE';
+    const poCgst =
+      quoteGstExclusive && commercial.gstTaxType === 'CGST_SGST'
+        ? Number(commercial.cgstRate ?? 0)
+        : quoteGstExclusive && commercial.gstTaxType === 'IGST'
+          ? Number(commercial.igstRate ?? 0)
+          : 0;
+    const poSgst =
+      quoteGstExclusive && commercial.gstTaxType === 'CGST_SGST'
+        ? Number(commercial.sgstRate ?? 0)
+        : 0;
+
+    const project = await prisma.erpProject.findUnique({
+      where: { id: projectId },
+      select: {
+        name: true,
+        address: true,
+        landmark: true,
+        cityCode: true,
+        stateCode: true,
+        pincode: true,
+      },
+    });
+    const org = await prisma.organization.findFirst({
+      where: { isActive: true, deletedAt: null },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const defaultShipping = [
+      project?.name,
+      [project?.address, project?.landmark].filter(Boolean).join(', '),
+      [project?.cityCode, project?.stateCode, project?.pincode].filter(Boolean).join(' '),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const defaultBilling = [
+      org?.name,
+      [org?.address1, org?.address2].filter(Boolean).join(', '),
+      [org?.city, org?.state, org?.pinCode].filter(Boolean).join(' '),
+      org?.gstNo ? `GSTIN: ${org.gstNo}` : null,
+      org?.panNo ? `PAN: ${org.panNo}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const totalAmount = Number(commercial.finalAmount);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const { prNumber } = await allocateNextPrNumber(
+        tx,
+        projectId,
+        now,
+        settings?.fyStartMonth ?? 4,
+        settings?.fyStartDay ?? 1,
+      );
+      const poNumber = prNumberToPoNumber(prNumber);
+      const quotationNo = `QT-${prNumber.replace(/\//g, '-')}-01`;
+
+      const pr = await tx.erpPurchaseRequest.create({
+        data: {
+          id: randomUUID(),
+          prNumber,
+          prDate: now,
+          projectId,
+          vendorId,
+          requestedByEmployeeId: opts.employeeId ?? null,
+          requestedByUserId: opts.userId ?? null,
+          status: ErpPurchaseRequestStatus.APPROVED,
+          approverEmployeeId: opts.employeeId ?? null,
+          approvedAt: now,
+          remarks: str(body.remarks) || 'Direct PO (auto-approved by approving manager)',
+          createdBy: opts.userId ?? null,
+          lines: {
+            create: linesData.map((l, i) => ({
+              id: randomUUID(),
+              materialId: l.materialId,
+              itemCode: l.itemCode,
+              brand: l.brand,
+              itemName: l.itemName,
+              unitCode: l.unitCode,
+              size: l.size,
+              qty: l.qty,
+              sortOrder: i,
+            })),
+          },
+        },
+        include: { lines: { orderBy: { sortOrder: 'asc' } } },
+      });
+
+      // Link quotation lines back to PR lines by index
+      const quoteLines = linesData.map((l, i) => ({
+        ...l,
+        purchaseRequestLineId: pr.lines[i]?.id ?? l.purchaseRequestLineId,
+      }));
+
+      const quote = await tx.erpPurchaseQuotation.create({
+        data: {
+          id: randomUUID(),
+          purchaseRequestId: pr.id,
+          quotationNo,
+          quotationDate: now,
+          vendorId,
+          vendorName,
+          address,
+          gstNo,
+          panNo,
+          remarks: str(body.remarks),
+          vendorEmail: str(body.vendorEmail),
+          status: ErpPurchaseQuotationStatus.SELECTED,
+          selectedAt: now,
+          selectedByEmployeeId: opts.employeeId ?? null,
+          submittedAt: now,
+          submittedViaPortal: false,
+          createdBy: opts.userId ?? null,
+          ...commercial,
+          lines: { create: quoteLines },
+        },
+      });
+
+      const po = await tx.erpPurchaseOrder.create({
+        data: {
+          id: randomUUID(),
+          poNumber,
+          vendorName,
+          vendorId,
+          projectId,
+          purchaseRequestId: pr.id,
+          quotationId: quote.id,
+          orderDate: now,
+          status: 'OPEN',
+          totalAmount: dec(totalAmount),
+          termsAndConditions: terms,
+          shippingAddress: str(body.shippingAddress) || defaultShipping || null,
+          billingAddress: str(body.billingAddress) || defaultBilling || null,
+          cgstRate: poCgst,
+          sgstRate: poSgst,
+          remarks: [
+            'Direct PO (auto-approved)',
+            `Payment: ${paymentTerms}`,
+            `Delivery: ${commercial.deliveryDays} day(s)`,
+            commercial.freightMode === 'EXCLUSIVE' && Number(commercial.freightAmount) > 0
+              ? `Freight (extra): ${Number(commercial.freightAmount)}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          createdBy: opts.userId ?? null,
+          items: {
+            create: linesData.map((l, idx) => ({
+              id: randomUUID(),
+              materialId: l.materialId,
+              itemName: l.itemName,
+              brand: l.brand,
+              unitCode: l.unitCode,
+              size: l.size,
+              orderedQty: l.qty,
+              rate: l.rate,
+              amount: l.amount,
+              sortOrder: idx,
+            })),
+          },
+        },
+        include: {
+          items: { orderBy: { sortOrder: 'asc' } },
+          vendor: { select: { id: true, name: true } },
+        },
+      });
+
+      return { prId: pr.id, quotationId: quote.id, po };
+    });
+
+    emitErpUpdate({ module: 'purchase', id: result.po.id, action: 'created' });
+
+    return {
+      purchaseRequestId: result.prId,
+      quotationId: result.quotationId,
+      purchaseOrder: {
+        ...result.po,
+        totalAmount: result.po.totalAmount != null ? Number(result.po.totalAmount) : null,
+        items: result.po.items.map((i) => ({
           ...i,
           orderedQty: Number(i.orderedQty),
           rate: i.rate != null ? Number(i.rate) : null,

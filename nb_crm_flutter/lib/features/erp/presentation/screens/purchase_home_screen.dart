@@ -8,6 +8,8 @@ import 'package:intl/intl.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/realtime/app_event_bus.dart';
 import '../../../admin/presentation/admin_notifier.dart';
+import '../../../auth/domain/permissions.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/purchase_repository.dart';
 import '../../domain/purchase_models.dart';
 
@@ -177,6 +179,24 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
           );
       if (!mounted) return;
       setState(() => _settings = settings);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _saveFinancialYear({required int month, required int day}) async {
+    try {
+      final settings = await context.read<PurchaseRepository>().updateSettings(
+            fyStartMonth: month,
+            fyStartDay: day,
+            updateFinancialYear: true,
+          );
+      if (!mounted) return;
+      setState(() => _settings = settings);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Financial year / PR-PO reset saved')),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -368,6 +388,8 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final auth = context.watch<AuthBloc>().state;
+    final canDirectPo = Permissions.canApprovePurchase(auth.permissions, auth.user?.role);
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF1F5F9),
       appBar: AppBar(
@@ -385,6 +407,16 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
           ],
         ),
       ),
+      floatingActionButton: canDirectPo
+          ? FloatingActionButton.extended(
+              onPressed: () async {
+                await context.push('/erp/purchase/direct-po');
+                if (mounted) _load();
+              },
+              icon: const Icon(Icons.post_add),
+              label: const Text('Direct PO'),
+            )
+          : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -426,6 +458,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                             onEditDefaultPoTerms: _editDefaultPoTerms,
                             onSavePriorityThresholds: _savePriorityThresholds,
                             onSaveVendorPortal: _saveVendorPortal,
+                            onSaveFinancialYear: _saveFinancialYear,
                           ),
                           _RequestList(
                             items: _filterByProject(_pending),
@@ -468,6 +501,7 @@ class _SettingsTab extends ConsumerWidget {
     required this.onEditDefaultPoTerms,
     required this.onSavePriorityThresholds,
     required this.onSaveVendorPortal,
+    required this.onSaveFinancialYear,
   });
 
   final ErpPurchaseSettings? settings;
@@ -476,6 +510,7 @@ class _SettingsTab extends ConsumerWidget {
   final VoidCallback onEditDefaultPoTerms;
   final void Function(int highDays, int medDays) onSavePriorityThresholds;
   final Future<void> Function({bool? enabled, bool? autoEmail}) onSaveVendorPortal;
+  final Future<void> Function({required int month, required int day}) onSaveFinancialYear;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -559,6 +594,46 @@ class _SettingsTab extends ConsumerWidget {
                 ],
                 const SizedBox(height: 28),
                 const Text(
+                  'Financial year & PR/PO number reset',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'PR/PO numbers use format ProjCode/PR|PO/0001/MM-FY (e.g. NBLT/PR/0001/12-202627). '
+                  'Sequence resets per project at the start of each financial year.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Current financial year: ${settings?.financialYear ?? '—'}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('FY code in numbers: ${settings?.financialYearCode ?? '—'}'),
+                      const SizedBox(height: 4),
+                      Text('PR/PO reset date (FY start): ${settings?.documentNumberResetDate ?? '—'}'),
+                      const SizedBox(height: 4),
+                      Text('Next reset: ${settings?.nextDocumentNumberResetDate ?? '—'}'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _FinancialYearSection(
+                  month: settings?.fyStartMonth ?? 4,
+                  day: settings?.fyStartDay ?? 1,
+                  onSave: onSaveFinancialYear,
+                ),
+                const SizedBox(height: 28),
+                const Text(
                   'Default PO Terms & Conditions',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                 ),
@@ -612,6 +687,84 @@ class _SettingsTab extends ConsumerWidget {
               ],
             );
           },
+        ),
+      ],
+    );
+  }
+}
+
+class _FinancialYearSection extends StatefulWidget {
+  const _FinancialYearSection({
+    required this.month,
+    required this.day,
+    required this.onSave,
+  });
+
+  final int month;
+  final int day;
+  final Future<void> Function({required int month, required int day}) onSave;
+
+  @override
+  State<_FinancialYearSection> createState() => _FinancialYearSectionState();
+}
+
+class _FinancialYearSectionState extends State<_FinancialYearSection> {
+  late int _month;
+  late int _day;
+
+  @override
+  void initState() {
+    super.initState();
+    _month = widget.month;
+    _day = widget.day;
+  }
+
+  @override
+  void didUpdateWidget(covariant _FinancialYearSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.month != widget.month) _month = widget.month;
+    if (oldWidget.day != widget.day) _day = widget.day;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<int>(
+            value: _month,
+            decoration: const InputDecoration(
+              labelText: 'FY start month',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              for (var m = 1; m <= 12; m++)
+                DropdownMenuItem(value: m, child: Text('$m')),
+            ],
+            onChanged: (v) => setState(() => _month = v ?? _month),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: DropdownButtonFormField<int>(
+            value: _day,
+            decoration: const InputDecoration(
+              labelText: 'FY start day',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              for (var d = 1; d <= 28; d++)
+                DropdownMenuItem(value: d, child: Text('$d')),
+            ],
+            onChanged: (v) => setState(() => _day = v ?? _day),
+          ),
+        ),
+        const SizedBox(width: 10),
+        FilledButton(
+          onPressed: () => widget.onSave(month: _month, day: _day),
+          child: const Text('Save FY'),
         ),
       ],
     );

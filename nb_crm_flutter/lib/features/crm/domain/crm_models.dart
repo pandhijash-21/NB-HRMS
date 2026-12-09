@@ -776,6 +776,8 @@ class CrmFollowUp {
 
 class CrmSalesUser {
   final int employeeId;
+  /// HRMS employee_code — used for NB Hub admin identity (preserve leading zeros).
+  final String? employeeCode;
   final String fullName;
   final String? designation;
   final String? department;
@@ -785,6 +787,7 @@ class CrmSalesUser {
 
   const CrmSalesUser({
     required this.employeeId,
+    this.employeeCode,
     required this.fullName,
     this.designation,
     this.department,
@@ -822,11 +825,18 @@ class CrmSalesUser {
     String? org = json['organization']?.toString();
     String? subOrg = json['subOrganization']?.toString();
 
+    String? empCode = json['employeeCode']?.toString().trim() ??
+        json['employee_code']?.toString().trim();
+    if (empCode != null && empCode.isEmpty) empCode = null;
+
     if (json['generalInfo'] is Map) {
       final gi = json['generalInfo'] as Map;
       if (gi['fullName'] != null && gi['fullName'].toString().trim().isNotEmpty) {
         name = gi['fullName'].toString().trim();
       }
+      final giCode = gi['employeeCode']?.toString().trim() ??
+          gi['employee_code']?.toString().trim();
+      if (giCode != null && giCode.isNotEmpty) empCode = giCode;
       if (gi['designation'] != null) desig = gi['designation'].toString().trim();
       if (gi['department'] != null) dept = gi['department'].toString().trim();
       if (gi['organization'] != null) org = gi['organization'].toString().trim();
@@ -848,6 +858,7 @@ class CrmSalesUser {
 
     return CrmSalesUser(
       employeeId: empId,
+      employeeCode: empCode,
       fullName: name,
       designation: desig,
       department: dept,

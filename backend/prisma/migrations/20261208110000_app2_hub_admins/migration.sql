@@ -1,5 +1,5 @@
 -- Shared table: CRM selects which employees are NB Hub admins.
--- NB Hub (app2) MUST authorize by employee_id (= CRM employees.id) for active rows.
+-- Historical: originally keyed by employees.id. Later migration switches to employee_code.
 -- Do NOT use this table's UUID "id" for login / isHubAdmin checks.
 CREATE TABLE IF NOT EXISTS "app2_hub_admins" (
   "id"            TEXT PRIMARY KEY,

@@ -173,7 +173,7 @@ export const hubController = {
   },
 
   /**
-   * GET /api/crm/partners/admins — CRM employees granted NB Hub admin access.
+   * GET /api/crm/partners/admins — employees granted NB Hub admin access (by employee_code).
    */
   async getHubAdmins(_req: Request, res: Response) {
     try {
@@ -186,14 +186,15 @@ export const hubController = {
 
   /**
    * PUT /api/crm/partners/admins — replace Hub admin set from CRM multi-select.
-   * Body: { employeeIds: number[] } — CRM employees.id only (not Hub admin row UUIDs).
+   * Body: { employeeCodes: string[] } — employee_general_info.employee_code
+   * (preserve leading zeros; not employees.id / Hub admin row UUIDs).
    */
   async setHubAdmins(req: Request, res: Response) {
     try {
-      // Prefer employeeIds; `ids` is accepted only as CRM employee IDs (numeric).
-      const employeeIds =
-        req.body?.employeeIds ??
-        req.body?.employee_ids ??
+      const employeeCodes =
+        req.body?.employeeCodes ??
+        req.body?.employee_codes ??
+        req.body?.codes ??
         req.body?.ids ??
         [];
       const grantedBy =
@@ -201,7 +202,7 @@ export const hubController = {
         (req as any).user?.id ||
         (req as any).auth?.userId ||
         null;
-      const result = await hubAdminsService.setAdmins(employeeIds, grantedBy);
+      const result = await hubAdminsService.setAdmins(employeeCodes, grantedBy);
       res.json(ok(result));
     } catch (err: any) {
       console.error('[HubController.setHubAdmins]', err);

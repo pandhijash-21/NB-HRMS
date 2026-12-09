@@ -447,9 +447,10 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
   }
 
   Future<void> _save({required bool submit}) async {
-    final prNo = _prNoCtrl.text.trim();
-    if (prNo.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PR No. is required')));
+    if (_projectId == null || _projectId!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Project is required (PR number is auto: Proj/PR/0001/MM-FY)')),
+      );
       return;
     }
     final lines = _lines.map((e) => e.toJson()).toList();
@@ -470,7 +471,6 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
     setState(() => _saving = true);
     try {
       final body = {
-        'prNumber': prNo,
         'prDate': DateFormat('yyyy-MM-dd').format(_prDate),
         'prTypeCode': _prTypeCode,
         'projectId': _projectId,
@@ -541,11 +541,21 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text('Status: $_status', style: const TextStyle(fontWeight: FontWeight.w700)),
                       ),
-                    TextField(
-                      controller: _prNoCtrl,
+                    InputDecorator(
                       decoration: const InputDecoration(
-                        labelText: 'PR No. *',
+                        labelText: 'PR No.',
                         border: OutlineInputBorder(),
+                        helperText:
+                            'Auto: ProjCode/PR/0001/MM-FY after save (set Purchase Code on project)',
+                      ),
+                      child: Text(
+                        widget.isEdit && _prNoCtrl.text.trim().isNotEmpty
+                            ? _prNoCtrl.text.trim()
+                            : 'Will be assigned on save',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.85),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),

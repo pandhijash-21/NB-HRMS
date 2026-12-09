@@ -5,10 +5,8 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/utils/open_url.dart';
-import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../data/purchase_repository.dart';
 import '../../data/work_order_repository.dart';
-import '../../domain/contractor_lookup_keys.dart';
 import '../../domain/purchase_models.dart';
 import '../../domain/work_order_models.dart';
 import '../widgets/quick_create_vendor_dialog.dart';
@@ -1431,8 +1429,11 @@ class _ComparisonTab extends StatelessWidget {
                           SizedBox(
                             width: colW,
                             child: Text(
-                              q.rating != null ? q.rating!.toStringAsFixed(1) : '—',
+                              (q.comparisonRank != null && q.comparisonRank!.isNotEmpty)
+                                  ? q.comparisonRank!
+                                  : '—',
                               textAlign: TextAlign.right,
+                              style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
@@ -1480,7 +1481,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   String _gstTaxType = 'CGST_SGST'; // CGST_SGST | IGST
   String _freightMode = 'INCLUSIVE';
   bool _freightGstApplicable = false;
-  String? _paymentTerms;
+  late TextEditingController _paymentTermsCtrl;
   List<ErpContractor> _vendors = [];
   late List<ErpPurchaseQuotationLine> _lines;
   bool _saving = false;
@@ -1500,7 +1501,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     _vendorStateCode = e?.vendorStateCode;
     _freightMode = e?.freightMode ?? 'INCLUSIVE';
     _freightGstApplicable = e?.freightGstApplicable ?? false;
-    _paymentTerms = e?.paymentTerms;
+    _paymentTermsCtrl = TextEditingController(text: e?.paymentTerms ?? '');
     _cgstRateCtrl = TextEditingController(
       text: e?.cgstRate != null && e!.cgstRate! > 0 ? e.cgstRate!.toString() : '2.5',
     );
@@ -1563,6 +1564,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     _freightAmtCtrl.dispose();
     _deliveryCtrl.dispose();
     _ratingCtrl.dispose();
+    _paymentTermsCtrl.dispose();
     super.dispose();
   }
 
@@ -1671,7 +1673,8 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
         'freightMode': _freightMode,
         'freightAmount': _freightAmt,
         'freightGstApplicable': _freightMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
-        'paymentTerms': _paymentTerms,
+        'paymentTerms':
+            _paymentTermsCtrl.text.trim().isEmpty ? null : _paymentTermsCtrl.text.trim(),
         'deliveryDays':
             _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
         'rating':
@@ -2011,12 +2014,13 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                   ],
                 ],
                 const SizedBox(height: 16),
-                lookupDropdown(
-                  context: context,
-                  category: kPaymentTerms,
-                  value: _paymentTerms,
-                  label: 'Payment terms',
-                  onChanged: (v) => setState(() => _paymentTerms = v),
+                TextFormField(
+                  controller: _paymentTermsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment terms',
+                    hintText: 'Enter payment terms (free text)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Row(

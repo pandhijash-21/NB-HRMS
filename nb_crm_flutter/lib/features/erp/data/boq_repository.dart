@@ -58,6 +58,16 @@ class BoqRepository {
     );
   }
 
+  Future<String> nextMaterialItemCode() async {
+    return _dio.getEnvelope<String>(
+      'erp/resources/materials/next-item-code',
+      parse: (raw) {
+        if (raw is Map) return raw['itemCode']?.toString() ?? '0001';
+        return '0001';
+      },
+    );
+  }
+
   Future<ErpMaterial> createMaterial(Map<String, dynamic> body) async {
     return _dio.postEnvelope<ErpMaterial>(
       'erp/resources/materials',

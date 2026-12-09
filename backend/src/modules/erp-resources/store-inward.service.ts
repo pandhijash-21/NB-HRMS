@@ -723,8 +723,19 @@ export const storeInwardService = {
           if (existing) {
             materialId = existing.id;
           } else {
+            const codes = await tx.erpMaterial.findMany({
+              where: { itemCode: { not: null } },
+              select: { itemCode: true },
+            });
+            let maxSerial = 0;
+            for (const r of codes) {
+              const m = String(r.itemCode || '').trim().match(/^0*(\d+)$/);
+              if (m) maxSerial = Math.max(maxSerial, parseInt(m[1], 10));
+            }
+            const itemCode = String(maxSerial + 1).padStart(4, '0');
             const created = await tx.erpMaterial.create({
               data: {
+                itemCode,
                 name: line.itemName,
                 brand: line.brand,
                 unitCode: line.unitCode,

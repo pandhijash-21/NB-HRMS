@@ -282,9 +282,9 @@ export class HubApiService {
    */
   async syncCrmAdmins(
     admins: Array<{
-      id?: number;
-      employeeId: number;
-      employee_id?: number;
+      id?: string;
+      employeeCode: string;
+      employee_code?: string;
       email: string;
       fullName?: string | null;
       username?: string | null;
@@ -292,25 +292,25 @@ export class HubApiService {
     }>,
   ): Promise<{ ok: boolean; skipped?: boolean; message?: string } | null> {
     const candidates = ['/admin/crm-admins', '/admin/admins', '/crm/admins'];
-    const employeeIds = admins.map((a) => a.employeeId);
+    const employeeCodes = admins.map((a) => a.employeeCode);
     let lastErr: Error | null = null;
     for (const endpoint of candidates) {
       try {
         await this.request(endpoint, {
           method: 'PUT',
           body: JSON.stringify({
-            // Identity for Hub = CRM employees.id only
+            // Identity for Hub = employee_code (preserve leading zeros)
             admins: admins.map((a) => ({
               ...a,
-              id: a.employeeId,
-              employeeId: a.employeeId,
-              employee_id: a.employeeId,
+              id: a.employeeCode,
+              employeeCode: a.employeeCode,
+              employee_code: a.employeeCode,
             })),
-            employeeIds,
-            employee_ids: employeeIds,
+            employeeCodes,
+            employee_codes: employeeCodes,
             emails: admins.map((a) => a.email),
             source: 'NB_CRM',
-            idField: 'employeeId',
+            idField: 'employeeCode',
           }),
         });
         return { ok: true };

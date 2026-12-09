@@ -3,33 +3,40 @@ import { prisma } from '../../config/prisma';
 import { hubApiService } from './hub.service';
 
 /**
- * Parse CRM employee IDs only (employees.id).
- * Rejects Hub admin row UUIDs / non-numeric values.
- * Leading zeros are fine: "035" → 35.
+ * Parse employee codes for Hub admins (employee_general_info.employee_code).
+ * Preserves leading zeros — never coerce with Number()/parseInt ("035" must stay "035").
+ * Rejects Hub admin row UUIDs and empty values.
  */
-function parseCrmEmployeeIdList(raw: unknown): number[] {
-  const toIds = (items: unknown[]): number[] =>
+function parseEmployeeCodeList(raw: unknown): string[] {
+  const toCodes = (items: unknown[]): string[] =>
     [
       ...new Set(
         items
           .map((n) => {
-            if (typeof n === 'number' && Number.isFinite(n)) return Math.trunc(n);
+            if (typeof n === 'number' && Number.isFinite(n)) {
+              // Numeric payloads lose leading zeros; still accept as decimal string.
+              return String(Math.trunc(n));
+            }
             const s = String(n ?? '').trim();
-            // UUID / email / username are not CRM employee IDs
-            if (!/^\d+$/.test(s)) return NaN;
-            return Number(s);
+            // UUID / email / username are not employee codes
+            if (!s || s.includes('@') || !/^[A-Za-z0-9_-]+$/.test(s)) return '';
+            // Reject pure UUIDs
+            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) {
+              return '';
+            }
+            return s;
           })
-          .filter((n) => Number.isFinite(n) && n > 0),
+          .filter((s) => s.length > 0),
       ),
     ];
 
-  if (Array.isArray(raw)) return toIds(raw);
+  if (Array.isArray(raw)) return toCodes(raw);
   if (typeof raw === 'string' && raw.trim()) {
     try {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return toIds(parsed);
+      if (Array.isArray(parsed)) return toCodes(parsed);
     } catch {
-      return toIds(raw.split(/[,;\s]+/));
+      return toCodes(raw.split(/[,;\s]+/));
     }
   }
   return [];
@@ -37,7 +44,7 @@ function parseCrmEmployeeIdList(raw: unknown): number[] {
 
 function toAdminDto(row: {
   id: string;
-  employeeId: number;
+  employeeCode: string;
   userId: string | null;
   email: string;
   fullName: string | null;
@@ -46,11 +53,11 @@ function toAdminDto(row: {
   grantedBy: string | null;
   updatedAt: Date;
 }) {
-  // Canonical identity for Hub = CRM employees.id (never app2_hub_admins UUID).
+  // Canonical identity for Hub = employee_code (never app2_hub_admins UUID / employees.id).
   return {
-    id: row.employeeId,
-    employeeId: row.employeeId,
-    employee_id: row.employeeId,
+    id: row.employeeCode,
+    employeeCode: row.employeeCode,
+    employee_code: row.employeeCode,
     userId: row.userId,
     email: row.email,
     fullName: row.fullName,
@@ -92,23 +99,26 @@ export const hubAdminsService = {
       where: { isActive: true },
       orderBy: { fullName: 'asc' },
     });
-    const employeeIds = rows.map((r) => r.employeeId);
+    const employeeCodes = rows.map((r) => r.employeeCode);
     return {
-      /** CRM employees.id values — the only IDs Hub should use for admin checks */
-      employeeIds,
-      employee_ids: employeeIds,
+      /** employee_general_info.employee_code — the only IDs Hub should use for admin checks */
+      employeeCodes,
+      employee_codes: employeeCodes,
       admins: rows.map(toAdminDto),
     };
   },
 
-  async setAdmins(employeeIdsRaw: unknown, grantedBy?: string) {
-    const employeeIds = parseCrmEmployeeIdList(employeeIdsRaw);
+  async setAdmins(employeeCodesRaw: unknown, grantedBy?: string) {
+    const employeeCodes = parseEmployeeCodeList(employeeCodesRaw);
 
-    const employees = employeeIds.length
+    const employees = employeeCodes.length
       ? await prisma.employee.findMany({
-          where: { id: { in: employeeIds }, status: 'ACTIVE' },
+          where: {
+            status: 'ACTIVE',
+            generalInfo: { employeeCode: { in: employeeCodes } },
+          },
           include: {
-            generalInfo: { select: { fullName: true } },
+            generalInfo: { select: { fullName: true, employeeCode: true } },
             addresses: {
               select: { addressType: true, personalEmail: true, instituteEmail: true },
             },
@@ -117,12 +127,31 @@ export const hubAdminsService = {
         })
       : [];
 
-    const resolved = employees.map((emp) => {
+    const byCode = new Map(
+      employees
+        .map((emp) => {
+          const code = String(emp.generalInfo?.employeeCode || '').trim();
+          return code ? ([code, emp] as const) : null;
+        })
+        .filter((x): x is readonly [string, (typeof employees)[number]] => !!x),
+    );
+
+    const missingCodes = employeeCodes.filter((c) => !byCode.has(c));
+    if (missingCodes.length) {
+      throw new Error(
+        `No active employee found for employee code(s): ${missingCodes.join(', ')}. ` +
+          `Hub admins must use employee_code (e.g. "035"), not employees.id.`,
+      );
+    }
+
+    const resolved = employeeCodes.map((code) => {
+      const emp = byCode.get(code)!;
       const email = pickEmail(emp);
-      const fullName = emp.generalInfo?.fullName || emp.user?.username || `Employee #${emp.id}`;
+      const fullName =
+        emp.generalInfo?.fullName || emp.user?.username || `Employee ${code}`;
       const username = emp.user?.username || null;
       return {
-        employeeId: emp.id,
+        employeeCode: code,
         userId: emp.userId || emp.user?.id || null,
         email,
         fullName,
@@ -134,23 +163,23 @@ export const hubAdminsService = {
     if (missingEmail.length) {
       throw new Error(
         `Cannot grant Hub admin without email for: ${missingEmail
-          .map((r) => r.fullName)
+          .map((r) => `${r.fullName} (${r.employeeCode})`)
           .join(', ')}. Add personal/institute email on the employee profile.`,
       );
     }
 
-    const keepIds = new Set(resolved.map((r) => r.employeeId));
+    const keepCodes = new Set(resolved.map((r) => r.employeeCode));
 
     await prisma.$transaction(async (tx) => {
       // Deactivate removed admins
       await tx.app2HubAdmin.updateMany({
-        where: { isActive: true, employeeId: { notIn: [...keepIds] } },
+        where: { isActive: true, employeeCode: { notIn: [...keepCodes] } },
         data: { isActive: false },
       });
 
       for (const row of resolved) {
         const existing = await tx.app2HubAdmin.findUnique({
-          where: { employeeId: row.employeeId },
+          where: { employeeCode: row.employeeCode },
         });
         if (existing) {
           await tx.app2HubAdmin.update({
@@ -168,7 +197,7 @@ export const hubAdminsService = {
           await tx.app2HubAdmin.create({
             data: {
               id: randomUUID(),
-              employeeId: row.employeeId,
+              employeeCode: row.employeeCode,
               userId: row.userId,
               email: row.email,
               fullName: row.fullName,
@@ -182,29 +211,32 @@ export const hubAdminsService = {
 
       // Mirror into CRM settings for Settings UI / audit
       await tx.crmSetting.upsert({
-        where: { key: 'hub_admin_employee_ids' },
+        where: { key: 'hub_admin_employee_codes' },
         update: {
-          value: JSON.stringify([...keepIds]),
+          value: JSON.stringify([...keepCodes]),
           updatedBy: grantedBy || null,
-          description: 'Employee IDs granted NB Hub admin access (managed from Partners)',
+          description: 'Employee codes granted NB Hub admin access (managed from Partners)',
         },
         create: {
-          key: 'hub_admin_employee_ids',
-          value: JSON.stringify([...keepIds]),
+          key: 'hub_admin_employee_codes',
+          value: JSON.stringify([...keepCodes]),
           updatedBy: grantedBy || null,
-          description: 'Employee IDs granted NB Hub admin access (managed from Partners)',
+          description: 'Employee codes granted NB Hub admin access (managed from Partners)',
         },
       });
+
+      // Drop legacy setting if present
+      await tx.crmSetting.deleteMany({ where: { key: 'hub_admin_employee_ids' } });
     });
 
     // Best-effort push to Hub API if/when endpoint exists
     try {
       await hubApiService.syncCrmAdmins(
         resolved.map((r) => ({
-          // Hub must key admins by CRM employee id — never by app2_hub_admins UUID
-          id: r.employeeId,
-          employeeId: r.employeeId,
-          employee_id: r.employeeId,
+          // Hub must key admins by employee_code — never by employees.id / row UUID
+          id: r.employeeCode,
+          employeeCode: r.employeeCode,
+          employee_code: r.employeeCode,
           email: r.email,
           fullName: r.fullName,
           username: r.username,

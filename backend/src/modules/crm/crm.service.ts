@@ -5744,8 +5744,8 @@ export const crmService = {
       excel_assigned_telecaller_ids: JSON.stringify([]),
       webhook_assigned_telecaller_ids: JSON.stringify([]),
       google_assigned_telecaller_ids: JSON.stringify([]),
-      /** Employee IDs granted NB Hub admin access (synced to app2_hub_admins) */
-      hub_admin_employee_ids: JSON.stringify([]),
+      /** Employee codes granted NB Hub admin access (synced to app2_hub_admins) */
+      hub_admin_employee_codes: JSON.stringify([]),
       crm_number_masking_enabled: 'false',
       max_telecaller_active_workload: '20',
       telecaller_max_workload_map: JSON.stringify({}),
@@ -7349,6 +7349,7 @@ export const crmService = {
         generalInfo: {
           select: {
             fullName: true,
+            employeeCode: true,
             designation: true,
             department: true,
             organization: true,
@@ -7369,6 +7370,7 @@ export const crmService = {
 
     const mapped = employees.map((emp) => ({
       employeeId: emp.id,
+      employeeCode: emp.generalInfo?.employeeCode || null,
       userId: emp.userId,
       fullName: emp.generalInfo?.fullName || emp.user?.username || `Employee #${emp.id}`,
       designation: emp.generalInfo?.designation || 'Sales Executive',

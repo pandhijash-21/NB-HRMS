@@ -73,9 +73,14 @@ function amenitiesCode(raw: unknown): string | null {
 }
 
 function mapBody(body: Record<string, unknown>) {
+  const purchaseCodeRaw = str(body.purchaseCode);
+  const purchaseCode = purchaseCodeRaw
+    ? purchaseCodeRaw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)
+    : null;
   return {
     projectNo: num(body.projectNo),
     name: str(body.name),
+    purchaseCode,
     organizationId: str(body.organizationId),
     instituteId: str(body.instituteId),
     categoryCode: str(body.categoryCode),
@@ -154,6 +159,26 @@ export const projectService = {
     });
     if (existingNo) throw new Error('Project ID already exists');
     if (!data.name) throw new Error('Project name is required');
+    // Always ensure a purchase shortcut code (NBLT…) — generate from name when blank.
+    let purchaseCode =
+      data.purchaseCode ||
+      String(data.name)
+        .trim()
+        .replace(/[^A-Za-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((p) => (p.length <= 2 ? p.toUpperCase() : p[0].toUpperCase()))
+        .join('')
+        .slice(0, 12);
+    if (!purchaseCode) purchaseCode = `P${data.projectNo}`;
+    // Resolve uniqueness collisions: NBLT, NBLT2, NBLT3…
+    let uniqueCode = purchaseCode;
+    for (let i = 2; i < 50; i++) {
+      const clash = await prisma.erpProject.findUnique({ where: { purchaseCode: uniqueCode } });
+      if (!clash) break;
+      uniqueCode = `${purchaseCode.slice(0, 10)}${i}`;
+    }
+    data.purchaseCode = uniqueCode;
     if (!data.categoryCode) throw new Error('Project category is required');
     if (!data.subCategoryCode) throw new Error('Project sub category is required');
     if (!data.structureCode) throw new Error('Project structure is required');
@@ -178,6 +203,7 @@ export const projectService = {
       data: {
         projectNo: data.projectNo,
         name: data.name,
+        purchaseCode: data.purchaseCode,
         organizationId: data.organizationId,
         instituteId: data.instituteId,
         categoryCode: data.categoryCode,
@@ -268,10 +294,18 @@ export const projectService = {
         }
       }
 
+      if (data.purchaseCode) {
+        const conflict = await tx.erpProject.findFirst({
+          where: { purchaseCode: data.purchaseCode, NOT: { id } },
+        });
+        if (conflict) throw new Error(`Purchase code ${data.purchaseCode} already exists`);
+      }
+
       const updated = await tx.erpProject.update({
         where: { id },
         data: {
           ...(data.name != null ? { name: data.name } : {}),
+          ...(data.purchaseCode != null ? { purchaseCode: data.purchaseCode } : {}),
           organizationId: data.organizationId,
           instituteId: data.instituteId,
           categoryCode: data.categoryCode,

@@ -311,6 +311,28 @@ purchaseRouter.get(
   },
 );
 
+/** Direct PO by approving manager — full vendor-link commercial fields; auto OPEN. */
+purchaseRouter.post(
+  '/orders/direct',
+  requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = await resolveEmployeeId(req.user?.id);
+      return res.status(201).json(
+        ok(
+          await quotationService.createDirectPurchaseOrder(req.body ?? {}, {
+            userId: req.user?.id,
+            employeeId,
+          }),
+        ),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
 purchaseRouter.get(
   '/orders/:id',
   requireAuth,

@@ -26,7 +26,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   List<CrmSalesUser> _employees = [];
-  List<int> _hubAdminIds = [];
+  List<String> _hubAdminCodes = [];
   List<Map<String, dynamic>> _hubAdmins = [];
   bool _savingHubAdmins = false;
 
@@ -56,10 +56,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         repo.getHrmsEmployees(),
       ]);
       if (!mounted) return;
-      final admins = results[1] as ({List<int> employeeIds, List<Map<String, dynamic>> admins});
+      final admins = results[1] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
       setState(() {
         _partners = results[0] as List<HubPartner>;
-        _hubAdminIds = admins.employeeIds;
+        _hubAdminCodes = admins.employeeCodes;
         _hubAdmins = admins.admins;
         _employees = results[2] as List<CrmSalesUser>;
         _isLoading = false;
@@ -73,22 +73,22 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     }
   }
 
-  Future<void> _saveHubAdmins(List<int> ids) async {
+  Future<void> _saveHubAdmins(List<String> codes) async {
     setState(() => _savingHubAdmins = true);
     try {
-      final res = await context.read<CrmRepository>().setHubAdmins(ids);
+      final res = await context.read<CrmRepository>().setHubAdmins(codes);
       if (!mounted) return;
       setState(() {
-        _hubAdminIds = res.employeeIds;
+        _hubAdminCodes = res.employeeCodes;
         _hubAdmins = res.admins;
         _savingHubAdmins = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            res.employeeIds.isEmpty
+            res.employeeCodes.isEmpty
                 ? 'Hub admin access cleared'
-                : 'Hub admin access updated (${res.employeeIds.length})',
+                : 'Hub admin access updated (${res.employeeCodes.length})',
           ),
         ),
       );
@@ -102,26 +102,24 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   }
 
   void _openHubAdminsPicker() {
-    var temp = List<int>.from(_hubAdminIds);
+    final selectable = _employees
+        .where((e) => (e.employeeCode ?? '').trim().isNotEmpty)
+        .toList();
+    var temp = List<String>.from(_hubAdminCodes);
     var query = '';
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          final filtered = _employees.where((e) {
+          final filtered = selectable.where((e) {
             if (query.isEmpty) return true;
             final q = query.toLowerCase();
-            final empId = '${e.employeeId}';
-            // Match CRM employee id with or without leading zeros (035 → 35)
-            final qDigits = q.replaceFirst(RegExp(r'^0+'), '');
-            final idMatch = empId == q ||
-                (qDigits.isNotEmpty && empId == qDigits) ||
-                empId.contains(q);
+            final code = (e.employeeCode ?? '').toLowerCase();
             return e.fullName.toLowerCase().contains(q) ||
                 (e.designation ?? '').toLowerCase().contains(q) ||
                 (e.role ?? '').toLowerCase().contains(q) ||
-                '#$empId'.contains(q) ||
-                idMatch;
+                code.contains(q) ||
+                'code $code'.contains(q);
           }).toList();
           return AlertDialog(
             title: const Text('Select NB Hub admins'),
@@ -133,7 +131,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                   TextField(
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.search),
-                      hintText: 'Search employee…',
+                      hintText: 'Search by name or employee code…',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -143,19 +141,20 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '${temp.length} selected · checkbox to grant Hub admin',
+                      '${temp.length} selected · keyed by employee code',
                       style: Theme.of(ctx).textTheme.bodySmall,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Expanded(
                     child: filtered.isEmpty
-                        ? const Center(child: Text('No employees found'))
+                        ? const Center(child: Text('No employees with employee code found'))
                         : ListView.builder(
                             itemCount: filtered.length,
                             itemBuilder: (_, i) {
                               final e = filtered[i];
-                              final selected = temp.contains(e.employeeId);
+                              final code = e.employeeCode!.trim();
+                              final selected = temp.contains(code);
                               return CheckboxListTile(
                                 value: selected,
                                 dense: true,
@@ -163,7 +162,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                                 title: Text(e.fullName),
                                 subtitle: Text(
                                   [
-                                    'Emp #${e.employeeId}',
+                                    'Code $code',
                                     if (e.designation != null) e.designation,
                                     if (e.role != null) e.role,
                                   ].whereType<String>().join(' · '),
@@ -171,9 +170,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                                 onChanged: (v) {
                                   setLocal(() {
                                     if (v == true) {
-                                      temp = [...temp, e.employeeId];
+                                      temp = [...temp, code];
                                     } else {
-                                      temp = temp.where((id) => id != e.employeeId).toList();
+                                      temp = temp.where((c) => c != code).toList();
                                     }
                                   });
                                 },
@@ -1284,23 +1283,32 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
   Widget _buildHubAdminsBar() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final selected = _employees.where((e) => _hubAdminIds.contains(e.employeeId)).toList();
+    final selected = _employees
+        .where((e) => _hubAdminCodes.contains((e.employeeCode ?? '').trim()))
+        .toList();
     final labels = selected.isNotEmpty
         ? selected
         : _hubAdmins
             .map((a) {
-              // CRM employee id only — never Hub admin row UUID (`rowId` / UUID `id`)
-              final raw = a['employeeId'] ?? a['employee_id'] ?? a['id'];
-              final empId = raw is num
-                  ? raw.toInt()
-                  : int.tryParse('$raw'.trim()) ?? 0;
+              // employee_code only — never Hub admin row UUID (`rowId`) / employees.id
+              final code = (a['employeeCode'] ?? a['employee_code'] ?? a['id'])
+                  ?.toString()
+                  .trim();
+              if (code == null || code.isEmpty) return null;
+              if (RegExp(
+                r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+                caseSensitive: false,
+              ).hasMatch(code)) {
+                return null;
+              }
               return CrmSalesUser(
-                employeeId: empId,
+                employeeId: 0,
+                employeeCode: code,
                 fullName: (a['fullName'] ?? a['email'] ?? 'Admin').toString(),
-                designation: 'Emp #$empId',
+                designation: 'Code $code',
               );
             })
-            .where((e) => e.employeeId > 0)
+            .whereType<CrmSalesUser>()
             .toList();
 
     return Container(
@@ -1335,16 +1343,16 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                   onPressed: _openHubAdminsPicker,
                   icon: const Icon(Icons.checklist_rtl, size: 18),
                   label: Text(
-                    _hubAdminIds.isEmpty
+                    _hubAdminCodes.isEmpty
                         ? 'Select admins'
-                        : '${_hubAdminIds.length} selected',
+                        : '${_hubAdminCodes.length} selected',
                   ),
                 ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            'Employees you check here get admin access to NB Hub (keyed by CRM Emp #). Managed only from CRM.',
+            'Employees you check here get admin access to NB Hub (keyed by employee code, e.g. 035). Managed only from CRM.',
             style: TextStyle(
               fontSize: 12,
               color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
@@ -1383,17 +1391,20 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               runSpacing: 8,
               children: labels
                   .map(
-                    (e) => InputChip(
-                      label: Text(
-                        '${e.fullName} · Emp #${e.employeeId}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      onDeleted: _savingHubAdmins
-                          ? null
-                          : () => _saveHubAdmins(
-                                _hubAdminIds.where((id) => id != e.employeeId).toList(),
-                              ),
-                    ),
+                    (e) {
+                      final code = (e.employeeCode ?? '').trim();
+                      return InputChip(
+                        label: Text(
+                          '${e.fullName} · Code $code',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onDeleted: _savingHubAdmins || code.isEmpty
+                            ? null
+                            : () => _saveHubAdmins(
+                                  _hubAdminCodes.where((c) => c != code).toList(),
+                                ),
+                      );
+                    },
                   )
                   .toList(),
             ),

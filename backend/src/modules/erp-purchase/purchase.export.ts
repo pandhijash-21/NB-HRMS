@@ -148,7 +148,7 @@ export type CsExportInput = {
     freightAmount?: number | null;
     paymentTerms?: string | null;
     deliveryDays?: number | null;
-    rating?: number | null;
+    rating?: string | number | null;
     lines: Array<{
       purchaseRequestLineId?: string | null;
       itemName: string;

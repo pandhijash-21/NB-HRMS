@@ -1903,6 +1903,14 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
     double maintenanceVal = 0.0;
     double otherChargesVal = 0.0;
 
+    // ERP project → tower → unit lists for dropdowns (editable fields still override values)
+    List<ErpProject> erpProjects = [];
+    List<ErpProjectTower> erpTowers = [];
+    List<ErpProjectUnit> erpUnits = [];
+    String? selectedProjectId = unitShown?['projectId']?.toString();
+    String? selectedTowerId = unitShown?['towerId']?.toString();
+    String? selectedUnitId = unitShown?['unitId']?.toString();
+
     // Attempt to fetch exact ERP unit configuration amounts from repository
     try {
       final repo = ref.read(projectRepositoryProvider);
@@ -1913,37 +1921,40 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
       final tId = unitShown?['towerId']?.toString();
       final tName = towerName.trim();
 
-      final projects = await repo.list();
+      erpProjects = await repo.list();
       ErpProject? matchedProj;
       if (pId != null && pId.isNotEmpty) {
-        matchedProj = projects.where((p) => p.id == pId).firstOrNull;
+        matchedProj = erpProjects.where((p) => p.id == pId).firstOrNull;
       }
       if (matchedProj == null && pName.isNotEmpty) {
-        matchedProj = projects.where((p) => p.name.toLowerCase() == pName.toLowerCase()).firstOrNull;
+        matchedProj = erpProjects.where((p) => p.name.toLowerCase() == pName.toLowerCase()).firstOrNull;
       }
-      matchedProj ??= projects.firstOrNull;
+      matchedProj ??= erpProjects.firstOrNull;
 
       if (matchedProj != null) {
+        selectedProjectId = matchedProj.id;
         projectName = matchedProj.name;
-        final towers = await repo.listTowers(matchedProj.id);
+        erpTowers = await repo.listTowers(matchedProj.id);
         ErpProjectTower? matchedTower;
         if (tId != null && tId.isNotEmpty) {
-          matchedTower = towers.where((t) => t.id == tId).firstOrNull;
+          matchedTower = erpTowers.where((t) => t.id == tId).firstOrNull;
         }
         if (matchedTower == null && tName.isNotEmpty) {
-          matchedTower = towers.where((t) => t.name.toLowerCase() == tName.toLowerCase()).firstOrNull;
+          matchedTower = erpTowers.where((t) => t.name.toLowerCase() == tName.toLowerCase()).firstOrNull;
         }
-        matchedTower ??= towers.firstOrNull;
+        matchedTower ??= erpTowers.firstOrNull;
 
         if (matchedTower != null) {
+          selectedTowerId = matchedTower.id;
           towerName = matchedTower.name;
           final fullTower = await repo.getTower(matchedProj.id, matchedTower.id);
+          erpUnits = fullTower.units;
           ErpProjectUnit? matchedUnit;
           if (uId != null && uId.isNotEmpty) {
-            matchedUnit = fullTower.units.where((u) => u.id == uId).firstOrNull;
+            matchedUnit = erpUnits.where((u) => u.id == uId).firstOrNull;
           }
           if (matchedUnit == null && uNo.isNotEmpty) {
-            matchedUnit = fullTower.units.where((u) => u.unitNo.toLowerCase() == uNo.toLowerCase()).firstOrNull;
+            matchedUnit = erpUnits.where((u) => u.unitNo.toLowerCase() == uNo.toLowerCase()).firstOrNull;
           }
 
           if (matchedUnit != null) {
@@ -1960,6 +1971,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
               if (completed == null) return;
               matchedUnit = completed;
             }
+            selectedUnitId = matchedUnit.id;
             unitNo = matchedUnit.unitNo;
             unitType = matchedUnit.unitTypeCode ?? (matchedUnit.isDuplex ? 'Duplex' : 'Apartment');
             if (matchedUnit.carpetArea != null && matchedUnit.carpetArea! > 0) {
@@ -2234,41 +2246,160 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                           ),
                           const SizedBox(height: 20),
 
-                          // SECTION 2: Unit Details
-                          _buildSectionHeader('2. Unit & Property Details (Editable)'),
+                          // SECTION 2: Unit Details — dropdowns from ERP projects
+                          _buildSectionHeader('2. Unit & Property Details (from Projects)'),
                           const SizedBox(height: 8),
+                          if (erpProjects.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                'No ERP projects found. Create a project first, then pick Project → Tower → Unit here.',
+                                style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                              ),
+                            ),
                           Row(
                             children: [
                               Expanded(
-                                child: TextField(
-                                  controller: projectCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedProjectId != null &&
+                                          erpProjects.any((p) => p.id == selectedProjectId)
+                                      ? selectedProjectId
+                                      : null,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
-                                    labelText: 'Project Name',
+                                    labelText: 'Project *',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
+                                  items: [
+                                    for (final p in erpProjects)
+                                      DropdownMenuItem(
+                                        value: p.id,
+                                        child: Text(
+                                          [
+                                            p.name,
+                                            if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                                          ].join(' '),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (id) async {
+                                    if (id == null) return;
+                                    final proj = erpProjects.where((p) => p.id == id).firstOrNull;
+                                    if (proj == null) return;
+                                    selectedProjectId = proj.id;
+                                    projectCtrl.text = proj.name;
+                                    selectedTowerId = null;
+                                    selectedUnitId = null;
+                                    towerCtrl.clear();
+                                    unitNoCtrl.clear();
+                                    erpTowers = [];
+                                    erpUnits = [];
+                                    setModalState(() {});
+                                    try {
+                                      final twrs = await ref
+                                          .read(projectRepositoryProvider)
+                                          .listTowers(proj.id);
+                                      erpTowers = twrs;
+                                      if (twrs.isNotEmpty) {
+                                        selectedTowerId = twrs.first.id;
+                                        towerCtrl.text = twrs.first.name;
+                                        final full = await ref
+                                            .read(projectRepositoryProvider)
+                                            .getTower(proj.id, twrs.first.id);
+                                        erpUnits = full.units;
+                                      }
+                                    } catch (_) {}
+                                    setModalState(() {});
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: TextField(
-                                  controller: towerCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedTowerId != null &&
+                                          erpTowers.any((t) => t.id == selectedTowerId)
+                                      ? selectedTowerId
+                                      : null,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
-                                    labelText: 'Tower / Wing',
+                                    labelText: 'Tower / Wing *',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
+                                  items: [
+                                    for (final t in erpTowers)
+                                      DropdownMenuItem(
+                                        value: t.id,
+                                        child: Text(t.name, overflow: TextOverflow.ellipsis),
+                                      ),
+                                  ],
+                                  onChanged: (id) async {
+                                    if (id == null || selectedProjectId == null) return;
+                                    final tower = erpTowers.where((t) => t.id == id).firstOrNull;
+                                    if (tower == null) return;
+                                    selectedTowerId = tower.id;
+                                    towerCtrl.text = tower.name;
+                                    selectedUnitId = null;
+                                    unitNoCtrl.clear();
+                                    erpUnits = [];
+                                    setModalState(() {});
+                                    try {
+                                      final full = await ref
+                                          .read(projectRepositoryProvider)
+                                          .getTower(selectedProjectId!, tower.id);
+                                      erpUnits = full.units;
+                                    } catch (_) {}
+                                    setModalState(() {});
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: TextField(
-                                  controller: unitNoCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedUnitId != null &&
+                                          erpUnits.any((u) => u.id == selectedUnitId)
+                                      ? selectedUnitId
+                                      : null,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
                                     labelText: 'Unit Number *',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
+                                  items: [
+                                    for (final u in erpUnits)
+                                      DropdownMenuItem(
+                                        value: u.id,
+                                        child: Text(
+                                          '${u.unitNo}${u.unitTypeCode != null ? ' · ${u.unitTypeCode}' : ''}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (id) {
+                                    if (id == null) return;
+                                    final unit = erpUnits.where((u) => u.id == id).firstOrNull;
+                                    if (unit == null) return;
+                                    selectedUnitId = unit.id;
+                                    unitNoCtrl.text = unit.unitNo;
+                                    unitTypeCtrl.text = unit.unitTypeCode ??
+                                        (unit.isDuplex ? 'Duplex' : 'Apartment');
+                                    carpetAreaCtrl.text = (unit.carpetArea ?? 0) > 0
+                                        ? unit.carpetArea!.toStringAsFixed(0)
+                                        : '';
+                                    superBuiltUpCtrl.text = (unit.superBuiltUp ?? 0) > 0
+                                        ? unit.superBuiltUp!.toStringAsFixed(0)
+                                        : '';
+                                    if ((unit.baseRate ?? 0) > 0) {
+                                      baseRateCtrl.text = unit.baseRate!.toStringAsFixed(0);
+                                    }
+                                    plcCtrl.text = (unit.plc ?? 0).toStringAsFixed(0);
+                                    frcCtrl.text = (unit.frc ?? 0).toStringAsFixed(0);
+                                    setModalState(() {});
+                                    recalculate(setModalState);
+                                  },
                                 ),
                               ),
                             ],
@@ -2280,7 +2411,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                                 child: TextField(
                                   controller: unitTypeCtrl,
                                   decoration: const InputDecoration(
-                                    labelText: 'Unit Type (e.g. 3 BHK)',
+                                    labelText: 'Unit Type (editable)',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
@@ -2626,6 +2757,17 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         ),
                         onPressed: () {
+                          if (selectedProjectId == null ||
+                              selectedTowerId == null ||
+                              selectedUnitId == null ||
+                              unitNoCtrl.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Select Project, Tower and Unit from the dropdowns'),
+                              ),
+                            );
+                            return;
+                          }
                           final proposalId = 'PROP-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
                           final rev = isRevision ? lead.proposals.length + 1 : 1;
 
@@ -2640,11 +2782,11 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             clientPhone: phoneCtrl.text.trim(),
                             clientEmail: emailCtrl.text.trim(),
                             clientAddress: addressCtrl.text.trim(),
-                            projectId: projectCtrl.text.trim(),
+                            projectId: selectedProjectId!,
                             projectName: projectCtrl.text.trim(),
-                            towerId: towerCtrl.text.trim(),
+                            towerId: selectedTowerId!,
                             towerName: towerCtrl.text.trim(),
-                            unitId: unitNoCtrl.text.trim(),
+                            unitId: selectedUnitId!,
                             unitNo: unitNoCtrl.text.trim(),
                             unitType: unitTypeCtrl.text.trim(),
                             floorNo: int.tryParse(unitNoCtrl.text.trim().replaceAll(RegExp(r'[^0-9]'), '')) ?? 1,
@@ -2699,8 +2841,11 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             'Email': emailCtrl.text.trim(),
                             'Address': addressCtrl.text.trim(),
                             'unitShown': {
+                              'projectId': selectedProjectId,
                               'projectName': projectCtrl.text.trim(),
+                              'towerId': selectedTowerId,
                               'towerName': towerCtrl.text.trim(),
+                              'unitId': selectedUnitId,
                               'unitNo': unitNoCtrl.text.trim(),
                               'unitType': unitTypeCtrl.text.trim(),
                               'carpetArea': carpetAreaCtrl.text.trim(),
@@ -5967,7 +6112,13 @@ class _ErpSelectUnitDialogState extends ConsumerState<_ErpSelectUnitDialog> {
                       items: _projects
                           .map((p) => DropdownMenuItem(
                                 value: p,
-                                child: Text('${p.name} (Project #${p.projectNo})'),
+                                child: Text(
+                                  [
+                                    p.name,
+                                    if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                                    '(#${p.projectNo})',
+                                  ].join(' '),
+                                ),
                               ))
                           .toList(),
                       onChanged: (val) {

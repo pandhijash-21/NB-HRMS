@@ -1522,49 +1522,54 @@ class CrmRepository {
     );
   }
 
-  /// Parse CRM employee IDs only (rejects Hub admin row UUIDs).
-  static List<int> _parseCrmEmployeeIds(dynamic raw) {
-    if (raw is! List) return <int>[];
-    return raw
-        .map((e) {
-          if (e is num) return e.toInt();
-          final s = '$e'.trim();
-          if (!RegExp(r'^\d+$').hasMatch(s)) return 0;
-          return int.tryParse(s) ?? 0;
-        })
-        .where((e) => e > 0)
-        .toList();
+  /// Parse employee codes for Hub admins (preserve leading zeros; reject UUIDs).
+  static List<String> _parseEmployeeCodes(dynamic raw) {
+    if (raw is! List) return <String>[];
+    final out = <String>{};
+    for (final e in raw) {
+      final s = '$e'.trim();
+      if (s.isEmpty) continue;
+      if (RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        caseSensitive: false,
+      ).hasMatch(s)) {
+        continue;
+      }
+      if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(s)) continue;
+      out.add(s);
+    }
+    return out.toList();
   }
 
-  /// CRM employees currently granted NB Hub admin access (keyed by CRM employees.id).
-  Future<({List<int> employeeIds, List<Map<String, dynamic>> admins})> getHubAdmins() async {
+  /// Employees granted NB Hub admin access (keyed by employee_code).
+  Future<({List<String> employeeCodes, List<Map<String, dynamic>> admins})> getHubAdmins() async {
     return _dio.getEnvelope(
       'crm/partners/admins',
       parse: (raw) {
         final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-        final ids = _parseCrmEmployeeIds(m['employeeIds'] ?? m['employee_ids']);
+        final codes = _parseEmployeeCodes(m['employeeCodes'] ?? m['employee_codes']);
         final admins = (m['admins'] is List)
             ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
             : <Map<String, dynamic>>[];
-        return (employeeIds: ids, admins: admins);
+        return (employeeCodes: codes, admins: admins);
       },
     );
   }
 
-  Future<({List<int> employeeIds, List<Map<String, dynamic>> admins})> setHubAdmins(
-    List<int> employeeIds,
+  Future<({List<String> employeeCodes, List<Map<String, dynamic>> admins})> setHubAdmins(
+    List<String> employeeCodes,
   ) async {
     return _dio.putEnvelope(
       'crm/partners/admins',
-      // CRM employees.id only — never Hub admin UUID row ids
-      data: {'employeeIds': employeeIds, 'employee_ids': employeeIds},
+      // employee_code only — never employees.id / Hub admin UUID row ids
+      data: {'employeeCodes': employeeCodes, 'employee_codes': employeeCodes},
       parse: (raw) {
         final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-        final ids = _parseCrmEmployeeIds(m['employeeIds'] ?? m['employee_ids']);
+        final codes = _parseEmployeeCodes(m['employeeCodes'] ?? m['employee_codes']);
         final admins = (m['admins'] is List)
             ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
             : <Map<String, dynamic>>[];
-        return (employeeIds: ids, admins: admins);
+        return (employeeCodes: codes, admins: admins);
       },
     );
   }

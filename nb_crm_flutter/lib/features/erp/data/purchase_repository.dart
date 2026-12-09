@@ -26,11 +26,14 @@ class PurchaseRepository {
     int? priorityMedWithinDays,
     bool? vendorPortalEnabled,
     bool? vendorPortalAutoEmail,
+    int? fyStartMonth,
+    int? fyStartDay,
     bool updatePrApprover = false,
     bool updateCsApprover = false,
     bool updateDefaultPoTerms = false,
     bool updatePriorityThresholds = false,
     bool updateVendorPortal = false,
+    bool updateFinancialYear = false,
   }) {
     return _dio.patchEnvelope(
       'erp/purchase/settings',
@@ -45,6 +48,10 @@ class PurchaseRepository {
         if (updateVendorPortal) ...{
           if (vendorPortalEnabled != null) 'vendorPortalEnabled': vendorPortalEnabled,
           if (vendorPortalAutoEmail != null) 'vendorPortalAutoEmail': vendorPortalAutoEmail,
+        },
+        if (updateFinancialYear) ...{
+          'fyStartMonth': fyStartMonth,
+          'fyStartDay': fyStartDay,
         },
       },
       parse: (raw) => ErpPurchaseSettings.fromJson(Map<String, dynamic>.from(raw as Map)),
@@ -250,6 +257,15 @@ class PurchaseRepository {
       options: Options(responseType: ResponseType.bytes),
     );
     return Uint8List.fromList(response.data ?? const []);
+  }
+
+  /// Approving manager creates an auto-approved PO with full vendor commercial details.
+  Future<Map<String, dynamic>> createDirectPurchaseOrder(Map<String, dynamic> body) {
+    return _dio.postEnvelope(
+      'erp/purchase/orders/direct',
+      data: body,
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
   }
 
   Future<ErpPurchaseOrderDetail> getPurchaseOrder(String id) {

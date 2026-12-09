@@ -116,6 +116,7 @@ import '../../features/erp/presentation/screens/store_masters_config_screen.dart
 import '../../features/erp/presentation/screens/materials_config_screen.dart';
 import '../../features/erp/presentation/screens/inventory_config_screen.dart';
 import '../../features/erp/presentation/screens/purchase_home_screen.dart';
+import '../../features/erp/presentation/screens/direct_purchase_order_screen.dart';
 import '../../features/erp/presentation/screens/purchase_quotation_screen.dart';
 import '../../features/erp/presentation/screens/purchase_request_form_screen.dart';
 import '../../features/erp/presentation/screens/labour_config_screen.dart';
@@ -962,6 +963,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/erp/purchase',
             builder: (context, state) => const PurchaseHomeScreen(),
+          ),
+          GoRoute(
+            path: '/erp/purchase/direct-po',
+            builder: (context, state) => const DirectPurchaseOrderScreen(),
           ),
           GoRoute(
             path: '/erp/purchase/requests/:id/quotations',

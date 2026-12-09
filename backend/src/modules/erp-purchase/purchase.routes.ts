@@ -5,6 +5,7 @@ import { ok, fail } from '../../utils/response';
 import { prisma } from '../../config/prisma';
 import { purchaseService } from './purchase.service';
 import { quotationService } from './quotation.service';
+import { previewNextPrNumber } from './purchase-sequence';
 import { vendorPortalAdminRouter } from './vendor-portal.routes';
 
 export const purchaseRouter = Router();
@@ -58,6 +59,34 @@ purchaseRouter.get(
           }),
         ),
       );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
+/** Peek next PR number for New PR form (does not consume sequence). */
+purchaseRouter.get(
+  '/requests/preview-number',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const projectId = String(req.query.projectId ?? '').trim();
+      if (!projectId) return res.status(400).json(fail('projectId is required'));
+      const dateRaw = String(req.query.date ?? '').trim();
+      const docDate = dateRaw ? new Date(dateRaw) : new Date();
+      if (Number.isNaN(docDate.getTime())) {
+        return res.status(400).json(fail('Invalid date'));
+      }
+      const settings = await purchaseService.getSettings();
+      const preview = await previewNextPrNumber(
+        projectId,
+        docDate,
+        settings.fyStartMonth ?? 4,
+        settings.fyStartDay ?? 1,
+      );
+      return res.json(ok(preview));
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
     }

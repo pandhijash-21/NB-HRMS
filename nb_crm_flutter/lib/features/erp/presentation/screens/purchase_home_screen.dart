@@ -31,6 +31,9 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   bool _loading = true;
   String? _error;
   String? _projectFilterId;
+  String? _statusFilter; // null = All (respect tab); else PENDING|APPROVED|REJECTED
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
   StreamSubscription<ErpRealtimeEvent>? _erpSub;
 
   List<({String id, String name})> get _projectOptions {
@@ -48,10 +51,76 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
     return list;
   }
 
-  List<ErpPurchaseRequest> _filterByProject(List<ErpPurchaseRequest> items) {
+  bool get _hasActiveFilters =>
+      (_projectFilterId != null && _projectFilterId!.isNotEmpty) ||
+      _statusFilter != null ||
+      _dateFrom != null ||
+      _dateTo != null;
+
+  List<ErpPurchaseRequest> _applyFilters(List<ErpPurchaseRequest> items) {
+    var out = items;
     final id = _projectFilterId;
-    if (id == null || id.isEmpty) return items;
-    return items.where((pr) => pr.projectId == id).toList();
+    if (id != null && id.isNotEmpty) {
+      out = out.where((pr) => pr.projectId == id).toList();
+    }
+    if (_statusFilter != null && _statusFilter!.isNotEmpty) {
+      out = out.where((pr) => pr.status.toUpperCase() == _statusFilter).toList();
+    }
+    if (_dateFrom != null) {
+      final from = DateTime(_dateFrom!.year, _dateFrom!.month, _dateFrom!.day);
+      out = out.where((pr) {
+        final d = DateTime(pr.prDate.year, pr.prDate.month, pr.prDate.day);
+        return !d.isBefore(from);
+      }).toList();
+    }
+    if (_dateTo != null) {
+      final to = DateTime(_dateTo!.year, _dateTo!.month, _dateTo!.day);
+      out = out.where((pr) {
+        final d = DateTime(pr.prDate.year, pr.prDate.month, pr.prDate.day);
+        return !d.isAfter(to);
+      }).toList();
+    }
+    return out;
+  }
+
+  Future<void> _pickFilterDate({required bool isFrom}) async {
+    final initial = isFrom ? (_dateFrom ?? DateTime.now()) : (_dateTo ?? DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isFrom) {
+        _dateFrom = picked;
+        if (_dateTo != null && _dateTo!.isBefore(picked)) _dateTo = picked;
+      } else {
+        _dateTo = picked;
+        if (_dateFrom != null && _dateFrom!.isAfter(picked)) _dateFrom = picked;
+      }
+    });
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _projectFilterId = null;
+      _statusFilter = null;
+      _dateFrom = null;
+      _dateTo = null;
+    });
+  }
+
+  void _onStatusFilterChanged(String? v) {
+    setState(() => _statusFilter = v);
+    if (v == 'PENDING') {
+      _tabs.animateTo(1);
+    } else if (v == 'APPROVED') {
+      _tabs.animateTo(2);
+    } else if (v == 'REJECTED') {
+      _tabs.animateTo(3);
+    }
   }
 
   @override
@@ -423,30 +492,119 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
               ? Center(child: Text(_error!))
               : Column(
                   children: [
-                    if (_projectOptions.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        child: DropdownButtonFormField<String?>(
-                          value: _projectFilterId,
-                          decoration: const InputDecoration(
-                            labelText: 'Filter by project',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('All projects'),
-                            ),
-                            for (final p in _projectOptions)
-                              DropdownMenuItem<String?>(
-                                value: p.id,
-                                child: Text(p.name, overflow: TextOverflow.ellipsis),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  value: _projectFilterId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Project',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All projects'),
+                                    ),
+                                    for (final p in _projectOptions)
+                                      DropdownMenuItem<String?>(
+                                        value: p.id,
+                                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                                      ),
+                                  ],
+                                  onChanged: (v) => setState(() => _projectFilterId = v),
+                                ),
                               ),
-                          ],
-                          onChanged: (v) => setState(() => _projectFilterId = v),
-                        ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  value: _statusFilter,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Status',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All statuses'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'PENDING',
+                                      child: Text('Pending approval'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'APPROVED',
+                                      child: Text('Approved'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'REJECTED',
+                                      child: Text('Rejected'),
+                                    ),
+                                  ],
+                                  onChanged: _onStatusFilterChanged,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickFilterDate(isFrom: true),
+                                  child: InputDecorator(
+                                    decoration: const InputDecoration(
+                                      labelText: 'From date',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    child: Text(
+                                      _dateFrom == null
+                                          ? 'Any'
+                                          : DateFormat('dd/MM/yyyy').format(_dateFrom!),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickFilterDate(isFrom: false),
+                                  child: InputDecorator(
+                                    decoration: const InputDecoration(
+                                      labelText: 'To date',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    child: Text(
+                                      _dateTo == null
+                                          ? 'Any'
+                                          : DateFormat('dd/MM/yyyy').format(_dateTo!),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_hasActiveFilters) ...[
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  tooltip: 'Clear filters',
+                                  onPressed: _clearFilters,
+                                  icon: const Icon(Icons.filter_alt_off_outlined),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
                       ),
+                    ),
                     Expanded(
                       child: TabBarView(
                         controller: _tabs,
@@ -461,7 +619,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                             onSaveFinancialYear: _saveFinancialYear,
                           ),
                           _RequestList(
-                            items: _filterByProject(_pending),
+                            items: _applyFilters(_pending),
                             emptyLabel: 'No pending purchase requests.',
                             showStockInSubtitle: true,
                             onTap: _showRequestDetail,
@@ -474,13 +632,13 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                             ),
                           ),
                           _RequestList(
-                            items: _filterByProject(_approved),
+                            items: _applyFilters(_approved),
                             emptyLabel: 'No approved purchase requests yet.',
                             onTap: _showRequestDetail,
                             trailingBuilder: (pr) => const Icon(Icons.chevron_right),
                           ),
                           _RequestList(
-                            items: _filterByProject(_rejected),
+                            items: _applyFilters(_rejected),
                             emptyLabel: 'No rejected purchase requests.',
                             onTap: _showRequestDetail,
                           ),

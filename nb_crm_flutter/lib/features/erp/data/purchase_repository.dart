@@ -120,6 +120,27 @@ class PurchaseRepository {
     );
   }
 
+  /// Peek next PR number for a project/date without consuming the sequence.
+  Future<String> previewPrNumber({
+    required String projectId,
+    required DateTime date,
+  }) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return _dio.getEnvelope(
+      'erp/purchase/requests/preview-number',
+      queryParameters: {
+        'projectId': projectId,
+        'date': '$y-$m-$d',
+      },
+      parse: (raw) {
+        final map = Map<String, dynamic>.from(raw as Map);
+        return map['prNumber']?.toString() ?? '';
+      },
+    );
+  }
+
   Future<ErpPurchaseRequest> createRequest(Map<String, dynamic> body) async {
     final res = await _dio.postEnvelope(
       'erp/purchase/requests',

@@ -122,8 +122,8 @@ class PurchaseRepository {
     );
   }
 
-  /// Peek next PR number for a project/date without consuming the sequence.
-  Future<String> previewPrNumber({
+  /// Peek next shared PR/PO sequence for a project/date without consuming it.
+  Future<({String prNumber, String poNumber, int? sequence})> previewDocNumbers({
     required String projectId,
     required DateTime date,
   }) {
@@ -138,9 +138,25 @@ class PurchaseRepository {
       },
       parse: (raw) {
         final map = Map<String, dynamic>.from(raw as Map);
-        return map['prNumber']?.toString() ?? '';
+        final pr = map['prNumber']?.toString() ?? '';
+        final po = map['poNumber']?.toString() ??
+            (pr.contains('/PR/') ? pr.replaceFirst('/PR/', '/PO/') : '');
+        return (
+          prNumber: pr,
+          poNumber: po,
+          sequence: int.tryParse('${map['sequence'] ?? ''}'),
+        );
       },
     );
+  }
+
+  /// Peek next PR number for a project/date without consuming the sequence.
+  Future<String> previewPrNumber({
+    required String projectId,
+    required DateTime date,
+  }) async {
+    final preview = await previewDocNumbers(projectId: projectId, date: date);
+    return preview.prNumber;
   }
 
   Future<ErpPurchaseRequest> createRequest(Map<String, dynamic> body) async {

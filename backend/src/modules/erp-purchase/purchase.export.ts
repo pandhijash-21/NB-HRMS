@@ -283,33 +283,40 @@ export async function buildComparisonSheetXlsx(
   wb.creator = 'NB CRM';
   wb.created = new Date();
   const ws = wb.addWorksheet('Comparison Sheet', {
-    views: [{ state: 'frozen', ySplit: 5 }],
+    views: [{ state: 'frozen', ySplit: 6 }],
   });
 
+  // Row 1: brand strip + logo (logo sits clear of the navy title band)
   ws.mergeCells(1, 1, 1, colCount);
-  const title = ws.getCell(1, 1);
+  ws.getCell(1, 1).value = 'NB Developer LLP';
+  ws.getCell(1, 1).font = { bold: true, size: 12, color: { argb: BRAND.navy } };
+  ws.getCell(1, 1).alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getRow(1).height = 48;
+
+  ws.mergeCells(2, 1, 2, colCount);
+  const title = ws.getCell(2, 1);
   title.value = 'COMPARISON SHEET';
   title.font = { bold: true, size: 16, color: { argb: BRAND.white } };
   title.fill = headerFill;
   title.alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 28;
+  ws.getRow(2).height = 28;
 
-  ws.mergeCells(2, 1, 2, colCount);
-  ws.getCell(2, 1).value = [
+  ws.mergeCells(3, 1, 3, colCount);
+  ws.getCell(3, 1).value = [
     `PR No.: ${pr.prNumber}`,
     `Status: ${pr.status}`,
     pr.projectName ? `Project: ${pr.projectName}` : '',
   ]
     .filter(Boolean)
     .join('   |   ');
-  ws.getCell(2, 1).font = { size: 10, color: { argb: BRAND.text }, bold: true };
-  ws.getCell(2, 1).fill = goldFill;
-  ws.getCell(2, 1).alignment = { vertical: 'middle' };
-  ws.getRow(2).height = 20;
+  ws.getCell(3, 1).font = { size: 10, color: { argb: BRAND.text }, bold: true };
+  ws.getCell(3, 1).fill = goldFill;
+  ws.getCell(3, 1).alignment = { vertical: 'middle' };
+  ws.getRow(3).height = 20;
 
-  ws.getRow(3).height = 8;
+  ws.getRow(4).height = 8;
 
-  const headerRow = ws.getRow(5);
+  const headerRow = ws.getRow(6);
   headerRow.values = [
     'Item / Qty',
     ...quotations.map((q) =>
@@ -325,7 +332,7 @@ export async function buildComparisonSheetXlsx(
     cell.border = thin;
   }
 
-  let rowIdx = 6;
+  let rowIdx = 7;
   for (let i = 0; i < lineKeys.length; i++) {
     const key = lineKeys[i];
     const row = ws.getRow(rowIdx);
@@ -440,15 +447,6 @@ export async function buildComparisonSheetXlsx(
     quotations.map((q) => q.warrantyMonths ?? ''),
   );
   pushSummary(
-    'CS Rank',
-    quotations.map((q) => q.comparisonRank ?? ''),
-    { fill: summaryFill, bold: true },
-  );
-  pushSummary(
-    'Vendor rating',
-    quotations.map((q) => q.rating ?? ''),
-  );
-  pushSummary(
     'Vendor remarks',
     quotations.map((q) => q.remarks ?? ''),
   );
@@ -469,9 +467,10 @@ export async function buildComparisonSheetXlsx(
         buffer: Buffer.from(logoBuf) as unknown as ExcelJS.Buffer,
         extension: 'png',
       });
+      // Top-right of brand row (row 1) — clear of navy title band
       ws.addImage(imgId, {
-        tl: { col: Math.max(colCount - 1.2, 0), row: 0.15 },
-        ext: { width: 96, height: 42 },
+        tl: { col: Math.max(colCount - 1.15, 0), row: 0.12 },
+        ext: { width: 110, height: 48 },
         editAs: 'oneCell',
       });
     } catch (e) {
@@ -534,24 +533,39 @@ export async function buildComparisonSheetPdf(
 
   const pageW = doc.page.width;
   const left = 36;
+  const right = pageW - 36;
   const contentW = pageW - 72;
 
+  // Logo reserved on the right so the navy title never covers it (same idea as PO PDF)
+  const logoW = 72;
+  const logoH = 40;
+  let hasLogo = false;
   const logoBuf = loadLogoBuffer();
   if (logoBuf) {
     try {
-      doc.image(logoBuf, pageW - 36 - 64, 28, { fit: [64, 36], align: 'right' });
+      doc.image(logoBuf, right - logoW, 22, { fit: [logoW, logoH], align: 'right' });
+      hasLogo = true;
     } catch {
       /* optional */
     }
   }
 
-  doc.rect(left, 28, contentW, 26).fill(BRAND.navyHex);
+  doc
+    .fillColor(BRAND.navyHex)
+    .font('Helvetica-Bold')
+    .fontSize(12)
+    .text('NB Developer LLP', left, 28, {
+      width: contentW - (hasLogo ? logoW + 12 : 0),
+    });
+
+  const bannerY = Math.max(doc.y, hasLogo ? 22 + logoH : 28) + 8;
+  doc.rect(left, bannerY, contentW, 26).fill(BRAND.navyHex);
   doc
     .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(16)
-    .text('COMPARISON SHEET', left, 34, { width: contentW - 80, align: 'center' });
-  doc.rect(left, 54, contentW, 18).fill(BRAND.goldHex);
+    .text('COMPARISON SHEET', left, bannerY + 6, { width: contentW, align: 'center' });
+  doc.rect(left, bannerY + 26, contentW, 18).fill(BRAND.goldHex);
   doc
     .font('Helvetica-Bold')
     .fontSize(9)
@@ -565,10 +579,10 @@ export async function buildComparisonSheetPdf(
         .filter(Boolean)
         .join('  |  '),
       left,
-      58,
+      bannerY + 30,
       { width: contentW, align: 'center' },
     );
-  doc.y = 80;
+  doc.y = bannerY + 52;
 
   const itemW = 160;
   const vendorW = Math.max(90, (contentW - itemW) / Math.max(quotations.length, 1));
@@ -695,15 +709,6 @@ export async function buildComparisonSheetPdf(
   summary(
     'Warranty (months)',
     quotations.map((q) => (q.warrantyMonths != null ? String(q.warrantyMonths) : '—')),
-  );
-  summary(
-    'CS Rank',
-    quotations.map((q) => q.comparisonRank || '—'),
-    true,
-  );
-  summary(
-    'Vendor rating',
-    quotations.map((q) => (q.rating != null && q.rating !== '' ? String(q.rating) : '—')),
   );
   summary(
     'Vendor remarks',

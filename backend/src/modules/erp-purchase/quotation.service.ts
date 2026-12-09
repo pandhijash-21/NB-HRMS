@@ -922,8 +922,38 @@ export const quotationService = {
 
     const totalAmount = Number(commercial.finalAmount);
 
+    let storeContactName = str(body.storeContactName);
+    let storeContactPhone = str(body.storeContactPhone);
+    const storeContactEmployeeId = num(body.storeContactEmployeeId);
+    if (storeContactEmployeeId != null) {
+      const emp = await prisma.employee.findUnique({
+        where: { id: storeContactEmployeeId },
+        select: {
+          generalInfo: { select: { fullName: true } },
+          addresses: {
+            where: { addressType: 'LOCAL' },
+            take: 1,
+            select: { mobileNo: true, phoneNo: true },
+          },
+        },
+      });
+      if (emp) {
+        if (!storeContactName) {
+          storeContactName = str(emp.generalInfo?.fullName);
+        }
+        if (!storeContactPhone) {
+          const addr = emp.addresses[0];
+          storeContactPhone = str(addr?.mobileNo) || str(addr?.phoneNo);
+        }
+      }
+    }
+    if (!storeContactName) {
+      throw new Error('Store contact person name is required');
+    }
+
     const result = await prisma.$transaction(async (tx) => {
-      const { prNumber } = await allocateNextPrNumber(
+      // Shared PR/PO sequence — consumes #### so the next New PR skips this number.
+      const { prNumber, poNumber } = await allocateNextPrNumber(
         tx,
         projectId,
         now,
@@ -931,7 +961,6 @@ export const quotationService = {
         settings?.fyStartDay ?? 1,
         (settings as { docSequenceStart?: number } | null)?.docSequenceStart ?? 1,
       );
-      const poNumber = prNumberToPoNumber(prNumber);
       const quotationNo = `QT-${prNumber.replace(/\//g, '-')}-01`;
 
       const pr = await tx.erpPurchaseRequest.create({
@@ -1010,6 +1039,9 @@ export const quotationService = {
           termsAndConditions: terms,
           shippingAddress: str(body.shippingAddress) || defaultShipping || null,
           billingAddress: str(body.billingAddress) || defaultBilling || null,
+          storeContactName,
+          storeContactPhone,
+          storeContactEmployeeId,
           cgstRate: poCgst,
           sgstRate: poSgst,
           remarks: [

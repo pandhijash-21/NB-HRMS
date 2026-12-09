@@ -4,14 +4,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/app_back_button.dart';
+import '../../../lookups/data/lookup_repository.dart';
+import '../../../lookups/domain/lookup_models.dart';
 import '../../data/boq_repository.dart';
 import '../../data/project_repository.dart';
 import '../../data/purchase_repository.dart';
 import '../../data/work_order_repository.dart';
+import '../../domain/contractor_lookup_keys.dart';
 import '../../domain/project_models.dart';
 import '../../domain/resource_models.dart';
 import '../../domain/work_order_models.dart';
 import '../widgets/quick_create_vendor_dialog.dart';
+import '../widgets/store_contact_picker_dialog.dart';
 
 /// Approving manager creates a PO directly with all vendor-portal commercial fields.
 /// Saved POs are OPEN (auto-approved).
@@ -73,11 +77,11 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   final _freightAmtCtrl = TextEditingController();
   final _deliveryCtrl = TextEditingController();
   final _warrantyCtrl = TextEditingController();
-  final _ratingCtrl = TextEditingController();
 
   String? _vendorId;
   String? _vendorStateCode;
   String? _projectId;
+  String? _previewPoNumber;
   String _gstMode = 'INCLUSIVE';
   String _gstTaxType = 'CGST_SGST';
   String _freightMode = 'INCLUSIVE';
@@ -86,6 +90,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   List<ErpContractor> _vendors = [];
   List<ErpProject> _projects = [];
   List<ErpMaterial> _materials = [];
+  List<LookupOption> _paymentTermOptions = [];
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -111,7 +116,6 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
     _freightAmtCtrl.dispose();
     _deliveryCtrl.dispose();
     _warrantyCtrl.dispose();
-    _ratingCtrl.dispose();
     super.dispose();
   }
 
@@ -121,12 +125,14 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
         context.read<WorkOrderRepository>().listContractors(),
         context.read<ProjectRepository>().list(),
         context.read<BoqRepository>().listMaterials(),
+        context.read<LookupRepository>().listByCategory(kPaymentTerms),
       ]);
       if (!mounted) return;
       setState(() {
         _vendors = results[0] as List<ErpContractor>;
         _projects = results[1] as List<ErpProject>;
         _materials = results[2] as List<ErpMaterial>;
+        _paymentTermOptions = results[3] as List<LookupOption>;
         _loading = false;
       });
     } catch (e) {
@@ -135,6 +141,24 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
         _loading = false;
         _error = e.toString();
       });
+    }
+  }
+
+  Future<void> _refreshPoPreview(String? projectId) async {
+    if (projectId == null || projectId.isEmpty) {
+      setState(() => _previewPoNumber = null);
+      return;
+    }
+    try {
+      final preview = await context.read<PurchaseRepository>().previewDocNumbers(
+            projectId: projectId,
+            date: DateTime.now(),
+          );
+      if (!mounted) return;
+      setState(() => _previewPoNumber = preview.poNumber.isEmpty ? null : preview.poNumber);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _previewPoNumber = null);
     }
   }
 
@@ -285,7 +309,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
       return;
     }
     if (_deliveryCtrl.text.trim().isEmpty || int.tryParse(_deliveryCtrl.text.trim()) == null) {
-      setState(() => _error = 'Delivery days are required');
+      setState(() => _error = 'Delivery Day(s) / Work Period are required');
       return;
     }
     if (_addressCtrl.text.trim().isEmpty ||
@@ -294,6 +318,15 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
       setState(() => _error = 'Address, GST and PAN are required (same as vendor link)');
       return;
     }
+
+    final contact = await showStoreContactPickerDialog(
+      context,
+      title: 'Create Direct PO',
+      subtitle:
+          'Same shared number format as PR/PO. Pick the store / site contact printed on the PO.',
+      confirmLabel: 'Create PO',
+    );
+    if (contact == null || !mounted) return;
 
     setState(() {
       _saving = true;
@@ -323,8 +356,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
         'warrantyMonths': _warrantyCtrl.text.trim().isEmpty
             ? null
             : int.tryParse(_warrantyCtrl.text.trim()),
-        'rating':
-            _ratingCtrl.text.trim().isEmpty ? null : double.tryParse(_ratingCtrl.text.trim()),
+        'storeContactName': contact.name,
+        'storeContactPhone': contact.phone,
+        'storeContactEmployeeId': contact.employeeId,
         'lines': lines.map((l) => l.toJson()).toList(),
       };
       final res = await context.read<PurchaseRepository>().createDirectPurchaseOrder(body);
@@ -406,10 +440,12 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String?>(
                     value: _projectId,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Project *',
-                      helperText: 'Required for PR/PO number (ProjCode/PR|PO/0001/MM-YYYY-YY)',
-                      border: OutlineInputBorder(),
+                      helperText: _previewPoNumber != null
+                          ? 'Next PO No.: $_previewPoNumber (shared with PR sequence)'
+                          : 'Required for PR/PO number (ProjCode/PR|PO/0001/MM-YYYY-YY)',
+                      border: const OutlineInputBorder(),
                     ),
                     items: [
                       for (final p in _projects)
@@ -424,9 +460,22 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                           ),
                         ),
                     ],
-                    onChanged: (v) => setState(() => _projectId = v),
+                    onChanged: (v) {
+                      setState(() => _projectId = v);
+                      _refreshPoPreview(v);
+                    },
                     validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
                   ),
+                  if (_previewPoNumber != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'PO No. (preview): $_previewPoNumber',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF212F3D),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -733,11 +782,31 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                     controller: _paymentTermsCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Payment terms *',
-                      hintText: 'Free text (same as vendor link)',
+                      hintText: 'Type freely or pick a suggestion below',
                       border: OutlineInputBorder(),
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
+                  if (_paymentTermOptions.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final o in _paymentTermOptions)
+                          ActionChip(
+                            label: Text(
+                              o.label.isNotEmpty ? o.label : o.code,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            onPressed: () => setState(() {
+                              _paymentTermsCtrl.text =
+                                  o.label.isNotEmpty ? o.label : o.code;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -769,18 +838,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
-                    controller: _ratingCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Rating (optional)',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  ),
-                  const SizedBox(height: 10),
-                  TextFormField(
                     controller: _remarksCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Remarks',
+                      labelText: 'Vendor remarks',
                       border: OutlineInputBorder(),
                     ),
                     maxLines: 3,

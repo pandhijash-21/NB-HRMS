@@ -333,6 +333,16 @@ export const purchaseService = {
                 panNo: true,
               },
             },
+            contacts: {
+              orderBy: { sortOrder: 'asc' },
+              take: 1,
+              select: {
+                name: true,
+                mobileNo: true,
+                alternateMobileNo: true,
+                email: true,
+              },
+            },
           },
         },
         quotation: true,
@@ -358,11 +368,30 @@ export const purchaseService = {
     });
     if (!po) throw new Error('Purchase order not found');
     const loc = po.vendor?.locations?.[0];
-    const vendorAddress = loc
-      ? [loc.address1, loc.address2, loc.cityCode, loc.stateCode, loc.postCode]
-          .filter(Boolean)
-          .join(', ')
-      : null;
+    const vendorContact = po.vendor?.contacts?.[0];
+    const vendorAddress =
+      (po.quotation?.address || '').trim() ||
+      (loc
+        ? [loc.address1, loc.address2, loc.cityCode, loc.stateCode, loc.postCode]
+            .filter(Boolean)
+            .join(', ')
+        : '');
+    const contactPerson =
+      (po.vendor?.contactPerson || '').trim() ||
+      (vendorContact?.name || '').trim() ||
+      null;
+    const contactMobile =
+      (po.vendor?.mobileNo || '').trim() ||
+      (po.vendor?.phone || '').trim() ||
+      (po.vendor?.alternateMobileNo || '').trim() ||
+      (vendorContact?.mobileNo || '').trim() ||
+      (vendorContact?.alternateMobileNo || '').trim() ||
+      null;
+    const contactEmail =
+      (po.vendor?.email || '').trim() ||
+      (vendorContact?.email || '').trim() ||
+      (po.quotation?.vendorEmail || '').trim() ||
+      null;
     const project = po.purchaseRequest?.project;
     const projectAddress = project
       ? [project.address, project.landmark, project.cityCode, project.stateCode, project.pincode]
@@ -385,17 +414,30 @@ export const purchaseService = {
         ? {
             id: po.vendor.id,
             name: po.vendor.name,
-            contactPerson: po.vendor.contactPerson,
-            phone: po.vendor.phone,
-            email: po.vendor.email,
-            mobileNo: po.vendor.mobileNo,
+            contactPerson,
+            phone: contactMobile || po.vendor.phone,
+            email: contactEmail,
+            mobileNo: contactMobile || po.vendor.mobileNo,
             alternateMobileNo: po.vendor.alternateMobileNo,
             paymentTerms: po.vendor.paymentTerms,
-            address: vendorAddress,
-            gstNo: loc?.gstNo ?? null,
-            panNo: loc?.panNo ?? null,
+            address: vendorAddress || null,
+            gstNo: loc?.gstNo ?? po.quotation?.gstNo ?? null,
+            panNo: loc?.panNo ?? po.quotation?.panNo ?? null,
           }
-        : null,
+        : {
+            // Direct / ad-hoc vendor on PO without contractor master
+            id: null,
+            name: po.vendorName,
+            contactPerson: null,
+            phone: null,
+            email: po.quotation?.vendorEmail ?? null,
+            mobileNo: null,
+            alternateMobileNo: null,
+            paymentTerms: po.quotation?.paymentTerms ?? null,
+            address: po.quotation?.address ?? null,
+            gstNo: po.quotation?.gstNo ?? null,
+            panNo: po.quotation?.panNo ?? null,
+          },
       project: project
         ? { id: project.id, name: project.name, address: projectAddress || project.name }
         : null,
@@ -457,36 +499,50 @@ export const purchaseService = {
         projectName: sheet.purchaseRequest.projectName,
         lines: sheet.purchaseRequest.lines,
       },
-      quotations: sheet.quotations.map((q) => ({
-        quotationNo: q.quotationNo,
-        vendorName: q.vendorName,
-        status: q.status,
-        totalAmount: Number(q.totalAmount),
-        finalAmount: Number(q.finalAmount ?? q.totalAmount),
-        gstNo: q.gstNo,
-        gstMode: q.gstMode,
-        gstTaxType: q.gstTaxType,
-        cgstRate: q.cgstRate != null ? Number(q.cgstRate) : null,
-        sgstRate: q.sgstRate != null ? Number(q.sgstRate) : null,
-        igstRate: q.igstRate != null ? Number(q.igstRate) : null,
-        cgstAmount: q.cgstAmount != null ? Number(q.cgstAmount) : null,
-        sgstAmount: q.sgstAmount != null ? Number(q.sgstAmount) : null,
-        igstAmount: q.igstAmount != null ? Number(q.igstAmount) : null,
-        freightMode: q.freightMode,
-        freightAmount: q.freightAmount != null ? Number(q.freightAmount) : null,
-        paymentTerms: q.paymentTerms,
-        deliveryDays: q.deliveryDays,
-        rating: (q as { comparisonRank?: string | null }).comparisonRank ?? null,
-        lines: q.lines.map((l) => ({
-          purchaseRequestLineId: l.purchaseRequestLineId,
-          itemName: l.itemName,
-          materialId: l.materialId,
-          qty: Number(l.qty),
-          rate: Number(l.rate),
-          amount: Number(l.amount),
-          unitCode: l.unitCode,
-        })),
-      })),
+      quotations: sheet.quotations.map((q) => {
+        const qx = q as typeof q & {
+          contactPerson?: string | null;
+          contactNumber?: string | null;
+          contactEmail?: string | null;
+          resolvedAddress?: string | null;
+          address?: string | null;
+          comparisonRank?: string | null;
+        };
+        return {
+          quotationNo: q.quotationNo,
+          vendorName: q.vendorName,
+          status: q.status,
+          totalAmount: Number(q.totalAmount),
+          finalAmount: Number(q.finalAmount ?? q.totalAmount),
+          gstNo: q.gstNo,
+          gstMode: q.gstMode,
+          gstTaxType: q.gstTaxType,
+          cgstRate: q.cgstRate != null ? Number(q.cgstRate) : null,
+          sgstRate: q.sgstRate != null ? Number(q.sgstRate) : null,
+          igstRate: q.igstRate != null ? Number(q.igstRate) : null,
+          cgstAmount: q.cgstAmount != null ? Number(q.cgstAmount) : null,
+          sgstAmount: q.sgstAmount != null ? Number(q.sgstAmount) : null,
+          igstAmount: q.igstAmount != null ? Number(q.igstAmount) : null,
+          freightMode: q.freightMode,
+          freightAmount: q.freightAmount != null ? Number(q.freightAmount) : null,
+          paymentTerms: q.paymentTerms,
+          deliveryDays: q.deliveryDays,
+          rating: qx.comparisonRank ?? null,
+          contactPerson: qx.contactPerson ?? null,
+          contactNumber: qx.contactNumber ?? null,
+          contactEmail: qx.contactEmail ?? null,
+          address: qx.resolvedAddress ?? qx.address ?? null,
+          lines: q.lines.map((l) => ({
+            purchaseRequestLineId: l.purchaseRequestLineId,
+            itemName: l.itemName,
+            materialId: l.materialId,
+            qty: Number(l.qty),
+            rate: Number(l.rate),
+            amount: Number(l.amount),
+            unitCode: l.unitCode,
+          })),
+        };
+      }),
     };
   },
 

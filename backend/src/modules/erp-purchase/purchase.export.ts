@@ -149,6 +149,10 @@ export type CsExportInput = {
     paymentTerms?: string | null;
     deliveryDays?: number | null;
     rating?: string | number | null;
+    contactPerson?: string | null;
+    contactNumber?: string | null;
+    contactEmail?: string | null;
+    address?: string | null;
     lines: Array<{
       purchaseRequestLineId?: string | null;
       itemName: string;
@@ -259,9 +263,17 @@ export async function buildComparisonSheetXlsx(
   const headerRow = ws.getRow(5);
   headerRow.values = [
     'Item / Qty',
-    ...quotations.map((q) => `${q.vendorName}\n(${q.quotationNo})`),
+    ...quotations.map((q) => {
+      const bits = [
+        q.vendorName,
+        `(${q.quotationNo})`,
+        q.contactPerson ? `Contact: ${q.contactPerson}` : '',
+        q.contactNumber ? `Ph: ${q.contactNumber}` : '',
+      ].filter(Boolean);
+      return bits.join('\n');
+    }),
   ];
-  headerRow.height = 36;
+  headerRow.height = 52;
   for (let c = 1; c <= colCount; c++) {
     const cell = headerRow.getCell(c);
     cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
@@ -357,6 +369,18 @@ export async function buildComparisonSheetXlsx(
   );
 
   pushSummary(
+    'Contact person',
+    quotations.map((q) => q.contactPerson ?? ''),
+  );
+  pushSummary(
+    'Contact number',
+    quotations.map((q) => q.contactNumber ?? ''),
+  );
+  pushSummary(
+    'Address',
+    quotations.map((q) => q.address ?? ''),
+  );
+  pushSummary(
     'Payment terms',
     quotations.map((q) => q.paymentTerms ?? ''),
   );
@@ -379,7 +403,7 @@ export async function buildComparisonSheetXlsx(
 
   ws.getColumn(1).width = 42;
   for (let c = 2; c <= colCount; c++) {
-    ws.getColumn(c).width = 24;
+    ws.getColumn(c).width = 28;
   }
 
   const logoBuf = loadLogoBuffer();
@@ -493,34 +517,36 @@ export async function buildComparisonSheetPdf(
   const colW = [itemW, ...quotations.map(() => vendorW)];
 
   const drawRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
-    const y = doc.y;
     const startX = left;
-    let rowH = opts?.header ? 28 : 16;
     doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
+    let rowH = opts?.header ? 28 : 16;
     for (let i = 0; i < cells.length; i++) {
       const w = colW[i] ?? 80;
-      const hNeeded = doc.heightOfString(cells[i] ?? '', { width: w - 4 }) + 8;
-      if (hNeeded > rowH) rowH = Math.min(hNeeded, 56);
+      const hNeeded = doc.heightOfString(String(cells[i] ?? ''), { width: w - 6 }) + 10;
+      if (hNeeded > rowH) rowH = hNeeded;
     }
-    if (y + rowH > doc.page.height - 40) {
+    if (doc.y + rowH > doc.page.height - 36) {
       doc.addPage();
     }
     const drawY = doc.y;
     let x = startX;
     for (let i = 0; i < cells.length; i++) {
       const w = colW[i] ?? 80;
-      if (opts?.header) doc.fillColor('#1E3A5F');
-      else if (opts?.total) doc.fillColor('#DCFCE7');
-      else doc.fillColor('#FFFFFF');
       doc.rect(x, drawY, w, rowH).fillAndStroke(
         opts?.header ? '#1E3A5F' : opts?.total ? '#DCFCE7' : '#FFFFFF',
         '#94A3B8',
       );
+      // height matches measured rowH so wrap fits; reset y so sibling cells stay aligned
       doc
         .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
         .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7.5)
-        .text(cells[i] ?? '', x + 2, drawY + 3, { width: w - 4, height: rowH - 4 });
+        .text(String(cells[i] ?? ''), x + 3, drawY + 4, {
+          width: w - 6,
+          height: rowH - 6,
+          align: i === 0 ? 'left' : 'center',
+        });
+      doc.y = drawY;
       x += w;
     }
     doc.y = drawY + rowH;
@@ -528,7 +554,19 @@ export async function buildComparisonSheetPdf(
   };
 
   drawRow(
-    ['Item / Qty', ...quotations.map((q) => `${q.vendorName}\n(${q.quotationNo})`)],
+    [
+      'Item / Qty',
+      ...quotations.map((q) =>
+        [
+          q.vendorName,
+          `(${q.quotationNo})`,
+          q.contactPerson ? `Contact: ${q.contactPerson}` : '',
+          q.contactNumber ? `Ph: ${q.contactNumber}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      ),
+    ],
     { header: true },
   );
 
@@ -577,6 +615,18 @@ export async function buildComparisonSheetPdf(
     'Final amount',
     quotations.map((q) => money(Number(q.finalAmount ?? q.totalAmount)).toFixed(2)),
     true,
+  );
+  summary(
+    'Contact person',
+    quotations.map((q) => q.contactPerson || '—'),
+  );
+  summary(
+    'Contact number',
+    quotations.map((q) => q.contactNumber || '—'),
+  );
+  summary(
+    'Address',
+    quotations.map((q) => q.address || '—'),
   );
   summary(
     'Payment terms',
@@ -957,7 +1007,7 @@ export async function buildPurchaseOrderXlsx(
     vendorName,
     vendorAddr,
     contactPerson ? `Contact Person: ${contactPerson}` : '',
-    contactNumber ? `Mobile: ${contactNumber}` : '',
+    contactNumber ? `Contact No.: ${contactNumber}` : '',
     vendorEmail ? `Email: ${vendorEmail}` : '',
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
@@ -1251,13 +1301,11 @@ export async function buildPurchaseOrderPdf(
     doc.on('error', reject);
   });
 
-  // Hard cap: never more than 2 pages (avoids empty trailing page 3)
-  let pageCount = 1;
-  const addPageOnce = () => {
-    if (pageCount >= 2) return false;
-    doc.addPage();
-    pageCount += 1;
-    return true;
+  const ensureSpace = (needed: number) => {
+    if (doc.y + needed > doc.page.height - 36) {
+      doc.addPage();
+      doc.y = 36;
+    }
   };
 
   const pageW = doc.page.width;
@@ -1336,6 +1384,7 @@ export async function buildPurchaseOrderPdf(
   doc.y = metaY + Math.max(metaLeft.length, metaRight.length) * 11 + 8;
 
   const sectionBar = (label: string) => {
+    ensureSpace(24);
     const y = doc.y;
     doc.rect(left, y, contentW, 16).fill('#0F766E');
     doc
@@ -1347,12 +1396,18 @@ export async function buildPurchaseOrderPdf(
   };
 
   sectionBar('DELIVERY / SHIPPING ADDRESS');
-  doc.fillColor('#0F172A').font('Helvetica').fontSize(9).text(shipTo || '—', left, doc.y, {
-    width: contentW,
-  });
-  doc.moveDown(0.6);
+  {
+    const shipText = shipTo || '—';
+    const shipH = doc.heightOfString(shipText, { width: contentW }) + 4;
+    ensureSpace(shipH + 8);
+    doc.fillColor('#0F172A').font('Helvetica').fontSize(9).text(shipText, left, doc.y, {
+      width: contentW,
+    });
+    doc.moveDown(0.6);
+  }
 
   const colHalf = contentW / 2 - 6;
+  ensureSpace(40);
   const blockY = doc.y;
   doc.rect(left, blockY, colHalf, 16).fill('#1E3A5F');
   doc
@@ -1370,8 +1425,8 @@ export async function buildPurchaseOrderPdf(
   const vendorLines = [
     vendorName,
     vendorAddr,
-    contactPerson ? `Contact: ${contactPerson}` : '',
-    contactNumber ? `Mobile: ${contactNumber}` : '',
+    contactPerson ? `Contact Person: ${contactPerson}` : '',
+    contactNumber ? `Contact No.: ${contactNumber}` : '',
     vendorEmail ? `Email: ${vendorEmail}` : '',
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
@@ -1380,11 +1435,16 @@ export async function buildPurchaseOrderPdf(
 
   const bodyY = blockY + 20;
   doc.fillColor('#0F172A').font('Helvetica').fontSize(8);
-  doc.text(vendorLines.join('\n'), left, bodyY, { width: colHalf });
-  const vendorH = doc.y - bodyY;
-  doc.text(billLines.join('\n'), left + colHalf + 12, bodyY, { width: colHalf });
-  const billH = doc.y - bodyY;
-  doc.y = bodyY + Math.max(vendorH, billH, 60) + 8;
+  const vendorText = vendorLines.join('\n') || '—';
+  const billText = billLines.join('\n') || '—';
+  const vendorH = doc.heightOfString(vendorText, { width: colHalf });
+  const billH = doc.heightOfString(billText, { width: colHalf });
+  const blockH = Math.max(vendorH, billH, 48);
+  ensureSpace(blockH + 28);
+  const startY = Math.max(doc.y, bodyY);
+  doc.text(vendorText, left, startY, { width: colHalf });
+  doc.text(billText, left + colHalf + 12, startY, { width: colHalf });
+  doc.y = startY + blockH + 8;
 
   doc
     .fillColor('#1E3A5F')
@@ -1416,10 +1476,14 @@ export async function buildPurchaseOrderPdf(
     { h: 'Total', w: 52 },
   ];
   const drawTableRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
-    // Allow at most one overflow page for line items (PO max 2 pages total)
-    if (doc.y > 700) addPageOnce();
+    doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7);
+    let h = opts?.header ? 16 : 14;
+    for (let i = 0; i < cols.length; i++) {
+      const needed = doc.heightOfString(String(cells[i] ?? ''), { width: cols[i].w - 4 }) + 8;
+      if (needed > h) h = needed;
+    }
+    ensureSpace(h + 4);
     const y = doc.y;
-    const h = opts?.header ? 16 : 14;
     let x = left;
     for (let i = 0; i < cols.length; i++) {
       const w = cols[i].w;
@@ -1433,7 +1497,8 @@ export async function buildPurchaseOrderPdf(
         .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
         .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7)
-        .text(cells[i] ?? '', x + 2, y + 4, { width: w - 4, height: h - 6, ellipsis: true });
+        .text(String(cells[i] ?? ''), x + 2, y + 3, { width: w - 4, height: h - 4 });
+      doc.y = y;
       x += w;
     }
     doc.y = y + h;
@@ -1483,17 +1548,14 @@ export async function buildPurchaseOrderPdf(
     );
   }
 
+  ensureSpace(40);
   doc
     .moveDown(0.3)
     .font('Helvetica-Oblique')
     .fontSize(8)
     .fillColor('#1E3A5F')
-    .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, {
-      width: contentW,
-      height: 24,
-      ellipsis: true,
-    });
-  doc.y += 20;
+    .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, { width: contentW });
+  doc.moveDown(0.4);
   doc
     .font('Helvetica')
     .fillColor('#B45309')
@@ -1501,86 +1563,51 @@ export async function buildPurchaseOrderPdf(
       'Note: Please mention our Purchase Order number on every invoice / challan / e-way bill.',
       left,
       doc.y,
-      { width: contentW, height: 18, ellipsis: true },
+      { width: contentW },
     );
-  doc.y += 16;
+  doc.moveDown(0.6);
 
-  // Keep PO within 2 pages: compact TnC + fixed signature footer on last page
-  const pageBottom = () => doc.page.height - 36;
-  const sigBlockH = 58;
-  const tnCCeiling = () => pageBottom() - sigBlockH - 6;
-
-  doc.moveDown(0.3);
-  // If TnC won't fit with signatures on this page, move to page 2 once
-  if (doc.y > tnCCeiling() - 40 && addPageOnce()) {
-    doc.y = 40;
-  }
+  ensureSpace(48);
   sectionBar('TERMS & CONDITIONS');
   doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5);
   for (let i = 0; i < terms.length; i++) {
     const line = `${i + 1}. ${terms[i]}`;
     const needed = doc.heightOfString(line, { width: contentW }) + 2;
-    if (doc.y + needed > tnCCeiling()) {
-      if (pageCount < 2 && addPageOnce()) {
-        doc.y = 40;
-        doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5);
-      } else {
-        // Truncate remaining terms — never create page 3
-        doc
-          .font('Helvetica-Oblique')
-          .fontSize(6)
-          .fillColor('#64748B')
-          .text(`… +${terms.length - i} more terms (see Excel / full TnC)`, left, doc.y, {
-            width: contentW,
-            height: 12,
-            ellipsis: true,
-          });
-        break;
-      }
-    }
+    ensureSpace(needed + 4);
     doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5).text(line, left, doc.y, {
       width: contentW,
-      height: needed,
-      ellipsis: true,
     });
     doc.y += needed;
   }
 
   if (po.remarks) {
     const rem = `Remarks: ${po.remarks}`;
-    const remH = doc.heightOfString(rem, { width: contentW });
-    if (doc.y + remH < tnCCeiling()) {
-      doc.moveDown(0.2).font('Helvetica-Oblique').fontSize(6.5).text(rem, left, doc.y, {
-        width: contentW,
-        height: remH,
-        ellipsis: true,
-      });
-    }
+    const remH = doc.heightOfString(rem, { width: contentW }) + 4;
+    ensureSpace(remH + 8);
+    doc.moveDown(0.2).font('Helvetica-Oblique').fontSize(6.5).text(rem, left, doc.y, {
+      width: contentW,
+    });
+    doc.y += remH;
   }
 
-  // Signature block anchored near bottom of current (last) page — never adds a page
-  let sigY = Math.max(doc.y + 12, pageBottom() - sigBlockH);
-  if (sigY + sigBlockH > pageBottom()) {
-    sigY = pageBottom() - sigBlockH;
-  }
+  ensureSpace(70);
+  const sigY = doc.y + 16;
   doc
     .font('Helvetica-Bold')
     .fontSize(8)
     .fillColor('#0F172A')
-    .text('Prepared / Checked By', left, sigY, { width: contentW / 2 - 8, height: 12 })
+    .text('Prepared / Checked By', left, sigY, { width: contentW / 2 - 8 })
     .text('Approved by Purchase Manager', left + contentW / 2, sigY, {
       width: contentW / 2,
       align: 'right',
-      height: 12,
     });
   doc
     .font('Helvetica')
     .fontSize(8)
-    .text('________________________', left, sigY + 28, { width: contentW / 2 - 8, height: 12 })
+    .text('________________________', left, sigY + 28, { width: contentW / 2 - 8 })
     .text('________________________', left + contentW / 2, sigY + 28, {
       width: contentW / 2,
       align: 'right',
-      height: 12,
     });
 
   doc.end();

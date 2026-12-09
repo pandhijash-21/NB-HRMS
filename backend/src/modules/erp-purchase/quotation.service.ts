@@ -27,7 +27,42 @@ const dateOnly = (v: unknown) => {
 const dec = (n: number) => new Prisma.Decimal(n);
 
 const quoteInclude = {
-  vendor: { select: { id: true, name: true, contractorTypeCode: true } },
+  vendor: {
+    select: {
+      id: true,
+      name: true,
+      contractorTypeCode: true,
+      contactPerson: true,
+      phone: true,
+      email: true,
+      mobileNo: true,
+      alternateMobileNo: true,
+      locations: {
+        orderBy: { sortOrder: 'asc' as const },
+        take: 1,
+        select: {
+          address1: true,
+          address2: true,
+          cityCode: true,
+          stateCode: true,
+          postCode: true,
+          gstNo: true,
+          panNo: true,
+        },
+      },
+      contacts: {
+        orderBy: { sortOrder: 'asc' as const },
+        take: 1,
+        select: {
+          name: true,
+          mobileNo: true,
+          alternateMobileNo: true,
+          email: true,
+          designation: true,
+        },
+      },
+    },
+  },
   selectedBy: {
     select: {
       id: true,
@@ -46,6 +81,52 @@ const quoteInclude = {
     },
   },
 } satisfies Prisma.ErpPurchaseQuotationInclude;
+
+function vendorContactDetails(
+  vendor: {
+    contactPerson?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    mobileNo?: string | null;
+    alternateMobileNo?: string | null;
+    locations?: Array<{
+      address1?: string | null;
+      address2?: string | null;
+      cityCode?: string | null;
+      stateCode?: string | null;
+      postCode?: string | null;
+    }> | null;
+    contacts?: Array<{
+      name?: string | null;
+      mobileNo?: string | null;
+      alternateMobileNo?: string | null;
+      email?: string | null;
+    }> | null;
+  } | null | undefined,
+  quotationAddress?: string | null,
+  quotationEmail?: string | null,
+) {
+  const loc = vendor?.locations?.[0];
+  const contact = vendor?.contacts?.[0];
+  const addressFromLoc = loc
+    ? [loc.address1, loc.address2, loc.cityCode, loc.stateCode, loc.postCode]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+  const contactPerson =
+    str(vendor?.contactPerson) || str(contact?.name) || null;
+  const contactNumber =
+    str(vendor?.mobileNo) ||
+    str(vendor?.phone) ||
+    str(vendor?.alternateMobileNo) ||
+    str(contact?.mobileNo) ||
+    str(contact?.alternateMobileNo) ||
+    null;
+  const email =
+    str(vendor?.email) || str(contact?.email) || str(quotationEmail) || null;
+  const address = str(quotationAddress) || str(addressFromLoc) || null;
+  return { contactPerson, contactNumber, email, address };
+}
 
 function mapEmployeeName(e: {
   id: number;
@@ -195,6 +276,7 @@ function parseCommercial(body: Record<string, unknown>, subtotal: number) {
 function serializeQuote(
   row: Prisma.ErpPurchaseQuotationGetPayload<{ include: typeof quoteInclude }>,
 ) {
+  const contact = vendorContactDetails(row.vendor, row.address, row.vendorEmail);
   return {
     ...row,
     totalAmount: Number(row.totalAmount),
@@ -207,6 +289,11 @@ function serializeQuote(
     igstAmount: Number(row.igstAmount),
     freightAmount: Number(row.freightAmount),
     rating: row.rating != null ? Number(row.rating) : null,
+    contactPerson: contact.contactPerson,
+    contactNumber: contact.contactNumber,
+    contactEmail: contact.email,
+    /** Resolved address: quotation address, else vendor location */
+    resolvedAddress: contact.address,
     selectedBy: mapEmployeeName(row.selectedBy),
     purchaseOrder: row.purchaseOrder
       ? {

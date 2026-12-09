@@ -1,9 +1,9 @@
 -- Shared table: CRM selects which employees are NB Hub admins.
--- Historical: originally keyed by employees.id. Later migration switches to employee_code.
+-- Keyed by employee_code (employee_general_info.employee_code), never by employees.id.
 -- Do NOT use this table's UUID "id" for login / isHubAdmin checks.
 CREATE TABLE IF NOT EXISTS "app2_hub_admins" (
   "id"            TEXT PRIMARY KEY,
-  "employee_id"   INTEGER NOT NULL,
+  "employee_code" TEXT NOT NULL,
   "user_id"       TEXT,
   "email"         TEXT NOT NULL,
   "full_name"     TEXT,
@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS "app2_hub_admins" (
   "updated_at"    TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS "app2_hub_admins_employee_id_key"
-  ON "app2_hub_admins"("employee_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "app2_hub_admins_employee_code_key"
+  ON "app2_hub_admins"("employee_code");
 
 CREATE INDEX IF NOT EXISTS "app2_hub_admins_email_idx"
   ON "app2_hub_admins"(lower("email"));

@@ -185,6 +185,49 @@ function autoPriorityCode(
 }
 
 export const purchaseService = {
+  /** Active employees with phone for PO store-contact picker. */
+  async listEmployeesForStoreContact() {
+    const rows = await prisma.employee.findMany({
+      where: {
+        status: 'ACTIVE',
+        generalInfo: { isNot: null },
+      },
+      select: {
+        id: true,
+        generalInfo: { select: { fullName: true, employeeCode: true } },
+        addresses: {
+          select: { addressType: true, mobileNo: true, phoneNo: true },
+        },
+      },
+    });
+    return rows
+      .map((e) => {
+        const local = e.addresses.find((a) => a.addressType === 'LOCAL');
+        const any = e.addresses[0];
+        const phone =
+          str(local?.mobileNo) ||
+          str(local?.phoneNo) ||
+          str(any?.mobileNo) ||
+          str(any?.phoneNo) ||
+          null;
+        const name = str(e.generalInfo?.fullName);
+        if (!name) return null;
+        return {
+          id: e.id,
+          fullName: name,
+          employeeCode: e.generalInfo?.employeeCode ?? null,
+          phone,
+          displayLabel: [name, e.generalInfo?.employeeCode, phone].filter(Boolean).join(' · '),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) =>
+        String(a!.fullName).localeCompare(String(b!.fullName), undefined, {
+          sensitivity: 'base',
+        }),
+      );
+  },
+
   async getSettings() {
     const settingsInclude = {
       defaultApprover: {
@@ -424,6 +467,9 @@ export const purchaseService = {
       termsAndConditions: parseTerms(po.termsAndConditions),
       shippingAddress: po.shippingAddress ?? null,
       billingAddress: po.billingAddress ?? null,
+      storeContactName: po.storeContactName ?? null,
+      storeContactPhone: po.storeContactPhone ?? null,
+      storeContactEmployeeId: po.storeContactEmployeeId ?? null,
       vendor: po.vendor
         ? {
             id: po.vendor.id,
@@ -590,6 +636,8 @@ export const purchaseService = {
         termsAndConditions: po.termsAndConditions,
         shippingAddress: po.shippingAddress ?? null,
         billingAddress: po.billingAddress ?? null,
+        storeContactName: po.storeContactName ?? null,
+        storeContactPhone: po.storeContactPhone ?? null,
       },
       quotation: po.quotation
         ? {

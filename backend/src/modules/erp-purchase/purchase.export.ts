@@ -732,6 +732,8 @@ export type PoExportInput = {
     termsAndConditions?: unknown;
     shippingAddress?: string | null;
     billingAddress?: string | null;
+    storeContactName?: string | null;
+    storeContactPhone?: string | null;
   };
   quotation?: {
     quotationNo?: string | null;
@@ -1056,14 +1058,22 @@ export async function buildPurchaseOrderXlsx(
     ws.getCell(row, c).border = thinBorder;
   }
   row += 1;
-  ws.mergeCells(row, 1, row + 1, 10);
-  ws.getCell(row, 1).value = shipTo;
+  const storeContactLine = [
+    po.storeContactName ? `Store contact: ${po.storeContactName}` : '',
+    po.storeContactPhone ? `Ph: ${po.storeContactPhone}` : '',
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+  const shipBlock = [shipTo, storeContactLine].filter(Boolean).join('\n');
+  ws.mergeCells(row, 1, row + 2, 10);
+  ws.getCell(row, 1).value = shipBlock;
   ws.getCell(row, 1).alignment = { wrapText: true, vertical: 'top' };
   ws.getCell(row, 1).font = { size: 10 };
-  boxRange(ws, row, 1, row + 1, 10);
+  boxRange(ws, row, 1, row + 2, 10);
   ws.getRow(row).height = 18;
   ws.getRow(row + 1).height = 18;
-  row += 3;
+  ws.getRow(row + 2).height = 18;
+  row += 4;
 
   // To (agency) | Billing
   const addrStart = row;
@@ -1504,10 +1514,16 @@ export async function buildPurchaseOrderPdf(
 
   sectionBar('DELIVERY / SHIPPING ADDRESS');
   {
-    const shipText = shipTo || '—';
+    const storeContactLine = [
+      po.storeContactName ? `Store contact: ${po.storeContactName}` : '',
+      po.storeContactPhone ? `Ph: ${po.storeContactPhone}` : '',
+    ]
+      .filter(Boolean)
+      .join('  ·  ');
+    const shipText = [shipTo || '—', storeContactLine].filter(Boolean).join('\n');
     const shipH = doc.heightOfString(shipText, { width: contentW }) + 4;
     ensureSpace(shipH + 8);
-    doc.fillColor('#0F172A').font('Helvetica').fontSize(9).text(shipText, left, doc.y, {
+    doc.fillColor(BRAND.textHex).font('Helvetica').fontSize(9).text(shipText, left, doc.y, {
       width: contentW,
     });
     doc.moveDown(0.6);

@@ -3285,6 +3285,10 @@ model ErpPurchaseOrder {
   shippingAddress     String?                @map("shipping_address") @db.Text
   /// Per-PO billing address (editable by CS approver before print).
   billingAddress      String?                @map("billing_address") @db.Text
+  /// Site / store contact on the PO (chosen when selecting CS winner).
+  storeContactName       String?  @map("store_contact_name")
+  storeContactPhone      String?  @map("store_contact_phone")
+  storeContactEmployeeId Int?     @map("store_contact_employee_id")
   cgstRate            Decimal?               @default(9) @map("cgst_rate") @db.Decimal(6, 2)
   sgstRate            Decimal?               @default(9) @map("sgst_rate") @db.Decimal(6, 2)
   remarks             String?                @db.Text

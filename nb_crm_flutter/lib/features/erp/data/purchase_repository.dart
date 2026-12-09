@@ -254,10 +254,34 @@ class PurchaseRepository {
     );
   }
 
-  Future<Map<String, dynamic>> selectQuotation(String id) {
+  Future<List<Map<String, dynamic>>> listEmployeesForStoreContact() {
+    return _dio.getEnvelope(
+      'erp/purchase/employees-for-store-contact',
+      parse: (raw) {
+        if (raw is! List) return <Map<String, dynamic>>[];
+        return raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> selectQuotation(
+    String id, {
+    String? storeContactName,
+    String? storeContactPhone,
+    int? storeContactEmployeeId,
+  }) {
     return _dio.postEnvelope(
       'erp/purchase/quotations/$id/select',
-      data: const {},
+      data: {
+        if (storeContactName != null && storeContactName.trim().isNotEmpty)
+          'storeContactName': storeContactName.trim(),
+        if (storeContactPhone != null && storeContactPhone.trim().isNotEmpty)
+          'storeContactPhone': storeContactPhone.trim(),
+        if (storeContactEmployeeId != null) 'storeContactEmployeeId': storeContactEmployeeId,
+      },
       parse: (raw) => Map<String, dynamic>.from(raw as Map),
     );
   }

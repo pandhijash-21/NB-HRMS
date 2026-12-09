@@ -589,8 +589,13 @@ export const quotationService = {
   /**
    * CS approval: select winning quotation → create final OPEN PO with rates.
    * Actor must match settings.csApproverEmployeeId.
+   * Optional body: storeContactName, storeContactPhone, storeContactEmployeeId.
    */
-  async selectAndCreatePo(quotationId: string, actorEmployeeId?: number) {
+  async selectAndCreatePo(
+    quotationId: string,
+    actorEmployeeId?: number,
+    body: Record<string, unknown> = {},
+  ) {
     const settings = await prisma.erpPurchaseSettings.findUnique({ where: { key: 'DEFAULT' } });
     if (!settings?.csApproverEmployeeId) {
       throw new Error('Comparison Sheet approver is not configured in Purchase settings');
@@ -685,6 +690,35 @@ export const quotationService = {
       .filter(Boolean)
       .join('\n');
 
+    let storeContactName = str(body.storeContactName);
+    let storeContactPhone = str(body.storeContactPhone);
+    const storeContactEmployeeId = num(body.storeContactEmployeeId);
+    if (storeContactEmployeeId != null) {
+      const emp = await prisma.employee.findUnique({
+        where: { id: storeContactEmployeeId },
+        select: {
+          generalInfo: { select: { fullName: true } },
+          addresses: {
+            where: { addressType: 'LOCAL' },
+            take: 1,
+            select: { mobileNo: true, phoneNo: true },
+          },
+        },
+      });
+      if (emp) {
+        if (!storeContactName) {
+          storeContactName = str(emp.generalInfo?.fullName);
+        }
+        if (!storeContactPhone) {
+          const addr = emp.addresses[0];
+          storeContactPhone = str(addr?.mobileNo) || str(addr?.phoneNo);
+        }
+      }
+    }
+    if (!storeContactName) {
+      throw new Error('Store contact person name is required');
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       await tx.erpPurchaseQuotation.update({
         where: { id: quotationId },
@@ -720,6 +754,9 @@ export const quotationService = {
           termsAndConditions: terms,
           shippingAddress: defaultShipping || null,
           billingAddress: defaultBilling || null,
+          storeContactName,
+          storeContactPhone,
+          storeContactEmployeeId,
           cgstRate: poCgst,
           sgstRate: poSgst,
           remarks: [

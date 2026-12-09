@@ -277,6 +277,19 @@ purchaseRouter.post(
   },
 );
 
+purchaseRouter.get(
+  '/employees-for-store-contact',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (_req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.listEmployeesForStoreContact()));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
 purchaseRouter.post(
   '/quotations/:id/select',
   requireAuth,
@@ -284,7 +297,9 @@ purchaseRouter.post(
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);
-      return res.json(ok(await quotationService.selectAndCreatePo(p(req.params.id), employeeId)));
+      return res.json(
+        ok(await quotationService.selectAndCreatePo(p(req.params.id), employeeId, req.body ?? {})),
+      );
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
     }

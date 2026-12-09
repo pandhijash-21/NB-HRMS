@@ -85,6 +85,7 @@ purchaseRouter.get(
         docDate,
         settings.fyStartMonth ?? 4,
         settings.fyStartDay ?? 1,
+        settings.docSequenceStart ?? 1,
       );
       return res.json(ok(preview));
     } catch (e: unknown) {

@@ -12,6 +12,7 @@ class ErpPurchaseSettings {
     this.vendorPortalAutoEmail = false,
     this.fyStartMonth = 4,
     this.fyStartDay = 1,
+    this.docSequenceStart = 1,
     this.financialYear,
     this.financialYearCode,
     this.documentNumberResetDate,
@@ -32,11 +33,13 @@ class ErpPurchaseSettings {
   final bool vendorPortalAutoEmail;
   final int fyStartMonth;
   final int fyStartDay;
+  /// First PR/PO number per project+FY (1 → 0001).
+  final int docSequenceStart;
   /// e.g. 2026-2027
   final String? financialYear;
-  /// e.g. 202627
+  /// e.g. 2026-27
   final String? financialYearCode;
-  /// Current FY reset date display e.g. 01-04-2026
+  /// Current FY reset date display e.g. 01 Apr 2026
   final String? documentNumberResetDate;
   final String? nextDocumentNumberResetDate;
 
@@ -63,6 +66,7 @@ class ErpPurchaseSettings {
       vendorPortalAutoEmail: json['vendorPortalAutoEmail'] == true,
       fyStartMonth: int.tryParse('${json['fyStartMonth'] ?? 4}') ?? 4,
       fyStartDay: int.tryParse('${json['fyStartDay'] ?? 1}') ?? 1,
+      docSequenceStart: int.tryParse('${json['docSequenceStart'] ?? 1}') ?? 1,
       financialYear: json['financialYear']?.toString(),
       financialYearCode: json['financialYearCode']?.toString(),
       documentNumberResetDate: json['documentNumberResetDate']?.toString(),
@@ -418,6 +422,7 @@ class ErpPurchaseQuotation {
     this.freightGstApplicable = false,
     this.paymentTerms,
     this.deliveryDays,
+    this.warrantyMonths,
     this.rating,
     this.comparisonRank,
     required this.status,
@@ -453,6 +458,7 @@ class ErpPurchaseQuotation {
   final bool freightGstApplicable;
   final String? paymentTerms;
   final int? deliveryDays;
+  final int? warrantyMonths;
   final double? rating;
   /// Auto CS rank from final amount (L1 / L2-A …). Null when outside top 3 tiers.
   final String? comparisonRank;
@@ -499,6 +505,9 @@ class ErpPurchaseQuotation {
       deliveryDays: json['deliveryDays'] == null
           ? null
           : int.tryParse('${json['deliveryDays']}'),
+      warrantyMonths: json['warrantyMonths'] == null
+          ? null
+          : int.tryParse('${json['warrantyMonths']}'),
       rating: json['rating'] == null ? null : double.tryParse('${json['rating']}'),
       comparisonRank: json['comparisonRank']?.toString(),
       status: json['status']?.toString() ?? 'DRAFT',

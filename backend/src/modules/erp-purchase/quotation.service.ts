@@ -236,6 +236,9 @@ function parseCommercial(body: Record<string, unknown>, subtotal: number) {
   const deliveryDaysRaw = num(body.deliveryDays);
   const deliveryDays =
     deliveryDaysRaw == null ? null : Math.max(0, Math.floor(deliveryDaysRaw));
+  const warrantyRaw = num(body.warrantyMonths ?? body.warranty_months);
+  const warrantyMonths =
+    warrantyRaw == null ? null : Math.max(0, Math.floor(warrantyRaw));
   const ratingRaw = num(body.rating);
   const rating =
     ratingRaw == null ? null : Math.min(5, Math.max(0, round2(ratingRaw)));
@@ -267,6 +270,7 @@ function parseCommercial(body: Record<string, unknown>, subtotal: number) {
     freightGstApplicable: freightMode === 'EXCLUSIVE' ? freightGstApplicable : false,
     paymentTerms: str(body.paymentTerms),
     deliveryDays,
+    warrantyMonths,
     rating: rating == null ? null : dec(rating),
     totalAmount: dec(totals.totalAmount),
     finalAmount: dec(totals.finalAmount),
@@ -502,7 +506,17 @@ export const quotationService = {
         body.freightAmount !== undefined ? body.freightAmount : existing.freightAmount,
       paymentTerms: body.paymentTerms !== undefined ? body.paymentTerms : existing.paymentTerms,
       deliveryDays: body.deliveryDays !== undefined ? body.deliveryDays : existing.deliveryDays,
+      warrantyMonths:
+        body.warrantyMonths !== undefined
+          ? body.warrantyMonths
+          : body.warranty_months !== undefined
+            ? body.warranty_months
+            : existing.warrantyMonths,
       rating: body.rating !== undefined ? body.rating : existing.rating,
+      freightGstApplicable:
+        body.freightGstApplicable !== undefined
+          ? body.freightGstApplicable
+          : existing.freightGstApplicable,
     };
     const commercial = parseCommercial(commercialBody, subtotal);
 
@@ -711,7 +725,13 @@ export const quotationService = {
           remarks: [
             `Created from quotation ${quote.quotationNo} (CS approved)`,
             quote.paymentTerms ? `Payment: ${quote.paymentTerms}` : null,
-            quote.deliveryDays != null ? `Delivery: ${quote.deliveryDays} day(s)` : null,
+            quote.deliveryDays != null
+              ? `Delivery / Work Period: ${quote.deliveryDays} day(s)`
+              : null,
+            quote.warrantyMonths != null
+              ? `Warranty: ${quote.warrantyMonths} month(s)`
+              : null,
+            quote.remarks ? `Vendor remarks: ${quote.remarks}` : null,
             quote.freightMode === 'EXCLUSIVE' && Number(quote.freightAmount) > 0
               ? `Freight (extra): ${Number(quote.freightAmount)}`
               : null,
@@ -872,6 +892,7 @@ export const quotationService = {
         now,
         settings?.fyStartMonth ?? 4,
         settings?.fyStartDay ?? 1,
+        (settings as { docSequenceStart?: number } | null)?.docSequenceStart ?? 1,
       );
       const poNumber = prNumberToPoNumber(prNumber);
       const quotationNo = `QT-${prNumber.replace(/\//g, '-')}-01`;
@@ -957,7 +978,10 @@ export const quotationService = {
           remarks: [
             'Direct PO (auto-approved)',
             `Payment: ${paymentTerms}`,
-            `Delivery: ${commercial.deliveryDays} day(s)`,
+            `Delivery / Work Period: ${commercial.deliveryDays} day(s)`,
+            commercial.warrantyMonths != null
+              ? `Warranty: ${commercial.warrantyMonths} month(s)`
+              : null,
             commercial.freightMode === 'EXCLUSIVE' && Number(commercial.freightAmount) > 0
               ? `Freight (extra): ${Number(commercial.freightAmount)}`
               : null,

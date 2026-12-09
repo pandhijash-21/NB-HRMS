@@ -28,6 +28,7 @@ class PurchaseRepository {
     bool? vendorPortalAutoEmail,
     int? fyStartMonth,
     int? fyStartDay,
+    int? docSequenceStart,
     bool updatePrApprover = false,
     bool updateCsApprover = false,
     bool updateDefaultPoTerms = false,
@@ -52,6 +53,7 @@ class PurchaseRepository {
         if (updateFinancialYear) ...{
           'fyStartMonth': fyStartMonth,
           'fyStartDay': fyStartDay,
+          if (docSequenceStart != null) 'docSequenceStart': docSequenceStart,
         },
       },
       parse: (raw) => ErpPurchaseSettings.fromJson(Map<String, dynamic>.from(raw as Map)),

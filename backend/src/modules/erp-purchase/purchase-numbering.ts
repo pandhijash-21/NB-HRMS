@@ -1,15 +1,15 @@
 /**
  * Purchase document numbering + Indian FY helpers.
  *
- * Format: {PROJECT_CODE}/{PR|PO}/{####}/{MM}-{YYYYEE}
- * Example: NBLT/PR/0001/12-202627  (Dec, FY 2026-27)
+ * Format: {PROJECT_CODE}/{PR|PO}/{####}/{MM}-{YYYY-YY}
+ * Example: NBLT/PR/0001/12-2026-27  (Dec, FY 2026-27)
  */
 
 export type FinancialYearInfo = {
   /** Calendar year when FY starts (e.g. 2026 for Apr 2026–Mar 2027) */
   startYear: number;
   endYear: number;
-  /** Compact code used in document numbers: 202627 */
+  /** Code used in document numbers: 2026-27 */
   code: string;
   /** Display label: 2026-2027 */
   label: string;
@@ -20,6 +20,26 @@ export type FinancialYearInfo = {
   /** Next reset date (start of following FY) */
   nextResetDate: Date;
 };
+
+const MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/** e.g. 01 Apr 2026 */
+export function formatDisplayDate(d: Date): string {
+  return `${pad2(d.getDate())} ${MONTH_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+}
 
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -71,7 +91,7 @@ export function resolveFinancialYear(
   const nextResetDate = new Date(endYear, month - 1, day);
   const endDate = new Date(nextResetDate.getTime() - 24 * 60 * 60 * 1000);
 
-  const code = `${startYear}${String(endYear).slice(-2)}`;
+  const code = `${startYear}-${String(endYear).slice(-2)}`;
   const label = `${startYear}-${endYear}`;
 
   return { startYear, endYear, code, label, startDate, endDate, nextResetDate };

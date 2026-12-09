@@ -56,6 +56,46 @@ function money(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** Vendor title like "Darsh Corporation - Jigarbhai - 9998982103" — no separate contact rows. */
+function formatVendorTitle(
+  name: string,
+  contactPerson?: string | null,
+  contactNumber?: string | null,
+): string {
+  const parts = [String(name || '').trim()];
+  const person = String(contactPerson || '').trim();
+  const phone = String(contactNumber || '').trim();
+  if (person && !parts[0].toLowerCase().includes(person.toLowerCase())) {
+    parts.push(person);
+  }
+  if (phone && !parts.join(' ').includes(phone)) {
+    parts.push(phone);
+  }
+  return parts.filter(Boolean).join(' - ');
+}
+
+/** NB HUB / CRM brand — matches Flutter AppColors (bronze + charcoal / blue). */
+const BRAND = {
+  navy: 'FF212F3D',
+  navyHex: '#212F3D',
+  gold: 'FFC5A059',
+  goldHex: '#C5A059',
+  goldDark: 'FFA37F3E',
+  soft: 'FFF4F4F4',
+  softBand: 'FFF8F1E3',
+  final: 'FFE8F5E9',
+  text: 'FF334155',
+  textHex: '#334155',
+  muted: 'FF64748B',
+  mutedHex: '#64748B',
+  border: 'FFE0E0E0',
+  borderHex: '#E0E0E0',
+  white: 'FFFFFFFF',
+  whiteHex: '#FFFFFF',
+  teal: 'FF0F766E',
+  tealHex: '#0F766E',
+} as const;
+
 const ONES = [
   '',
   'One',
@@ -148,11 +188,15 @@ export type CsExportInput = {
     freightAmount?: number | null;
     paymentTerms?: string | null;
     deliveryDays?: number | null;
+    warrantyMonths?: number | null;
+    remarks?: string | null;
     rating?: string | number | null;
+    comparisonRank?: string | null;
     contactPerson?: string | null;
     contactNumber?: string | null;
     contactEmail?: string | null;
     address?: string | null;
+    panNo?: string | null;
     lines: Array<{
       purchaseRequestLineId?: string | null;
       itemName: string;
@@ -203,32 +247,36 @@ export async function buildComparisonSheetXlsx(
   }
 
   const colCount = 1 + Math.max(quotations.length, 1);
-  const navy = 'FF1E3A5F';
   const headerFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: navy },
+    fgColor: { argb: BRAND.navy },
+  };
+  const goldFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: BRAND.gold },
   };
   const altFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: 'FFF1F5F9' },
+    fgColor: { argb: BRAND.soft },
   };
   const summaryFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: 'FFE2E8F0' },
+    fgColor: { argb: BRAND.softBand },
   };
   const finalFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: 'FFDCFCE7' },
+    fgColor: { argb: BRAND.final },
   };
   const thin: Partial<ExcelJS.Borders> = {
-    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    top: { style: 'thin', color: { argb: BRAND.border } },
+    left: { style: 'thin', color: { argb: BRAND.border } },
+    bottom: { style: 'thin', color: { argb: BRAND.border } },
+    right: { style: 'thin', color: { argb: BRAND.border } },
   };
 
   const wb = new ExcelJS.Workbook();
@@ -241,7 +289,7 @@ export async function buildComparisonSheetXlsx(
   ws.mergeCells(1, 1, 1, colCount);
   const title = ws.getCell(1, 1);
   title.value = 'COMPARISON SHEET';
-  title.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
+  title.font = { bold: true, size: 16, color: { argb: BRAND.white } };
   title.fill = headerFill;
   title.alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 28;
@@ -254,7 +302,8 @@ export async function buildComparisonSheetXlsx(
   ]
     .filter(Boolean)
     .join('   |   ');
-  ws.getCell(2, 1).font = { size: 10, color: { argb: 'FF334155' } };
+  ws.getCell(2, 1).font = { size: 10, color: { argb: BRAND.text }, bold: true };
+  ws.getCell(2, 1).fill = goldFill;
   ws.getCell(2, 1).alignment = { vertical: 'middle' };
   ws.getRow(2).height = 20;
 
@@ -263,17 +312,11 @@ export async function buildComparisonSheetXlsx(
   const headerRow = ws.getRow(5);
   headerRow.values = [
     'Item / Qty',
-    ...quotations.map((q) => {
-      const bits = [
-        q.vendorName,
-        `(${q.quotationNo})`,
-        q.contactPerson ? `Contact: ${q.contactPerson}` : '',
-        q.contactNumber ? `Ph: ${q.contactNumber}` : '',
-      ].filter(Boolean);
-      return bits.join('\n');
-    }),
+    ...quotations.map((q) =>
+      `${formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)}\n(${q.quotationNo})`,
+    ),
   ];
-  headerRow.height = 52;
+  headerRow.height = 44;
   for (let c = 1; c <= colCount; c++) {
     const cell = headerRow.getCell(c);
     cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
@@ -369,36 +412,49 @@ export async function buildComparisonSheetXlsx(
   );
 
   pushSummary(
-    'Contact person',
-    quotations.map((q) => q.contactPerson ?? ''),
-  );
-  pushSummary(
-    'Contact number',
-    quotations.map((q) => q.contactNumber ?? ''),
+    'Email',
+    quotations.map((q) => q.contactEmail ?? ''),
   );
   pushSummary(
     'Address',
     quotations.map((q) => q.address ?? ''),
   );
   pushSummary(
+    'GST No.',
+    quotations.map((q) => q.gstNo ?? ''),
+  );
+  pushSummary(
+    'PAN',
+    quotations.map((q) => q.panNo ?? ''),
+  );
+  pushSummary(
     'Payment terms',
     quotations.map((q) => q.paymentTerms ?? ''),
   );
   pushSummary(
-    'Delivery (days)',
+    'Delivery Day(s) / Work Period',
     quotations.map((q) => q.deliveryDays ?? ''),
   );
   pushSummary(
-    'Rating',
+    'Warranty (months)',
+    quotations.map((q) => q.warrantyMonths ?? ''),
+  );
+  pushSummary(
+    'CS Rank',
+    quotations.map((q) => q.comparisonRank ?? ''),
+    { fill: summaryFill, bold: true },
+  );
+  pushSummary(
+    'Vendor rating',
     quotations.map((q) => q.rating ?? ''),
+  );
+  pushSummary(
+    'Vendor remarks',
+    quotations.map((q) => q.remarks ?? ''),
   );
   pushSummary(
     'Status',
     quotations.map((q) => q.status),
-  );
-  pushSummary(
-    'GST No.',
-    quotations.map((q) => q.gstNo ?? ''),
   );
 
   ws.getColumn(1).width = 42;
@@ -489,15 +545,17 @@ export async function buildComparisonSheetPdf(
     }
   }
 
+  doc.rect(left, 28, contentW, 26).fill(BRAND.navyHex);
   doc
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(16)
-    .text('COMPARISON SHEET', left, 36, { width: contentW - 80, align: 'center' });
+    .text('COMPARISON SHEET', left, 34, { width: contentW - 80, align: 'center' });
+  doc.rect(left, 54, contentW, 18).fill(BRAND.goldHex);
   doc
-    .font('Helvetica')
+    .font('Helvetica-Bold')
     .fontSize(9)
-    .fillColor('#334155')
+    .fillColor(BRAND.navyHex)
     .text(
       [
         `PR No.: ${pr.prNumber}`,
@@ -507,10 +565,10 @@ export async function buildComparisonSheetPdf(
         .filter(Boolean)
         .join('  |  '),
       left,
-      doc.y + 4,
+      58,
       { width: contentW, align: 'center' },
     );
-  doc.moveDown(0.8);
+  doc.y = 80;
 
   const itemW = 160;
   const vendorW = Math.max(90, (contentW - itemW) / Math.max(quotations.length, 1));
@@ -533,12 +591,12 @@ export async function buildComparisonSheetPdf(
     for (let i = 0; i < cells.length; i++) {
       const w = colW[i] ?? 80;
       doc.rect(x, drawY, w, rowH).fillAndStroke(
-        opts?.header ? '#1E3A5F' : opts?.total ? '#DCFCE7' : '#FFFFFF',
-        '#94A3B8',
+        opts?.header ? BRAND.navyHex : opts?.total ? '#E8F5E9' : BRAND.whiteHex,
+        BRAND.borderHex,
       );
       // height matches measured rowH so wrap fits; reset y so sibling cells stay aligned
       doc
-        .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
+        .fillColor(opts?.header ? BRAND.whiteHex : BRAND.textHex)
         .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7.5)
         .text(String(cells[i] ?? ''), x + 3, drawY + 4, {
@@ -556,15 +614,9 @@ export async function buildComparisonSheetPdf(
   drawRow(
     [
       'Item / Qty',
-      ...quotations.map((q) =>
-        [
-          q.vendorName,
-          `(${q.quotationNo})`,
-          q.contactPerson ? `Contact: ${q.contactPerson}` : '',
-          q.contactNumber ? `Ph: ${q.contactNumber}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
+      ...quotations.map(
+        (q) =>
+          `${formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)}\n(${q.quotationNo})`,
       ),
     ],
     { header: true },
@@ -617,24 +669,45 @@ export async function buildComparisonSheetPdf(
     true,
   );
   summary(
-    'Contact person',
-    quotations.map((q) => q.contactPerson || '—'),
-  );
-  summary(
-    'Contact number',
-    quotations.map((q) => q.contactNumber || '—'),
+    'Email',
+    quotations.map((q) => q.contactEmail || '—'),
   );
   summary(
     'Address',
     quotations.map((q) => q.address || '—'),
   );
   summary(
+    'GST No.',
+    quotations.map((q) => q.gstNo || '—'),
+  );
+  summary(
+    'PAN',
+    quotations.map((q) => q.panNo || '—'),
+  );
+  summary(
     'Payment terms',
     quotations.map((q) => q.paymentTerms || '—'),
   );
   summary(
-    'Delivery (days)',
+    'Delivery Day(s) / Work Period',
     quotations.map((q) => (q.deliveryDays != null ? String(q.deliveryDays) : '—')),
+  );
+  summary(
+    'Warranty (months)',
+    quotations.map((q) => (q.warrantyMonths != null ? String(q.warrantyMonths) : '—')),
+  );
+  summary(
+    'CS Rank',
+    quotations.map((q) => q.comparisonRank || '—'),
+    true,
+  );
+  summary(
+    'Vendor rating',
+    quotations.map((q) => (q.rating != null && q.rating !== '' ? String(q.rating) : '—')),
+  );
+  summary(
+    'Vendor remarks',
+    quotations.map((q) => q.remarks || '—'),
   );
   summary(
     'Status',
@@ -669,6 +742,9 @@ export type PoExportInput = {
     vendorName?: string | null;
     paymentTerms?: string | null;
     deliveryDays?: number | null;
+    warrantyMonths?: number | null;
+    remarks?: string | null;
+    rating?: number | null;
     gstMode?: string | null;
     gstTaxType?: string | null;
     cgstRate?: number | null;
@@ -766,10 +842,10 @@ function loadLogoBuffer(): Buffer | null {
 }
 
 const thinBorder: Partial<ExcelJS.Borders> = {
-  top: { style: 'thin', color: { argb: 'FF334155' } },
-  left: { style: 'thin', color: { argb: 'FF334155' } },
-  bottom: { style: 'thin', color: { argb: 'FF334155' } },
-  right: { style: 'thin', color: { argb: 'FF334155' } },
+  top: { style: 'thin', color: { argb: BRAND.navy } },
+  left: { style: 'thin', color: { argb: BRAND.navy } },
+  bottom: { style: 'thin', color: { argb: BRAND.navy } },
+  right: { style: 'thin', color: { argb: BRAND.navy } },
 };
 
 function boxRange(ws: ExcelJS.Worksheet, r1: number, c1: number, r2: number, c2: number) {
@@ -821,6 +897,7 @@ export async function buildPurchaseOrderXlsx(
   const contactPerson = input.vendor?.contactPerson || '';
   const contactNumber =
     input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
+  const vendorTitle = formatVendorTitle(vendorName, contactPerson, contactNumber);
   const vendorEmail = input.vendor?.email || '';
   const shipTo =
     (po.shippingAddress || '').trim() ||
@@ -830,6 +907,9 @@ export async function buildPurchaseOrderXlsx(
   const paymentTerms =
     q?.paymentTerms || input.vendor?.paymentTerms || '';
   const deliveryDays = q?.deliveryDays;
+  const warrantyMonths = q?.warrantyMonths;
+  const vendorRemarks = q?.remarks || '';
+  const vendorRating = q?.rating;
   const billingOverride = (po.billingAddress || '').trim();
   const billLines = billingOverride
     ? billingOverride.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -871,15 +951,15 @@ export async function buildPurchaseOrderXlsx(
     { width: 14 },
   ];
 
-  const navy = 'FF1E3A5F';
-  const teal = 'FF0F766E';
-  const soft = 'FFF1F5F9';
+  const navy = BRAND.navy;
+  const teal = BRAND.gold;
+  const soft = BRAND.soft;
   const headerFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navy } };
   const bandFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: soft } };
   const totalFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: 'FFDBEAFE' },
+    fgColor: { argb: BRAND.softBand },
   };
 
   // ── Header: company (L) · title (C) · logo + meta (R) ─────────────────────
@@ -1004,10 +1084,8 @@ export async function buildPurchaseOrderXlsx(
   row += 1;
 
   const vendorLines = [
-    vendorName,
+    vendorTitle,
     vendorAddr,
-    contactPerson ? `Contact Person: ${contactPerson}` : '',
-    contactNumber ? `Contact No.: ${contactNumber}` : '',
     vendorEmail ? `Email: ${vendorEmail}` : '',
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
@@ -1056,8 +1134,28 @@ export async function buildPurchaseOrderXlsx(
   row += 1;
   if (deliveryDays != null) {
     ws.mergeCells(row, 1, row, 10);
-    ws.getCell(row, 1).value = `Delivery schedule: within ${deliveryDays} day(s) from PO date / as per site requirement.`;
-    ws.getCell(row, 1).font = { size: 9, color: { argb: 'FF0F766E' } };
+    ws.getCell(row, 1).value =
+      `Delivery Day(s) / Work Period: within ${deliveryDays} day(s) from PO date / as per site requirement.`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.goldDark }, bold: true };
+    row += 1;
+  }
+  if (warrantyMonths != null) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Warranty: ${warrantyMonths} month(s)`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.navy }, bold: true };
+    row += 1;
+  }
+  if (vendorRating != null) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Vendor rating: ${vendorRating}`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.text } };
+    row += 1;
+  }
+  if (vendorRemarks) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Vendor remarks: ${vendorRemarks}`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.text } };
+    ws.getCell(row, 1).alignment = { wrapText: true };
     row += 1;
   }
   row += 1;
@@ -1273,6 +1371,7 @@ export async function buildPurchaseOrderPdf(
   const contactPerson = input.vendor?.contactPerson || '';
   const contactNumber =
     input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
+  const vendorTitle = formatVendorTitle(vendorName, contactPerson, contactNumber);
   const vendorEmail = input.vendor?.email || '';
   const shipTo =
     (po.shippingAddress || '').trim() ||
@@ -1281,6 +1380,9 @@ export async function buildPurchaseOrderPdf(
   const terms = parseTerms(po.termsAndConditions);
   const paymentTerms = q?.paymentTerms || input.vendor?.paymentTerms || '';
   const deliveryDays = q?.deliveryDays;
+  const warrantyMonths = q?.warrantyMonths;
+  const vendorRemarks = q?.remarks || '';
+  const vendorRating = q?.rating;
   const billingOverride = (po.billingAddress || '').trim();
   const billLines = billingOverride
     ? billingOverride.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -1331,14 +1433,14 @@ export async function buildPurchaseOrderPdf(
   const headerTop = 36;
 
   doc
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.navyHex)
     .font('Helvetica-Bold')
     .fontSize(14)
     .text(companyName, left, headerTop, { width: textW });
   doc
     .font('Helvetica')
     .fontSize(8)
-    .fillColor('#475569')
+    .fillColor(BRAND.mutedHex)
     .text(companyAddr, left, doc.y + 2, { width: textW });
   doc.text(
     [companyGst ? `GSTIN: ${companyGst}` : '', companyPan ? `PAN: ${companyPan}` : '']
@@ -1352,17 +1454,22 @@ export async function buildPurchaseOrderPdf(
   // Drop below whichever is taller: company block or logo
   doc.y = Math.max(doc.y, headerTop + (hasLogo ? logoH : 0)) + 10;
   const titleY = doc.y;
-  doc.rect(left, titleY, contentW, 22).fill('#1E3A5F');
+  doc.rect(left, titleY, contentW, 22).fill(BRAND.navyHex);
   doc
-    .fillColor('#FFFFFF')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(14)
     .text('PURCHASE ORDER', left, titleY + 5, { width: contentW, align: 'center' });
-  doc.y = titleY + 28;
+  doc.rect(left, titleY + 22, contentW, 4).fill(BRAND.goldHex);
+  doc.y = titleY + 32;
 
   const metaLeft = [
     `Project: ${input.project?.name || '—'}`,
-    deliveryDays != null ? `Delivery: within ${deliveryDays} day(s)` : '',
+    deliveryDays != null
+      ? `Delivery Day(s) / Work Period: within ${deliveryDays} day(s)`
+      : '',
+    warrantyMonths != null ? `Warranty: ${warrantyMonths} month(s)` : '',
+    vendorRating != null ? `Vendor rating: ${vendorRating}` : '',
   ].filter(Boolean);
   const metaRight = [
     `Order No.: ${po.poNumber}`,
@@ -1386,9 +1493,9 @@ export async function buildPurchaseOrderPdf(
   const sectionBar = (label: string) => {
     ensureSpace(24);
     const y = doc.y;
-    doc.rect(left, y, contentW, 16).fill('#0F766E');
+    doc.rect(left, y, contentW, 16).fill(BRAND.goldHex);
     doc
-      .fillColor('#FFFFFF')
+      .fillColor(BRAND.navyHex)
       .font('Helvetica-Bold')
       .fontSize(9)
       .text(label, left + 6, y + 4, { width: contentW - 12 });
@@ -1409,24 +1516,22 @@ export async function buildPurchaseOrderPdf(
   const colHalf = contentW / 2 - 6;
   ensureSpace(40);
   const blockY = doc.y;
-  doc.rect(left, blockY, colHalf, 16).fill('#1E3A5F');
+  doc.rect(left, blockY, colHalf, 16).fill(BRAND.navyHex);
   doc
-    .fillColor('#FFFFFF')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(9)
     .text('TO (AGENCY)', left + 6, blockY + 4);
-  doc.rect(left + colHalf + 12, blockY, colHalf, 16).fill('#1E3A5F');
+  doc.rect(left + colHalf + 12, blockY, colHalf, 16).fill(BRAND.navyHex);
   doc
-    .fillColor('#FFFFFF')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(9)
     .text('BILLING ADDRESS', left + colHalf + 18, blockY + 4);
 
   const vendorLines = [
-    vendorName,
+    vendorTitle,
     vendorAddr,
-    contactPerson ? `Contact Person: ${contactPerson}` : '',
-    contactNumber ? `Contact No.: ${contactNumber}` : '',
     vendorEmail ? `Email: ${vendorEmail}` : '',
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
@@ -1447,20 +1552,27 @@ export async function buildPurchaseOrderPdf(
   doc.y = startY + blockH + 8;
 
   doc
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.navyHex)
     .font('Helvetica-Bold')
     .fontSize(10)
     .text('PO Subject: Purchase Order For Supply', left, doc.y);
   doc
     .font('Helvetica-Oblique')
     .fontSize(8)
-    .fillColor('#334155')
+    .fillColor(BRAND.textHex)
     .text(
       'Please supply the undermentioned material(s) / spare parts subject to the conditions herein below.',
       left,
       doc.y + 2,
       { width: contentW },
     );
+  if (vendorRemarks) {
+    doc
+      .font('Helvetica')
+      .fontSize(8)
+      .fillColor(BRAND.mutedHex)
+      .text(`Vendor remarks: ${vendorRemarks}`, left, doc.y + 4, { width: contentW });
+  }
   doc.moveDown(0.5);
 
   const cols = [
@@ -1490,11 +1602,11 @@ export async function buildPurchaseOrderPdf(
       doc
         .rect(x, y, w, h)
         .fillAndStroke(
-          opts?.header ? '#1E3A5F' : opts?.total ? '#DBEAFE' : '#FFFFFF',
-          '#334155',
+          opts?.header ? BRAND.navyHex : opts?.total ? '#F8F1E3' : BRAND.whiteHex,
+          BRAND.navyHex,
         );
       doc
-        .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
+        .fillColor(opts?.header ? BRAND.whiteHex : BRAND.textHex)
         .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7)
         .text(String(cells[i] ?? ''), x + 2, y + 3, { width: w - 4, height: h - 4 });
@@ -1553,12 +1665,12 @@ export async function buildPurchaseOrderPdf(
     .moveDown(0.3)
     .font('Helvetica-Oblique')
     .fontSize(8)
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.navyHex)
     .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, { width: contentW });
   doc.moveDown(0.4);
   doc
     .font('Helvetica')
-    .fillColor('#B45309')
+    .fillColor(BRAND.goldDark.replace('FF', '#'))
     .text(
       'Note: Please mention our Purchase Order number on every invoice / challan / e-way bill.',
       left,
@@ -1569,7 +1681,7 @@ export async function buildPurchaseOrderPdf(
 
   ensureSpace(48);
   sectionBar('TERMS & CONDITIONS');
-  doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5);
+  doc.fillColor(BRAND.textHex).font('Helvetica').fontSize(6.5);
   for (let i = 0; i < terms.length; i++) {
     const line = `${i + 1}. ${terms[i]}`;
     const needed = doc.heightOfString(line, { width: contentW }) + 2;

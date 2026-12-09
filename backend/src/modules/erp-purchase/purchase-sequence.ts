@@ -7,8 +7,11 @@ import {
   type FinancialYearInfo,
 } from './purchase-numbering';
 
-async function resolveProjectPurchaseCode(projectId: string) {
-  const project = await prisma.erpProject.findUnique({
+async function resolveProjectPurchaseCode(
+  projectId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+) {
+  const project = await db.erpProject.findUnique({
     where: { id: projectId },
     select: { id: true, name: true, purchaseCode: true },
   });
@@ -24,6 +27,11 @@ async function resolveProjectPurchaseCode(projectId: string) {
   return { project, purchaseCode };
 }
 
+function normalizeStart(startFrom?: number | null): number {
+  const n = Math.floor(Number(startFrom ?? 1));
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
 /**
  * Peek at the next PR number without consuming a sequence.
  * Used by the New PR form so Project → Date → PR No. can show the filled value.
@@ -33,16 +41,18 @@ export async function previewNextPrNumber(
   docDate: Date,
   fyStartMonth: number,
   fyStartDay: number,
+  sequenceStart = 1,
 ): Promise<{ prNumber: string; fy: FinancialYearInfo; sequence: number; purchaseCode: string }> {
   const { purchaseCode } = await resolveProjectPurchaseCode(projectId);
   const fy = resolveFinancialYear(docDate, fyStartMonth, fyStartDay);
+  const startFrom = normalizeStart(sequenceStart);
   const seqRow = await prisma.erpPurchaseDocSequence.findUnique({
     where: {
       projectId_fyStartYear: { projectId, fyStartYear: fy.startYear },
     },
     select: { lastSequence: true },
   });
-  const sequence = (seqRow?.lastSequence ?? 0) + 1;
+  const sequence = seqRow ? seqRow.lastSequence + 1 : startFrom;
   const prNumber = formatDocumentNumber({
     projectCode: purchaseCode,
     docType: 'PR',
@@ -60,41 +70,44 @@ export async function allocateNextPrNumber(
   docDate: Date,
   fyStartMonth: number,
   fyStartDay: number,
+  sequenceStart = 1,
 ): Promise<{ prNumber: string; fy: FinancialYearInfo; sequence: number }> {
-  const project = await tx.erpProject.findUnique({
-    where: { id: projectId },
-    select: { id: true, name: true, purchaseCode: true },
-  });
-  if (!project) throw new Error('Project not found');
-  const purchaseCode = String(project.purchaseCode || '')
-    .trim()
-    .toUpperCase();
-  if (!purchaseCode) {
-    throw new Error(
-      `Set Purchase Code on project "${project.name}" (e.g. NBLT) before creating PR/PO numbers`,
-    );
-  }
-
+  const { purchaseCode } = await resolveProjectPurchaseCode(projectId, tx);
   const fy = resolveFinancialYear(docDate, fyStartMonth, fyStartDay);
-  const seqRow = await tx.erpPurchaseDocSequence.upsert({
+  const startFrom = normalizeStart(sequenceStart);
+
+  const existing = await tx.erpPurchaseDocSequence.findUnique({
     where: {
       projectId_fyStartYear: { projectId, fyStartYear: fy.startYear },
     },
-    create: {
-      id: randomUUID(),
-      projectId,
-      fyStartYear: fy.startYear,
-      lastSequence: 1,
-    },
-    update: { lastSequence: { increment: 1 } },
   });
+
+  let sequence: number;
+  if (!existing) {
+    // First doc this project+FY — start from configured number (default 1 → 0001 on renewal).
+    await tx.erpPurchaseDocSequence.create({
+      data: {
+        id: randomUUID(),
+        projectId,
+        fyStartYear: fy.startYear,
+        lastSequence: startFrom,
+      },
+    });
+    sequence = startFrom;
+  } else {
+    const updated = await tx.erpPurchaseDocSequence.update({
+      where: { id: existing.id },
+      data: { lastSequence: { increment: 1 } },
+    });
+    sequence = updated.lastSequence;
+  }
 
   const prNumber = formatDocumentNumber({
     projectCode: purchaseCode,
     docType: 'PR',
-    sequence: seqRow.lastSequence,
+    sequence,
     date: docDate,
     fyCode: fy.code,
   });
-  return { prNumber, fy, sequence: seqRow.lastSequence };
+  return { prNumber, fy, sequence };
 }

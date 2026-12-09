@@ -989,7 +989,9 @@ class _QuotationsTab extends StatelessWidget {
                 if (q.gstMode == 'EXCLUSIVE') 'GST excl.',
                 if (q.freightMode == 'EXCLUSIVE') 'Freight excl.',
                 if (q.freightGstApplicable) 'GST on freight',
-                if (q.deliveryDays != null) '${q.deliveryDays}d',
+                if (q.deliveryDays != null) '${q.deliveryDays}d work',
+                if (q.warrantyMonths != null) '${q.warrantyMonths}m warranty',
+                if ((q.remarks ?? '').trim().isNotEmpty) 'Has remarks',
                 if (q.rating != null) '★ ${q.rating}',
                 if (q.purchaseOrderNo != null) 'PO ${q.purchaseOrderNo}',
               ].join(' · '),
@@ -1408,7 +1410,12 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Delivery (days)'))),
+                      DataCell(
+                        SizedBox(
+                          width: itemW,
+                          child: const Text('Delivery Day(s) / Work Period'),
+                        ),
+                      ),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1423,7 +1430,22 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Rating'))),
+                      DataCell(SizedBox(width: itemW, child: const Text('Warranty (months)'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              q.warrantyMonths?.toString() ?? '—',
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('CS Rank'))),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1434,6 +1456,38 @@ class _ComparisonTab extends StatelessWidget {
                                   : '—',
                               textAlign: TextAlign.right,
                               style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Vendor rating'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              q.rating?.toString() ?? '—',
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Vendor remarks'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              (q.remarks != null && q.remarks!.trim().isNotEmpty)
+                                  ? q.remarks!
+                                  : '—',
+                              textAlign: TextAlign.right,
                             ),
                           ),
                         ),
@@ -1474,6 +1528,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   late TextEditingController _igstRateCtrl;
   late TextEditingController _freightAmtCtrl;
   late TextEditingController _deliveryCtrl;
+  late TextEditingController _warrantyCtrl;
   late TextEditingController _ratingCtrl;
   String? _vendorId;
   String? _vendorStateCode;
@@ -1516,6 +1571,9 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     );
     _deliveryCtrl = TextEditingController(
       text: e?.deliveryDays != null ? e!.deliveryDays!.toString() : '',
+    );
+    _warrantyCtrl = TextEditingController(
+      text: e?.warrantyMonths != null ? e!.warrantyMonths!.toString() : '',
     );
     _ratingCtrl = TextEditingController(
       text: e?.rating != null ? e!.rating!.toString() : '',
@@ -1563,6 +1621,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     _igstRateCtrl.dispose();
     _freightAmtCtrl.dispose();
     _deliveryCtrl.dispose();
+    _warrantyCtrl.dispose();
     _ratingCtrl.dispose();
     _paymentTermsCtrl.dispose();
     super.dispose();
@@ -1677,6 +1736,8 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
             _paymentTermsCtrl.text.trim().isEmpty ? null : _paymentTermsCtrl.text.trim(),
         'deliveryDays':
             _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
+        'warrantyMonths':
+            _warrantyCtrl.text.trim().isEmpty ? null : int.tryParse(_warrantyCtrl.text.trim()),
         'rating':
             _ratingCtrl.text.trim().isEmpty ? null : double.tryParse(_ratingCtrl.text.trim()),
         'lines': _lines.map((l) => l.toJson()).toList(),
@@ -2029,7 +2090,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                       child: TextFormField(
                         controller: _deliveryCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Delivery time (days)',
+                          labelText: 'Delivery Day(s) / Work Period',
                           border: OutlineInputBorder(),
                         ),
                         keyboardType: TextInputType.number,
@@ -2039,18 +2100,28 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextFormField(
-                        controller: _ratingCtrl,
+                        controller: _warrantyCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Rating (optional)',
-                          hintText: '0 – 5',
+                          labelText: 'Warranty (months)',
                           border: OutlineInputBorder(),
                         ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                        ],
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _ratingCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Rating (optional)',
+                    hintText: '0 – 5',
+                    border: OutlineInputBorder(),
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -2089,6 +2160,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                     labelText: 'Remarks',
                     border: OutlineInputBorder(),
                   ),
+                  maxLines: 3,
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 10),

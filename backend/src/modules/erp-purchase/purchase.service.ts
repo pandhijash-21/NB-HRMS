@@ -12,7 +12,7 @@ import {
 } from './purchase.export';
 import { quotationService } from './quotation.service';
 import { emitErpUpdate } from '../collaboration/socket';
-import { pad2, resolveFinancialYear } from './purchase-numbering';
+import { formatDisplayDate, resolveFinancialYear } from './purchase-numbering';
 import { allocateNextPrNumber } from './purchase-sequence';
 
 const str = (v: unknown) => {
@@ -35,16 +35,23 @@ const dateOnly = (v: unknown) => {
 
 const SETTINGS_KEY = 'DEFAULT';
 
-function settingsFyMeta(fyStartMonth: number, fyStartDay: number, now = new Date()) {
+function settingsFyMeta(
+  fyStartMonth: number,
+  fyStartDay: number,
+  docSequenceStart = 1,
+  now = new Date(),
+) {
   const fy = resolveFinancialYear(now, fyStartMonth, fyStartDay);
+  const startFrom = Math.max(1, Math.floor(docSequenceStart || 1));
   return {
     fyStartMonth,
     fyStartDay,
+    docSequenceStart: startFrom,
     financialYear: fy.label,
     financialYearCode: fy.code,
-    /** Current FY document-number reset date (start of FY) */
-    documentNumberResetDate: `${pad2(fy.startDate.getDate())}-${pad2(fy.startDate.getMonth() + 1)}-${fy.startDate.getFullYear()}`,
-    nextDocumentNumberResetDate: `${pad2(fy.nextResetDate.getDate())}-${pad2(fy.nextResetDate.getMonth() + 1)}-${fy.nextResetDate.getFullYear()}`,
+    /** Current FY document-number reset date — e.g. 01 Apr 2026 */
+    documentNumberResetDate: formatDisplayDate(fy.startDate),
+    nextDocumentNumberResetDate: formatDisplayDate(fy.nextResetDate),
     financialYearStart: fy.startDate.toISOString().slice(0, 10),
     financialYearEnd: fy.endDate.toISOString().slice(0, 10),
   };
@@ -205,6 +212,7 @@ export const purchaseService = {
     }
     const fyStartMonth = row.fyStartMonth ?? 4;
     const fyStartDay = row.fyStartDay ?? 1;
+    const docSequenceStart = row.docSequenceStart ?? 1;
     return {
       id: row.id,
       key: row.key,
@@ -217,7 +225,7 @@ export const purchaseService = {
       priorityMedWithinDays: row.priorityMedWithinDays ?? 7,
       vendorPortalEnabled: row.vendorPortalEnabled ?? false,
       vendorPortalAutoEmail: row.vendorPortalAutoEmail ?? false,
-      ...settingsFyMeta(fyStartMonth, fyStartDay),
+      ...settingsFyMeta(fyStartMonth, fyStartDay, docSequenceStart),
     };
   },
 
@@ -268,6 +276,11 @@ export const purchaseService = {
       if (n == null || n < 1 || n > 28) throw new Error('fyStartDay must be 1–28');
       data.fyStartDay = Math.floor(n);
     }
+    if ('docSequenceStart' in body) {
+      const n = num(body.docSequenceStart);
+      if (n == null || n < 1 || n > 9999) throw new Error('PR/PO start number must be 1–9999');
+      data.docSequenceStart = Math.floor(n);
+    }
     await this.getSettings();
     const row = await prisma.erpPurchaseSettings.update({
       where: { key: SETTINGS_KEY },
@@ -289,6 +302,7 @@ export const purchaseService = {
     });
     const fyStartMonth = row.fyStartMonth ?? 4;
     const fyStartDay = row.fyStartDay ?? 1;
+    const docSequenceStart = row.docSequenceStart ?? 1;
     return {
       id: row.id,
       key: row.key,
@@ -301,7 +315,7 @@ export const purchaseService = {
       priorityMedWithinDays: row.priorityMedWithinDays ?? 7,
       vendorPortalEnabled: row.vendorPortalEnabled ?? false,
       vendorPortalAutoEmail: row.vendorPortalAutoEmail ?? false,
-      ...settingsFyMeta(fyStartMonth, fyStartDay),
+      ...settingsFyMeta(fyStartMonth, fyStartDay, docSequenceStart),
     };
   },
 
@@ -527,11 +541,15 @@ export const purchaseService = {
           freightAmount: q.freightAmount != null ? Number(q.freightAmount) : null,
           paymentTerms: q.paymentTerms,
           deliveryDays: q.deliveryDays,
-          rating: qx.comparisonRank ?? null,
+          warrantyMonths: (qx as { warrantyMonths?: number | null }).warrantyMonths ?? null,
+          remarks: q.remarks ?? null,
+          rating: q.rating != null ? Number(q.rating) : null,
+          comparisonRank: qx.comparisonRank ?? null,
           contactPerson: qx.contactPerson ?? null,
           contactNumber: qx.contactNumber ?? null,
           contactEmail: qx.contactEmail ?? null,
           address: qx.resolvedAddress ?? qx.address ?? null,
+          panNo: q.panNo ?? null,
           lines: q.lines.map((l) => ({
             purchaseRequestLineId: l.purchaseRequestLineId,
             itemName: l.itemName,
@@ -583,6 +601,9 @@ export const purchaseService = {
             vendorName: po.quotation.vendorName,
             paymentTerms: po.quotation.paymentTerms,
             deliveryDays: po.quotation.deliveryDays,
+            warrantyMonths: po.quotation.warrantyMonths,
+            remarks: po.quotation.remarks,
+            rating: po.quotation.rating != null ? Number(po.quotation.rating) : null,
             gstMode: po.quotation.gstMode,
             gstTaxType: po.quotation.gstTaxType,
             cgstRate: po.quotation.cgstRate != null ? Number(po.quotation.cgstRate) : null,
@@ -720,6 +741,7 @@ export const purchaseService = {
         prDate,
         settingsForPriority.fyStartMonth ?? 4,
         settingsForPriority.fyStartDay ?? 1,
+        settingsForPriority.docSequenceStart ?? 1,
       );
       return tx.erpPurchaseRequest.create({
         data: {

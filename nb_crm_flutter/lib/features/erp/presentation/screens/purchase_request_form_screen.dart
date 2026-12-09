@@ -708,7 +708,7 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
   Future<void> _save({required bool submit}) async {
     if (_projectId == null || _projectId!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Project is required (PR number is auto: Proj/PR/0001/MM-FY)')),
+        const SnackBar(content: Text('Project is required (PR number is auto: Proj/PR/0001/MM-YYYY-YY)')),
       );
       return;
     }

@@ -3051,6 +3051,8 @@ model ErpPurchaseSettings {
   fyStartMonth              Int      @default(4) @map("fy_start_month")
   /// Financial year start day (1–28). Default 1.
   fyStartDay                Int      @default(1) @map("fy_start_day")
+  /// First PR/PO sequence number per project+FY (default 1 → 0001). Project-wise counters start here.
+  docSequenceStart          Int      @default(1) @map("doc_sequence_start")
   updatedAt                 DateTime @updatedAt @map("updated_at")
   createdAt                 DateTime @default(now()) @map("created_at")
 
@@ -3212,6 +3214,8 @@ model ErpPurchaseQuotation {
   freightGstApplicable  Boolean                    @default(false) @map("freight_gst_applicable")
   paymentTerms          String?                    @map("payment_terms")
   deliveryDays          Int?                       @map("delivery_days")
+  /// Warranty period offered by vendor (months)
+  warrantyMonths        Int?                       @map("warranty_months")
   rating                Decimal?                   @db.Decimal(3, 1)
   /// Line subtotal (qty × rate)
   status                ErpPurchaseQuotationStatus @default(DRAFT)

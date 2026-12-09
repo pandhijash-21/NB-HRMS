@@ -254,17 +254,22 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
     }
   }
 
-  Future<void> _saveFinancialYear({required int month, required int day}) async {
+  Future<void> _saveFinancialYear({
+    required int month,
+    required int day,
+    required int docSequenceStart,
+  }) async {
     try {
       final settings = await context.read<PurchaseRepository>().updateSettings(
             fyStartMonth: month,
             fyStartDay: day,
+            docSequenceStart: docSequenceStart,
             updateFinancialYear: true,
           );
       if (!mounted) return;
       setState(() => _settings = settings);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Financial year / PR-PO reset saved')),
+        const SnackBar(content: Text('Financial year / PR-PO numbering saved')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -668,7 +673,11 @@ class _SettingsTab extends ConsumerWidget {
   final VoidCallback onEditDefaultPoTerms;
   final void Function(int highDays, int medDays) onSavePriorityThresholds;
   final Future<void> Function({bool? enabled, bool? autoEmail}) onSaveVendorPortal;
-  final Future<void> Function({required int month, required int day}) onSaveFinancialYear;
+  final Future<void> Function({
+    required int month,
+    required int day,
+    required int docSequenceStart,
+  }) onSaveFinancialYear;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -757,8 +766,8 @@ class _SettingsTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'PR/PO numbers use format ProjCode/PR|PO/0001/MM-FY (e.g. NBLT/PR/0001/12-202627). '
-                  'Sequence resets per project at the start of each financial year.',
+                  'PR/PO numbers use format ProjCode/PR|PO/0001/MM-YYYY-YY '
+                  '(e.g. NBLT/PR/0001/12-2026-27). Sequence is per project and resets each FY.',
                   style: TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -781,6 +790,10 @@ class _SettingsTab extends ConsumerWidget {
                       Text('PR/PO reset date (FY start): ${settings?.documentNumberResetDate ?? '—'}'),
                       const SizedBox(height: 4),
                       Text('Next reset: ${settings?.nextDocumentNumberResetDate ?? '—'}'),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Start PR/PO from: ${(settings?.docSequenceStart ?? 1).toString().padLeft(4, '0')}',
+                      ),
                     ],
                   ),
                 ),
@@ -788,6 +801,7 @@ class _SettingsTab extends ConsumerWidget {
                 _FinancialYearSection(
                   month: settings?.fyStartMonth ?? 4,
                   day: settings?.fyStartDay ?? 1,
+                  docSequenceStart: settings?.docSequenceStart ?? 1,
                   onSave: onSaveFinancialYear,
                 ),
                 const SizedBox(height: 28),
@@ -855,12 +869,18 @@ class _FinancialYearSection extends StatefulWidget {
   const _FinancialYearSection({
     required this.month,
     required this.day,
+    required this.docSequenceStart,
     required this.onSave,
   });
 
   final int month;
   final int day;
-  final Future<void> Function({required int month, required int day}) onSave;
+  final int docSequenceStart;
+  final Future<void> Function({
+    required int month,
+    required int day,
+    required int docSequenceStart,
+  }) onSave;
 
   @override
   State<_FinancialYearSection> createState() => _FinancialYearSectionState();
@@ -869,12 +889,14 @@ class _FinancialYearSection extends StatefulWidget {
 class _FinancialYearSectionState extends State<_FinancialYearSection> {
   late int _month;
   late int _day;
+  late TextEditingController _startCtrl;
 
   @override
   void initState() {
     super.initState();
     _month = widget.month;
     _day = widget.day;
+    _startCtrl = TextEditingController(text: widget.docSequenceStart.toString());
   }
 
   @override
@@ -882,47 +904,84 @@ class _FinancialYearSectionState extends State<_FinancialYearSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.month != widget.month) _month = widget.month;
     if (oldWidget.day != widget.day) _day = widget.day;
+    if (oldWidget.docSequenceStart != widget.docSequenceStart) {
+      _startCtrl.text = widget.docSequenceStart.toString();
+    }
+  }
+
+  @override
+  void dispose() {
+    _startCtrl.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: DropdownButtonFormField<int>(
-            value: _month,
-            decoration: const InputDecoration(
-              labelText: 'FY start month',
-              border: OutlineInputBorder(),
-              isDense: true,
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                value: _month,
+                decoration: const InputDecoration(
+                  labelText: 'FY start month',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (var m = 1; m <= 12; m++)
+                    DropdownMenuItem(value: m, child: Text('$m')),
+                ],
+                onChanged: (v) => setState(() => _month = v ?? _month),
+              ),
             ),
-            items: [
-              for (var m = 1; m <= 12; m++)
-                DropdownMenuItem(value: m, child: Text('$m')),
-            ],
-            onChanged: (v) => setState(() => _month = v ?? _month),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: DropdownButtonFormField<int>(
-            value: _day,
-            decoration: const InputDecoration(
-              labelText: 'FY start day',
-              border: OutlineInputBorder(),
-              isDense: true,
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                value: _day,
+                decoration: const InputDecoration(
+                  labelText: 'FY start day',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (var d = 1; d <= 28; d++)
+                    DropdownMenuItem(value: d, child: Text('$d')),
+                ],
+                onChanged: (v) => setState(() => _day = v ?? _day),
+              ),
             ),
-            items: [
-              for (var d = 1; d <= 28; d++)
-                DropdownMenuItem(value: d, child: Text('$d')),
-            ],
-            onChanged: (v) => setState(() => _day = v ?? _day),
-          ),
+          ],
         ),
-        const SizedBox(width: 10),
-        FilledButton(
-          onPressed: () => widget.onSave(month: _month, day: _day),
-          child: const Text('Save FY'),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _startCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Start PR/PO number from',
+            hintText: '1 → 0001 on FY renewal if unchanged',
+            helperText:
+                'Applies per project when that project’s first PR/PO is created for the FY',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          keyboardType: TextInputType.number,
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: () {
+              final start = int.tryParse(_startCtrl.text.trim()) ?? 1;
+              widget.onSave(
+                month: _month,
+                day: _day,
+                docSequenceStart: start < 1 ? 1 : start,
+              );
+            },
+            child: const Text('Save FY & numbering'),
+          ),
         ),
       ],
     );

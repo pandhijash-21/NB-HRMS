@@ -45,6 +45,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
   final _igstCtrl = TextEditingController(text: '5');
   final _freightCtrl = TextEditingController();
   final _deliveryCtrl = TextEditingController();
+  final _warrantyCtrl = TextEditingController();
   final _ratingCtrl = TextEditingController();
   final _paymentTermsCtrl = TextEditingController();
 
@@ -79,6 +80,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     _igstCtrl.dispose();
     _freightCtrl.dispose();
     _deliveryCtrl.dispose();
+    _warrantyCtrl.dispose();
     _ratingCtrl.dispose();
     _paymentTermsCtrl.dispose();
     for (final c in _rateCtrls.values) {
@@ -265,6 +267,8 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
               _paymentTermsCtrl.text.trim().isEmpty ? null : _paymentTermsCtrl.text.trim(),
           'deliveryDays':
               _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
+          'warrantyMonths':
+              _warrantyCtrl.text.trim().isEmpty ? null : int.tryParse(_warrantyCtrl.text.trim()),
           'rating': _ratingCtrl.text.trim().isEmpty ? null : double.tryParse(_ratingCtrl.text.trim()),
           'lines': payloadLines,
         },
@@ -654,7 +658,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                         child: TextField(
                                           controller: _deliveryCtrl,
                                           decoration: const InputDecoration(
-                                            labelText: 'Delivery (days)',
+                                            labelText: 'Delivery Day(s) / Work Period',
                                             border: OutlineInputBorder(),
                                           ),
                                           keyboardType: TextInputType.number,
@@ -663,15 +667,24 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: TextField(
-                                          controller: _ratingCtrl,
+                                          controller: _warrantyCtrl,
                                           decoration: const InputDecoration(
-                                            labelText: 'Rating (optional)',
+                                            labelText: 'Warranty (months)',
                                             border: OutlineInputBorder(),
                                           ),
-                                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                          keyboardType: TextInputType.number,
                                         ),
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _ratingCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Rating (optional)',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                   ),
                                   const SizedBox(height: 10),
                                   TextField(
@@ -680,6 +693,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       labelText: 'Remarks',
                                       border: OutlineInputBorder(),
                                     ),
+                                    maxLines: 3,
                                   ),
                                   const SizedBox(height: 16),
                                   FilledButton(

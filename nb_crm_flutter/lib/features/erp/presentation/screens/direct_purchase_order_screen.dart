@@ -72,6 +72,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   final _igstRateCtrl = TextEditingController(text: '5');
   final _freightAmtCtrl = TextEditingController();
   final _deliveryCtrl = TextEditingController();
+  final _warrantyCtrl = TextEditingController();
   final _ratingCtrl = TextEditingController();
 
   String? _vendorId;
@@ -109,6 +110,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
     _igstRateCtrl.dispose();
     _freightAmtCtrl.dispose();
     _deliveryCtrl.dispose();
+    _warrantyCtrl.dispose();
     _ratingCtrl.dispose();
     super.dispose();
   }
@@ -318,6 +320,9 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
         'freightGstApplicable': _freightMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
         'paymentTerms': _paymentTermsCtrl.text.trim(),
         'deliveryDays': int.parse(_deliveryCtrl.text.trim()),
+        'warrantyMonths': _warrantyCtrl.text.trim().isEmpty
+            ? null
+            : int.tryParse(_warrantyCtrl.text.trim()),
         'rating':
             _ratingCtrl.text.trim().isEmpty ? null : double.tryParse(_ratingCtrl.text.trim()),
         'lines': lines.map((l) => l.toJson()).toList(),
@@ -403,7 +408,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                     value: _projectId,
                     decoration: const InputDecoration(
                       labelText: 'Project *',
-                      helperText: 'Required for PR/PO number (ProjCode/PR|PO/0001/MM-FY)',
+                      helperText: 'Required for PR/PO number (ProjCode/PR|PO/0001/MM-YYYY-YY)',
                       border: OutlineInputBorder(),
                     ),
                     items: [
@@ -740,7 +745,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                         child: TextFormField(
                           controller: _deliveryCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Delivery (days) *',
+                            labelText: 'Delivery Day(s) / Work Period *',
                             border: OutlineInputBorder(),
                           ),
                           keyboardType: TextInputType.number,
@@ -751,15 +756,25 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: TextFormField(
-                          controller: _ratingCtrl,
+                          controller: _warrantyCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Rating (optional)',
+                            labelText: 'Warranty (months)',
                             border: OutlineInputBorder(),
                           ),
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _ratingCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Rating (optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
@@ -768,6 +783,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                       labelText: 'Remarks',
                       border: OutlineInputBorder(),
                     ),
+                    maxLines: 3,
                   ),
                   const SizedBox(height: 12),
                   Container(

@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
 import { visitorService } from './visitor.service';
+import { hubApiService } from '../hub/hub.service';
 
 export const visitorRouter = Router();
 visitorRouter.use(requireAuth);
@@ -137,8 +138,18 @@ visitorRouter.get('/stats', async (req: Request, res: Response) => {
   }
 });
 
-// Quick phone lookup for returning visitors
-visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
+// List active Channel Partners from NB Hub for Visitor Desk dropdown
+visitorRouter.get('/channel-partners', requireAuth, async (_req: Request, res: Response) => {
+  try {
+    const partners = await hubApiService.listChannelPartners();
+    return res.json(ok(partners));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to fetch channel partners'));
+  }
+});
+
+// Quick phone lookup for returning visitors & Channel Partners
+visitorRouter.get('/lookup/:phone', requireAuth, async (req: Request, res: Response) => {
   try {
     const phone = Array.isArray(req.params.phone) ? req.params.phone[0] : req.params.phone;
     const profile = await visitorService.lookupByPhone(phone);

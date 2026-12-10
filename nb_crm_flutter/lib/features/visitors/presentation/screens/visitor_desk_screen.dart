@@ -8,29 +8,92 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
 import 'package:nb_crm_flutter/features/admin/domain/admin_models.dart';
+import 'package:nb_crm_flutter/features/crm/data/crm_repository.dart';
 import 'package:nb_crm_flutter/features/lookups/presentation/lookup_dropdown.dart';
 import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_lookup_keys.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 import 'package:nb_crm_flutter/features/visitors/presentation/widgets/manage_buildings_sheet.dart';
 
-/// Gold and dark theme palette matching NB-HRMS standard design language.
-class _VmsTheme {
-  static const gold = Color(0xFFC5A059);
-  static const darkBg = Color(0xFF0F1411);
-  static const darkCard = Color(0xFF161C18);
-  static const darkSurface = Color(0xFF1C241F);
-  static const darkBorder = Color(0xFF2A362D);
-  static const textPrimary = Color(0xFFE8E4DC);
-  static const textMuted = Color(0xFF9AA399);
+/// Adaptive gold/bronze + dark/light palette matching NB-HRMS standard design language.
+class _VmsPalette {
+  const _VmsPalette({
+    required this.isDark,
+    required this.gold,
+    required this.onGold,
+    required this.bg,
+    required this.card,
+    required this.surface,
+    required this.border,
+    required this.textPrimary,
+    required this.textMuted,
+    required this.toastBg,
+    required this.green,
+    required this.amber,
+    required this.blue,
+    required this.red,
+    required this.purple,
+    required this.slate,
+  });
 
-  // Status accents
-  static const green = Color(0xFF22C55E);
-  static const amber = Color(0xFFF59E0B);
-  static const blue = Color(0xFF3B82F6);
-  static const red = Color(0xFFEF4444);
-  static const purple = Color(0xFFA855F7);
-  static const slate = Color(0xFF64748B);
+  final bool isDark;
+  final Color gold;
+  final Color onGold;
+  final Color bg;
+  final Color card;
+  final Color surface;
+  final Color border;
+  final Color textPrimary;
+  final Color textMuted;
+  final Color toastBg;
+  final Color green;
+  final Color amber;
+  final Color blue;
+  final Color red;
+  final Color purple;
+  final Color slate;
+
+  factory _VmsPalette.of(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) {
+      return const _VmsPalette(
+        isDark: true,
+        gold: Color(0xFFC5A059),
+        onGold: Colors.black,
+        bg: Color(0xFF121212),
+        card: Color(0xFF1E1B18),
+        surface: Color(0xFF25221E),
+        border: Color(0xFF3E3830),
+        textPrimary: Color(0xFFE8E4DC),
+        textMuted: Color(0xFFB3ADA0),
+        toastBg: Color(0xFF1E1B18),
+        green: Color(0xFF22C55E),
+        amber: Color(0xFFF59E0B),
+        blue: Color(0xFF3B82F6),
+        red: Color(0xFFEF4444),
+        purple: Color(0xFFA855F7),
+        slate: Color(0xFF94A3B8),
+      );
+    }
+    return const _VmsPalette(
+      isDark: false,
+      gold: Color(0xFFB48228),
+      onGold: Colors.white,
+      bg: Color(0xFFF4F6F8),
+      card: Color(0xFFFFFFFF),
+      surface: Color(0xFFF8FAFC),
+      border: Color(0xFFE2E8F0),
+      textPrimary: Color(0xFF0F172A),
+      textMuted: Color(0xFF64748B),
+      toastBg: Color(0xFF0F172A),
+      green: Color(0xFF16A34A),
+      amber: Color(0xFFD97706),
+      blue: Color(0xFF2563EB),
+      red: Color(0xFFDC2626),
+      purple: Color(0xFF9333EA),
+      slate: Color(0xFF475569),
+    );
+  }
 }
 
 enum _VmsLedgerTab {
@@ -90,10 +153,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   String _selectedMeetingLocation = 'RECEPTION_LOUNGE';
   String _selectedIdType = 'AADHAAR';
   EmployeeNameOption? _selectedHost;
+  List<ChannelPartnerOption> _channelPartners = [];
+  ChannelPartnerOption? _selectedChannelPartner;
+  EmployeeNameOption? _assignedToEmployee;
+  EmployeeNameOption? _currentlyHandledByEmployee;
+  bool _isNewCp = false;
   final Set<String> _declaredAssets = {};
   ReturningVisitorProfile? _returningProfile;
   bool _submittingCheckIn = false;
   Timer? _phoneLookupDebounce;
+
+  bool get _isChannelPartner =>
+      _selectedVisitorType.toUpperCase() == 'CHANNEL_PARTNER';
 
   // Mobile navigation tab (0: Check-In Terminal, 1: Live Ledger)
   int _mobileTab = 0;
@@ -149,10 +220,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         _visitorRepo.listBuildings().catchError((_) => <VisitorBuilding>[]),
         _visitorRepo.getConfig(),
         _adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
+        _visitorRepo.listChannelPartners().catchError((_) => <ChannelPartnerOption>[]),
       ]);
 
       final deskScope = results[0] as DeskScopeInfo;
       final buildings = results[1] as List<VisitorBuilding>;
+      final channelPartners = results[4] as List<ChannelPartnerOption>;
       VisitorBuilding? selectedB;
 
       if (deskScope.isOperator && !deskScope.isAdmin) {
@@ -177,6 +250,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 e.userId.toLowerCase() != 'superadmin' &&
                 (e.employeeCode?.toLowerCase() != 'superadmin'))
             .toList();
+        _channelPartners = channelPartners;
         _stats = dataResults[0] as VisitorStats;
         _visitors = dataResults[1] as List<VisitorLog>;
         _couriers = dataResults[2] as List<CourierLog>;
@@ -216,19 +290,198 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     }
   }
 
+  EmployeeNameOption? _findEmployeeById(int? employeeId) {
+    if (employeeId == null) return null;
+    for (final e in _employees) {
+      if (e.employeeId == employeeId) return e;
+    }
+    return null;
+  }
+
   void _onPhoneChanged(String value) {
     _phoneLookupDebounce?.cancel();
     final clean = value.replaceAll(RegExp(r'\D'), '');
     if (clean.length == 10) {
       _phoneLookupDebounce = Timer(const Duration(milliseconds: 300), () async {
         final profile = await _visitorRepo.lookupPhone(clean);
-        if (mounted && profile != null) {
-          setState(() => _returningProfile = profile);
+        if (!mounted || profile == null) return;
+        setState(() => _returningProfile = profile);
+        if (profile.isChannelPartner) {
+          _autofillFromProfile(profile);
         }
       });
     } else {
       if (_returningProfile != null) {
         setState(() => _returningProfile = null);
+      }
+    }
+  }
+
+  void _onChannelPartnerSelected(ChannelPartnerOption? cp) {
+    if (cp == null) {
+      setState(() {
+        _selectedChannelPartner = null;
+        _isNewCp = false;
+      });
+      return;
+    }
+    final cleanPhone = (cp.phone ?? '').replaceAll(RegExp(r'\D'), '');
+    final phone10 = cleanPhone.length > 10 ? cleanPhone.substring(cleanPhone.length - 10) : cleanPhone;
+    if (phone10.isNotEmpty) _phoneCtrl.text = phone10;
+    final contactName = (cp.contactPersonName ?? '').trim();
+    final firmName = (cp.companyOrFirmName ?? '').trim();
+    _nameCtrl.text = contactName.isNotEmpty ? contactName : firmName;
+    if (firmName.isNotEmpty) _companyCtrl.text = firmName;
+    if (cp.email.trim().isNotEmpty) _emailCtrl.text = cp.email.trim();
+
+    final assignedEmp = _findEmployeeById(cp.assignedToEmployeeId);
+    setState(() {
+      _selectedChannelPartner = cp;
+      _selectedVisitorType = 'CHANNEL_PARTNER';
+      _isNewCp = cp.isNewCp;
+      _assignedToEmployee = assignedEmp;
+      _currentlyHandledByEmployee = assignedEmp;
+      _selectedHost = assignedEmp;
+    });
+    _showToast(
+      assignedEmp != null
+          ? 'Loaded CP ${cp.displayName} (Assigned to ${assignedEmp.fullName})'
+          : 'Loaded CP ${cp.displayName} — please select available staff',
+    );
+  }
+
+  Future<void> _openTransferLeadToCpDialog(ReturningVisitorProfile profile, _VmsPalette p) async {
+    if (profile.crmLeadId == null) return;
+    final currentCpId = profile.crmLeadHubPartnerId;
+    final currentCpName = profile.crmLeadCpName;
+    final candidates = _channelPartners
+        .where((c) =>
+            (currentCpId == null || c.id != currentCpId) &&
+            (currentCpName == null || c.displayName.toLowerCase() != currentCpName.toLowerCase()))
+        .toList();
+
+    if (candidates.isEmpty) {
+      _showToast('No other registered Channel Partners found in NB Hub.', isError: true);
+      return;
+    }
+
+    ChannelPartnerOption? selectedTarget;
+    final remarksCtrl = TextEditingController();
+    bool submitting = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: p.border),
+          ),
+          title: Row(
+            children: [
+              Icon(Icons.swap_horiz_rounded, color: p.purple),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Transfer Customer Lead to Registered CP',
+                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Customer: ${profile.crmLeadName ?? profile.visitorName} (${profile.phoneNumber})',
+                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: p.textPrimary),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Current CP: ${currentCpName ?? "Direct / Unassigned"}',
+                  style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
+                ),
+                const SizedBox(height: 14),
+                NbSearchableDropdown<ChannelPartnerOption>(
+                  label: 'Target Registered Channel Partner *',
+                  hint: 'Choose registered CP from NB Hub',
+                  items: candidates,
+                  value: selectedTarget,
+                  itemLabel: (c) => c.displayName,
+                  itemSubtitle: (c) => '${c.phone ?? ""} ${c.companyOrFirmName != null ? "• ${c.companyOrFirmName}" : ""}'.trim(),
+                  prefixIcon: Icons.handshake_outlined,
+                  onChanged: (val) => setDlgState(() => selectedTarget = val),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: remarksCtrl,
+                  maxLines: 2,
+                  style: TextStyle(color: p.textPrimary, fontSize: 13),
+                  decoration: InputDecoration(
+                    labelText: 'Transfer Reason / Notes (Optional)',
+                    labelStyle: TextStyle(color: p.textMuted, fontSize: 12),
+                    hintText: 'e.g., Customer visited front desk with this CP',
+                    hintStyle: TextStyle(color: p.textMuted, fontSize: 12),
+                    filled: true,
+                    fillColor: p.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: p.border),
+                    ),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(ctx, false),
+              child: Text('Cancel', style: TextStyle(color: p.textMuted)),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.purple,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: submitting || selectedTarget == null
+                  ? null
+                  : () async {
+                      setDlgState(() => submitting = true);
+                      try {
+                        await context.read<CrmRepository>().transferLeadToCp(
+                              profile.crmLeadId!,
+                              toCpId: selectedTarget!.id,
+                              toCpName: selectedTarget!.displayName,
+                              remarks: remarksCtrl.text.trim().isNotEmpty ? remarksCtrl.text.trim() : null,
+                              source: 'FRONT_DESK',
+                            );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setDlgState(() => submitting = false);
+                        if (mounted) _showToast(e.toString(), isError: true);
+                      }
+                    },
+              icon: submitting
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.check_rounded, size: 16),
+              label: Text(submitting ? 'Transferring...' : 'Confirm CP Transfer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    remarksCtrl.dispose();
+
+    if (confirmed == true && mounted) {
+      _showToast('Customer lead transferred to ${selectedTarget?.displayName ?? "new CP"} & history recorded');
+      final updated = await context.read<VisitorRepository>().lookupPhone(profile.phoneNumber);
+      if (mounted && updated != null) {
+        setState(() => _returningProfile = updated);
       }
     }
   }
@@ -241,19 +494,40 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     setState(() {
       _selectedVisitorType = p.visitorType;
       if (p.govIdType != null) _selectedIdType = p.govIdType!;
-      if (p.lastHostId != null) {
+      if (p.isChannelPartner || p.visitorType == 'CHANNEL_PARTNER') {
+        _isNewCp = p.isNewCp;
+        if (p.hubPartnerId != null) {
+          final cpMatch = _channelPartners.where((c) => c.id == p.hubPartnerId);
+          if (cpMatch.isNotEmpty) _selectedChannelPartner = cpMatch.first;
+        }
+        final assignedEmp = _findEmployeeById(p.assignedToEmployeeId ?? p.lastHostId);
+        _assignedToEmployee = assignedEmp;
+        _currentlyHandledByEmployee = assignedEmp;
+        _selectedHost = assignedEmp;
+      } else if (p.lastHostId != null) {
         final match = _employees.where((e) => e.employeeId == p.lastHostId);
         if (match.isNotEmpty) {
           _selectedHost = match.first;
         }
       }
     });
-    _showToast('Autofilled visitor profile (${p.totalVisits} prior visits)');
+    _showToast(
+      p.isChannelPartner
+          ? 'Channel Partner matched & autofilled (${p.assignedToName ?? "Unassigned"})'
+          : 'Autofilled visitor profile (${p.totalVisits} prior visits)',
+    );
   }
 
   Future<void> _submitCheckIn() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedHost == null || _selectedHost!.employeeId == null) {
+    EmployeeNameOption? effectiveHost = _selectedHost;
+    if (_isChannelPartner) {
+      effectiveHost = _currentlyHandledByEmployee ?? _assignedToEmployee;
+      if (_assignedToEmployee?.employeeId == null || _currentlyHandledByEmployee?.employeeId == null) {
+        _showToast('Please select both Assigned To and Currently Handled By staff', isError: true);
+        return;
+      }
+    } else if (effectiveHost == null || effectiveHost.employeeId == null) {
       _showToast('Please select a Host Employee', isError: true);
       return;
     }
@@ -261,6 +535,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     setState(() => _submittingCheckIn = true);
 
     try {
+      final isNewCpWalkIn = _isChannelPartner && _selectedChannelPartner == null && (_returningProfile?.hubPartnerId == null);
       final payload = {
         'visitorName': _nameCtrl.text.trim(),
         'phoneNumber': _phoneCtrl.text.trim(),
@@ -269,7 +544,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'visitorType': _selectedVisitorType,
         'purpose': _selectedPurpose,
         'meetingLocation': _selectedMeetingLocation,
-        'hostEmployeeId': _selectedHost!.employeeId,
+        'hostEmployeeId': effectiveHost!.employeeId,
         'govIdType': _selectedIdType,
         'govIdNumber': _idNumberCtrl.text.trim().isNotEmpty ? _idNumberCtrl.text.trim() : null,
         'assetsDeclared': _declaredAssets.isNotEmpty ? _declaredAssets.join(', ') : null,
@@ -277,6 +552,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'remarks': _remarksCtrl.text.trim().isNotEmpty ? _remarksCtrl.text.trim() : null,
         'buildingId': _selectedBuilding?.id,
         'buildingName': _selectedBuilding?.name,
+        if (_isChannelPartner) ...{
+          'assignedToEmployeeId': _assignedToEmployee?.employeeId,
+          'assignedToName': _assignedToEmployee?.fullName,
+          'currentlyHandledById': _currentlyHandledByEmployee?.employeeId,
+          'currentlyHandledByName': _currentlyHandledByEmployee?.fullName,
+          'hubPartnerId': _selectedChannelPartner?.id ?? _returningProfile?.hubPartnerId,
+          'isNewCp': _isNewCp || isNewCpWalkIn,
+        },
       };
 
       final checkedInVisitor = await _visitorRepo.checkIn(payload);
@@ -311,67 +594,74 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       _returningProfile = null;
       _declaredAssets.clear();
       _selectedHost = null;
+      _selectedChannelPartner = null;
+      _assignedToEmployee = null;
+      _currentlyHandledByEmployee = null;
+      _isNewCp = false;
     });
   }
 
   Future<void> _handleCheckOut(VisitorLog visitor) async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: _VmsTheme.darkCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: _VmsTheme.darkBorder),
-        ),
-        title: Row(
-          children: [
-            const Icon(Icons.logout_rounded, color: _VmsTheme.amber),
-            const SizedBox(width: 10),
-            Text('Check Out Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _VmsTheme.textPrimary)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Confirm check-out for ${visitor.visitorName}?',
-              style: GoogleFonts.inter(color: _VmsTheme.textPrimary, fontSize: 15),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: _VmsTheme.darkSurface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: _VmsTheme.darkBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Badge: ${visitor.passNumber ?? "N/A"}', style: GoogleFonts.inter(color: _VmsTheme.gold, fontWeight: FontWeight.w600)),
-                  Text('Host: ${visitor.hostEmployeeName ?? "Staff"}', style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13)),
-                  Text('Stay Duration: ${visitor.currentStayMinutes} minutes', style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: GoogleFonts.inter(color: _VmsTheme.textMuted)),
+      builder: (ctx) {
+        final p = _VmsPalette.of(ctx);
+        return AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: p.border),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _VmsTheme.amber,
-              foregroundColor: Colors.black,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Confirm Check-Out', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+          title: Row(
+            children: [
+              Icon(Icons.logout_rounded, color: p.amber),
+              const SizedBox(width: 10),
+              Text('Check Out Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
+            ],
           ),
-        ],
-      ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Confirm check-out for ${visitor.visitorName}?',
+                style: GoogleFonts.inter(color: p.textPrimary, fontSize: 15),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: p.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Badge: ${visitor.passNumber ?? "N/A"}', style: GoogleFonts.inter(color: p.gold, fontWeight: FontWeight.w600)),
+                    Text('Host: ${visitor.hostEmployeeName ?? "Staff"}', style: GoogleFonts.inter(color: p.textMuted, fontSize: 13)),
+                    Text('Stay Duration: ${visitor.currentStayMinutes} minutes', style: GoogleFonts.inter(color: p.textMuted, fontSize: 13)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.amber,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text('Confirm Check-Out', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirm != true) return;
@@ -392,14 +682,15 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   void _showToast(String msg, {bool isError = false}) {
+    final p = _VmsPalette.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg, style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w500)),
-        backgroundColor: isError ? _VmsTheme.red : const Color(0xFF1E2620),
+        backgroundColor: isError ? p.red : p.toastBg,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: isError ? _VmsTheme.red : _VmsTheme.gold, width: 0.8),
+          side: BorderSide(color: isError ? p.red : p.gold, width: 0.8),
         ),
         duration: const Duration(seconds: 3),
       ),
@@ -408,25 +699,26 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = _VmsPalette.of(context);
     final isDesktop = MediaQuery.of(context).size.width >= 1050;
 
     return Scaffold(
-      backgroundColor: _VmsTheme.darkBg,
+      backgroundColor: p.bg,
       body: Overlay(
         initialEntries: [
           OverlayEntry(
             builder: (ctx) => SafeArea(
               child: Column(
                 children: [
-                  _buildTopAppBar(),
+                  _buildTopAppBar(p),
                   Expanded(
                     child: _loading
-                        ? const Center(child: CircularProgressIndicator(color: _VmsTheme.gold))
+                        ? Center(child: CircularProgressIndicator(color: p.gold))
                         : _errorMessage != null
-                            ? _buildErrorView()
+                            ? _buildErrorView(p)
                             : isDesktop
-                                ? _buildDesktopLayout()
-                                : _buildMobileLayout(),
+                                ? _buildDesktopLayout(p)
+                                : _buildMobileLayout(p),
                   ),
                 ],
               ),
@@ -437,25 +729,25 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildTopAppBar() {
+  Widget _buildTopAppBar(_VmsPalette p) {
     final timeStr = '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}:${_now.second.toString().padLeft(2, '0')}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: const BoxDecoration(
-        color: _VmsTheme.darkCard,
-        border: Border(bottom: BorderSide(color: _VmsTheme.darkBorder)),
+      decoration: BoxDecoration(
+        color: p.card,
+        border: Border(bottom: BorderSide(color: p.border)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: _VmsTheme.gold.withValues(alpha: 0.12),
+              color: p.gold.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _VmsTheme.gold.withValues(alpha: 0.3)),
+              border: Border.all(color: p.gold.withValues(alpha: 0.3)),
             ),
-            child: const Icon(Icons.badge_rounded, color: _VmsTheme.gold, size: 24),
+            child: Icon(Icons.badge_rounded, color: p.gold, size: 24),
           ),
           const SizedBox(width: 14),
           Column(
@@ -468,16 +760,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: _VmsTheme.textPrimary,
+                      color: p.textPrimary,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: _VmsTheme.green.withValues(alpha: 0.15),
+                      color: p.green.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _VmsTheme.green.withValues(alpha: 0.4)),
+                      border: Border.all(color: p.green.withValues(alpha: 0.4)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -485,9 +777,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         Container(
                           width: 7,
                           height: 7,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: _VmsTheme.green,
+                            color: p.green,
                           ),
                         ),
                         const SizedBox(width: 5),
@@ -496,7 +788,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           style: GoogleFonts.inter(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: _VmsTheme.green,
+                            color: p.green,
                           ),
                         ),
                       ],
@@ -510,25 +802,25 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   height: 28,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: BoxDecoration(
-                    color: _VmsTheme.darkSurface,
+                    color: p.surface,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: _VmsTheme.darkBorder),
+                    border: Border.all(color: p.border),
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String?>(
                       value: _selectedBuilding?.id,
-                      hint: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.gold, fontWeight: FontWeight.w600)),
-                      icon: const Icon(Icons.arrow_drop_down_rounded, color: _VmsTheme.gold, size: 18),
-                      dropdownColor: _VmsTheme.darkCard,
-                      style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.textPrimary),
+                      hint: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.w600)),
+                      icon: Icon(Icons.arrow_drop_down_rounded, color: p.gold, size: 18),
+                      dropdownColor: p.card,
+                      style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary),
                       items: [
                         DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.gold, fontWeight: FontWeight.bold)),
+                          child: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.bold)),
                         ),
                         ..._buildings.map((b) => DropdownMenuItem<String?>(
                               value: b.id,
-                              child: Text('🏢 ${b.displayName}', style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.textPrimary)),
+                              child: Text('🏢 ${b.displayName}', style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary)),
                             )),
                       ],
                       onChanged: (val) {
@@ -548,18 +840,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: _VmsTheme.gold.withValues(alpha: 0.12),
+                    color: p.gold.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: _VmsTheme.gold.withValues(alpha: 0.3)),
+                    border: Border.all(color: p.gold.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.location_on_rounded, size: 13, color: _VmsTheme.gold),
+                      Icon(Icons.location_on_rounded, size: 13, color: p.gold),
                       const SizedBox(width: 4),
                       Text(
                         'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
-                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: _VmsTheme.gold),
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.gold),
                       ),
                     ],
                   ),
@@ -570,9 +862,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           if (_deskScope.isAdmin) ...[
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: _VmsTheme.gold.withValues(alpha: 0.15),
-                foregroundColor: _VmsTheme.gold,
-                side: const BorderSide(color: _VmsTheme.gold, width: 1.2),
+                backgroundColor: p.gold.withValues(alpha: 0.15),
+                foregroundColor: p.gold,
+                side: BorderSide(color: p.gold, width: 1.2),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
@@ -604,20 +896,20 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: _VmsTheme.darkSurface,
+              color: p.surface,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: _VmsTheme.darkBorder),
+              border: Border.all(color: p.border),
             ),
             child: Row(
               children: [
-                const Icon(Icons.access_time_filled_rounded, size: 16, color: _VmsTheme.gold),
+                Icon(Icons.access_time_filled_rounded, size: 16, color: p.gold),
                 const SizedBox(width: 8),
                 Text(
                   timeStr,
                   style: GoogleFonts.spaceMono(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: _VmsTheme.gold,
+                    color: p.gold,
                   ),
                 ),
               ],
@@ -626,8 +918,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           const SizedBox(width: 12),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              foregroundColor: _VmsTheme.red,
-              side: const BorderSide(color: _VmsTheme.red, width: 1.2),
+              foregroundColor: p.red,
+              side: BorderSide(color: p.red, width: 1.2),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -641,8 +933,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           const SizedBox(width: 8),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              foregroundColor: _VmsTheme.gold,
-              side: const BorderSide(color: _VmsTheme.gold, width: 1.2),
+              foregroundColor: p.gold,
+              side: BorderSide(color: p.gold, width: 1.2),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -656,7 +948,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           const SizedBox(width: 8),
           IconButton(
             tooltip: 'Refresh Desk Data',
-            icon: const Icon(Icons.refresh_rounded, color: _VmsTheme.textMuted),
+            icon: Icon(Icons.refresh_rounded, color: p.textMuted),
             onPressed: () => _refreshData(),
           ),
         ],
@@ -664,19 +956,19 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildErrorView() {
+  Widget _buildErrorView(_VmsPalette p) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline_rounded, size: 48, color: _VmsTheme.red),
+          Icon(Icons.error_outline_rounded, size: 48, color: p.red),
           const SizedBox(height: 12),
-          Text(_errorMessage!, style: GoogleFonts.inter(color: _VmsTheme.textPrimary, fontSize: 16)),
+          Text(_errorMessage!, style: GoogleFonts.inter(color: p.textPrimary, fontSize: 16)),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _VmsTheme.gold,
-              foregroundColor: Colors.black,
+              backgroundColor: p.gold,
+              foregroundColor: p.onGold,
             ),
             onPressed: _loadInitialData,
             icon: const Icon(Icons.refresh_rounded),
@@ -688,12 +980,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Desktop Layout (Two Column) ───────────────────────────────────────────
-  Widget _buildDesktopLayout() {
+  Widget _buildDesktopLayout(_VmsPalette p) {
     return Padding(
       padding: const EdgeInsets.all(18),
       child: Column(
         children: [
-          _buildKpiMetricsRow(),
+          _buildKpiMetricsRow(p),
           const SizedBox(height: 18),
           Expanded(
             child: Row(
@@ -701,11 +993,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               children: [
                 SizedBox(
                   width: 440,
-                  child: _buildCheckInTerminalCard(),
+                  child: _buildCheckInTerminalCard(p),
                 ),
                 const SizedBox(width: 18),
                 Expanded(
-                  child: _buildLedgerWorkspace(),
+                  child: _buildLedgerWorkspace(p),
                 ),
               ],
             ),
@@ -716,17 +1008,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Mobile / Responsive Layout ────────────────────────────────────────────
-  Widget _buildMobileLayout() {
+  Widget _buildMobileLayout(_VmsPalette p) {
     return Column(
       children: [
-        _buildKpiMetricsRow(),
+        _buildKpiMetricsRow(p),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: _VmsTheme.darkCard,
+            color: p.card,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: _VmsTheme.darkBorder),
+            border: Border.all(color: p.border),
           ),
           child: Row(
             children: [
@@ -736,14 +1028,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: _mobileTab == 0 ? _VmsTheme.gold : Colors.transparent,
+                      color: _mobileTab == 0 ? p.gold : Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       'Check-In Terminal',
                       style: GoogleFonts.inter(
-                        color: _mobileTab == 0 ? Colors.black : _VmsTheme.textMuted,
+                        color: _mobileTab == 0 ? p.onGold : p.textMuted,
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                       ),
@@ -757,14 +1049,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: _mobileTab == 1 ? _VmsTheme.gold : Colors.transparent,
+                      color: _mobileTab == 1 ? p.gold : Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       'Live Ledger & Courier',
                       style: GoogleFonts.inter(
-                        color: _mobileTab == 1 ? Colors.black : _VmsTheme.textMuted,
+                        color: _mobileTab == 1 ? p.onGold : p.textMuted,
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                       ),
@@ -778,7 +1070,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _mobileTab == 0 ? _buildCheckInTerminalCard() : _buildLedgerWorkspace(),
+            child: _mobileTab == 0 ? _buildCheckInTerminalCard(p) : _buildLedgerWorkspace(p),
           ),
         ),
       ],
@@ -786,67 +1078,73 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Interactive KPI Row ───────────────────────────────────────────────────
-  Widget _buildKpiMetricsRow() {
+  Widget _buildKpiMetricsRow(_VmsPalette p) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
           _buildKpiCard(
+            p,
             title: 'In-Building',
             count: _stats.inBuilding,
             subtitle: 'Active now',
             icon: Icons.person_pin_circle_rounded,
-            accentColor: _VmsTheme.green,
+            accentColor: p.green,
             isSelected: _activeTab == _VmsLedgerTab.inBuilding,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.inBuilding),
           ),
           const SizedBox(width: 12),
           _buildKpiCard(
+            p,
             title: 'Expected Today',
             count: _stats.expectedToday,
             subtitle: 'Pre-registered',
             icon: Icons.upcoming_rounded,
-            accentColor: _VmsTheme.amber,
+            accentColor: p.amber,
             isSelected: _activeTab == _VmsLedgerTab.expected,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.expected),
           ),
           const SizedBox(width: 12),
           _buildKpiCard(
+            p,
             title: "Today's Arrivals",
             count: _stats.totalToday,
             subtitle: 'Checked in today',
             icon: Icons.login_rounded,
-            accentColor: _VmsTheme.blue,
+            accentColor: p.blue,
             isSelected: false,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.inBuilding),
           ),
           const SizedBox(width: 12),
           _buildKpiCard(
+            p,
             title: 'Checked Out',
             count: _stats.checkedOutToday,
             subtitle: 'Departed safely',
             icon: Icons.logout_rounded,
-            accentColor: _VmsTheme.slate,
+            accentColor: p.slate,
             isSelected: _activeTab == _VmsLedgerTab.checkedOut,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.checkedOut),
           ),
           const SizedBox(width: 12),
           _buildKpiCard(
+            p,
             title: 'Overstay Alerts',
             count: _stats.overstayCount,
             subtitle: '> ${_config.overstayThresholdHours} hours',
             icon: Icons.timer_off_rounded,
-            accentColor: _VmsTheme.red,
+            accentColor: p.red,
             isSelected: _activeTab == _VmsLedgerTab.overstay,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.overstay),
           ),
           const SizedBox(width: 12),
           _buildKpiCard(
+            p,
             title: 'Courier Packages',
             count: _stats.couriersPending,
             subtitle: 'Pending pickup',
             icon: Icons.local_shipping_rounded,
-            accentColor: _VmsTheme.purple,
+            accentColor: p.purple,
             isSelected: _activeTab == _VmsLedgerTab.couriers,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.couriers),
           ),
@@ -855,7 +1153,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildKpiCard({
+  Widget _buildKpiCard(
+    _VmsPalette p, {
     required String title,
     required int count,
     required String subtitle,
@@ -872,10 +1171,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         width: 195,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: _VmsTheme.darkCard,
+          color: p.card,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? accentColor : _VmsTheme.darkBorder,
+            color: isSelected ? accentColor : p.border,
             width: isSelected ? 1.8 : 1.0,
           ),
           boxShadow: isSelected
@@ -909,7 +1208,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
-                      color: _VmsTheme.textPrimary,
+                      color: p.textPrimary,
                     ),
                   ),
                   Text(
@@ -917,7 +1216,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: _VmsTheme.textPrimary,
+                      color: p.textPrimary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -926,7 +1225,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     subtitle,
                     style: GoogleFonts.inter(
                       fontSize: 10,
-                      color: _VmsTheme.textMuted,
+                      color: p.textMuted,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -941,36 +1240,36 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Left Pane: Check-In Terminal ──────────────────────────────────────────
-  Widget _buildCheckInTerminalCard() {
+  Widget _buildCheckInTerminalCard(_VmsPalette p) {
     return Container(
       decoration: BoxDecoration(
-        color: _VmsTheme.darkCard,
+        color: p.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _VmsTheme.darkBorder),
+        border: Border.all(color: p.border),
       ),
       child: Column(
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _VmsTheme.darkBorder)),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: p.border)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.touch_app_rounded, color: _VmsTheme.gold, size: 20),
+                Icon(Icons.touch_app_rounded, color: p.gold, size: 20),
                 const SizedBox(width: 8),
                 Text(
                   'Quick Check-In Terminal',
                   style: GoogleFonts.inter(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
-                    color: _VmsTheme.textPrimary,
+                    color: p.textPrimary,
                   ),
                 ),
                 const Spacer(),
                 TextButton(
                   onPressed: _resetForm,
-                  child: Text('Clear', style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 12)),
+                  child: Text('Clear', style: GoogleFonts.inter(color: p.textMuted, fontSize: 12)),
                 ),
               ],
             ),
@@ -983,14 +1282,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 children: [
                   Text(
                     'PHONE NUMBER (AUTO-LOOKUP) *',
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
+                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
                   const SizedBox(height: 6),
                   TextFormField(
                     controller: _phoneCtrl,
                     keyboardType: TextInputType.phone,
                     onChanged: _onPhoneChanged,
-                    style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
+                    style: GoogleFonts.inter(color: p.textPrimary),
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
                       LengthLimitingTextInputFormatter(10),
@@ -1000,6 +1299,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       return null;
                     },
                     decoration: _inputDecoration(
+                      p,
                       hint: 'Enter 10-digit mobile number',
                       prefixIcon: Icons.phone_android_rounded,
                     ),
@@ -1009,23 +1309,23 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: _VmsTheme.gold.withValues(alpha: 0.12),
+                        color: p.gold.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: _VmsTheme.gold.withValues(alpha: 0.4)),
+                        border: Border.all(color: p.gold.withValues(alpha: 0.4)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.star_rounded, color: _VmsTheme.gold, size: 18),
+                              Icon(Icons.star_rounded, color: p.gold, size: 18),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   'Returning Visitor: ${_returningProfile!.visitorName}',
                                   style: GoogleFonts.inter(
                                     fontWeight: FontWeight.bold,
-                                    color: _VmsTheme.gold,
+                                    color: p.gold,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -1033,7 +1333,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: _VmsTheme.gold,
+                                  color: p.gold,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
@@ -1041,7 +1341,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                   style: GoogleFonts.inter(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.black,
+                                    color: p.onGold,
                                   ),
                                 ),
                               ),
@@ -1050,20 +1350,68 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           const SizedBox(height: 6),
                           Text(
                             'Company: ${_returningProfile!.companyName ?? "Independent"} • Type: ${_returningProfile!.visitorType}',
-                            style: GoogleFonts.inter(fontSize: 11, color: _VmsTheme.textMuted),
+                            style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
                           ),
                           const SizedBox(height: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _VmsTheme.gold,
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              minimumSize: Size.zero,
-                            ),
-                            onPressed: () => _autofillFromProfile(_returningProfile!),
-                            icon: const Icon(Icons.flash_on_rounded, size: 14),
-                            label: const Text('Autofill Visitor Profile', style: TextStyle(fontSize: 12)),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: p.gold,
+                                  foregroundColor: p.onGold,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () => _autofillFromProfile(_returningProfile!),
+                                icon: const Icon(Icons.flash_on_rounded, size: 14),
+                                label: const Text('Autofill Visitor Profile', style: TextStyle(fontSize: 12)),
+                              ),
+                              if (_returningProfile!.crmLeadId != null)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: p.purple,
+                                    side: BorderSide(color: p.purple.withValues(alpha: 0.6)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    minimumSize: Size.zero,
+                                  ),
+                                  onPressed: () => _openTransferLeadToCpDialog(_returningProfile!, p),
+                                  icon: const Icon(Icons.swap_horiz_rounded, size: 14),
+                                  label: Text(
+                                    _returningProfile!.crmLeadCpName != null &&
+                                            _returningProfile!.crmLeadCpName!.isNotEmpty
+                                        ? 'Transfer CP (${_returningProfile!.crmLeadCpName})'
+                                        : 'Assign / Transfer to CP',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                            ],
                           ),
+                          if (_returningProfile!.crmLeadId != null) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: p.purple.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: p.purple.withValues(alpha: 0.28)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.handshake_outlined, size: 14, color: p.purple),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'CRM Lead (${_returningProfile!.crmLeadStatus ?? 'ACTIVE'}) • CP: ${_returningProfile!.crmLeadCpName ?? 'Direct / Unassigned'}'
+                                      '${_returningProfile!.crmLeadCpTransfers.isNotEmpty ? ' • ${_returningProfile!.crmLeadCpTransfers.length} CP transfer(s)' : ''}',
+                                      style: GoogleFonts.inter(fontSize: 11, color: p.textPrimary, fontWeight: FontWeight.w500),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1072,14 +1420,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
                   Text(
                     'VISITOR FULL NAME *',
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
+                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
                   const SizedBox(height: 6),
                   TextFormField(
                     controller: _nameCtrl,
-                    style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
+                    style: GoogleFonts.inter(color: p.textPrimary),
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Visitor name is required' : null,
-                    decoration: _inputDecoration(hint: 'e.g. Ramesh Patel', prefixIcon: Icons.person_rounded),
+                    decoration: _inputDecoration(p, hint: 'e.g. Ramesh Patel', prefixIcon: Icons.person_rounded),
                   ),
                   const SizedBox(height: 14),
 
@@ -1089,12 +1437,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('COMPANY / ORG', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
+                            Text('COMPANY / ORG', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                             const SizedBox(height: 6),
                             TextFormField(
                               controller: _companyCtrl,
-                              style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
-                              decoration: _inputDecoration(hint: 'e.g. L&T Infra', prefixIcon: Icons.business_rounded),
+                              style: GoogleFonts.inter(color: p.textPrimary),
+                              decoration: _inputDecoration(p, hint: 'e.g. L&T Infra', prefixIcon: Icons.business_rounded),
                             ),
                           ],
                         ),
@@ -1104,13 +1452,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('EMAIL (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
+                            Text('EMAIL (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                             const SizedBox(height: 6),
                             TextFormField(
                               controller: _emailCtrl,
                               keyboardType: TextInputType.emailAddress,
-                              style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
-                              decoration: _inputDecoration(hint: 'email@example.com', prefixIcon: Icons.email_rounded),
+                              style: GoogleFonts.inter(color: p.textPrimary),
+                              decoration: _inputDecoration(p, hint: 'email@example.com', prefixIcon: Icons.email_rounded),
                             ),
                           ],
                         ),
@@ -1122,7 +1470,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   // Dynamic Visitor Type (with inline +)
                   Text(
                     'VISITOR CATEGORY *',
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
+                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
                   const SizedBox(height: 6),
                   lookupDropdown(
@@ -1131,20 +1479,131 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     value: _selectedVisitorType,
                     fallback: kDefaultVisitorTypes,
                     required: true,
+                    showLabel: false,
+                    dropdownColor: p.card,
+                    iconColor: p.gold,
+                    textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                    decoration: _inputDecoration(p, hint: 'Select visitor category', prefixIcon: Icons.category_rounded),
                     onChanged: (v) {
-                      setState(() => _selectedVisitorType = v);
+                      setState(() {
+                        _selectedVisitorType = v;
+                        if (v.toUpperCase() != 'CHANNEL_PARTNER') {
+                          _selectedChannelPartner = null;
+                          _assignedToEmployee = null;
+                          _currentlyHandledByEmployee = null;
+                          _isNewCp = false;
+                        }
+                      });
                     },
                   ),
                   const SizedBox(height: 14),
 
-                  // Host Employee Picker
-                  Text(
-                    'HOST EMPLOYEE (TO MEET) *',
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
-                  ),
-                  const SizedBox(height: 6),
-                  _buildHostEmployeeSelector(),
-                  const SizedBox(height: 14),
+                  if (_isChannelPartner) ...[
+                    if (_channelPartners.isNotEmpty) ...[
+                      Text(
+                        'CHANNEL PARTNER (AUTO-FETCH FROM NB HUB)',
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                      ),
+                      const SizedBox(height: 6),
+                      NbSearchableDropdown<ChannelPartnerOption>(
+                        key: ValueKey('cp-picker-${_selectedChannelPartner?.id ?? "none"}'),
+                        items: _channelPartners,
+                        value: _selectedChannelPartner,
+                        hint: 'Search existing Channel Partner (or enter phone above)...',
+                        prefixIcon: Icons.handshake_outlined,
+                        dropdownColor: p.card,
+                        itemLabel: (cp) => cp.displayName,
+                        itemSubtitle: (cp) =>
+                            '${cp.phone ?? cp.email}${cp.assignedToName != null ? " • Assigned: ${cp.assignedToName}" : " • New / Unassigned CP"}',
+                        itemValue: (cp) => cp.id,
+                        onChanged: _onChannelPartnerSelected,
+                        decoration: _inputDecoration(
+                          p,
+                          hint: 'Search existing Channel Partner...',
+                          prefixIcon: Icons.handshake_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    Text(
+                      'ASSIGNED TO *',
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                    ),
+                    const SizedBox(height: 6),
+                    NbSearchableDropdown<EmployeeNameOption>(
+                      key: ValueKey('cp-assigned-${_assignedToEmployee?.employeeId ?? "none"}'),
+                      items: _employees,
+                      value: _assignedToEmployee,
+                      hint: 'Assigned staff member...',
+                      prefixIcon: Icons.assignment_ind_outlined,
+                      dropdownColor: p.card,
+                      itemLabel: (e) => e.fullName,
+                      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+                      onChanged: (val) {
+                        setState(() {
+                          final prevAssignedId = _assignedToEmployee?.employeeId;
+                          _assignedToEmployee = val;
+                          if (_currentlyHandledByEmployee == null ||
+                              _currentlyHandledByEmployee?.employeeId == prevAssignedId) {
+                            _currentlyHandledByEmployee = val;
+                          }
+                          _selectedHost = _currentlyHandledByEmployee ?? val;
+                        });
+                      },
+                      decoration: _inputDecoration(
+                        p,
+                        hint: 'Assigned staff member...',
+                        prefixIcon: Icons.assignment_ind_outlined,
+                      ).copyWith(
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: _assignedToEmployee != null ? p.gold : p.border),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'CURRENTLY HANDLED BY *',
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                    ),
+                    const SizedBox(height: 6),
+                    NbSearchableDropdown<EmployeeNameOption>(
+                      key: ValueKey('cp-handled-${_currentlyHandledByEmployee?.employeeId ?? "none"}'),
+                      items: _employees,
+                      value: _currentlyHandledByEmployee,
+                      hint: 'Currently handled by available staff...',
+                      prefixIcon: Icons.support_agent_rounded,
+                      dropdownColor: p.card,
+                      itemLabel: (e) => e.fullName,
+                      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+                      onChanged: (val) {
+                        setState(() {
+                          _currentlyHandledByEmployee = val;
+                          _selectedHost = val ?? _assignedToEmployee;
+                        });
+                      },
+                      decoration: _inputDecoration(
+                        p,
+                        hint: 'Currently handled by available staff...',
+                        prefixIcon: Icons.support_agent_rounded,
+                      ).copyWith(
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: _currentlyHandledByEmployee != null ? p.gold : p.border),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ] else ...[
+                    // Host Employee Picker
+                    Text(
+                      'HOST EMPLOYEE (TO MEET) *',
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                    ),
+                    const SizedBox(height: 6),
+                    _buildHostEmployeeSelector(p),
+                    const SizedBox(height: 14),
+                  ],
 
                   // Purpose & Meeting Room (Dynamic lookups with inline +)
                   Row(
@@ -1153,7 +1612,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('PURPOSE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
+                            Text('PURPOSE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                             const SizedBox(height: 6),
                             lookupDropdown(
                               category: kVisitorPurpose,
@@ -1161,6 +1620,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               value: _selectedPurpose,
                               fallback: kDefaultVisitorPurposes,
                               required: true,
+                              showLabel: false,
+                              dropdownColor: p.card,
+                              iconColor: p.gold,
+                              textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                              decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
                               onChanged: (v) {
                                 setState(() => _selectedPurpose = v);
                               },
@@ -1173,13 +1637,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('MEETING ROOM', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
+                            Text('MEETING ROOM', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                             const SizedBox(height: 6),
                             lookupDropdown(
                               category: kVisitorMeetingLocation,
                               label: 'Meeting Room',
                               value: _selectedMeetingLocation,
                               fallback: kDefaultVisitorMeetingLocations,
+                              showLabel: false,
+                              dropdownColor: p.card,
+                              iconColor: p.gold,
+                              textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                              decoration: _inputDecoration(p, hint: 'Select room', prefixIcon: Icons.meeting_room_outlined),
                               onChanged: (v) {
                                 setState(() => _selectedMeetingLocation = v);
                               },
@@ -1198,13 +1667,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('GOVT ID PROOF', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
+                            Text('GOVT ID PROOF', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                             const SizedBox(height: 6),
                             lookupDropdown(
                               category: kVisitorIdType,
                               label: 'ID Proof Type',
                               value: _selectedIdType,
                               fallback: kDefaultVisitorIdTypes,
+                              showLabel: false,
+                              dropdownColor: p.card,
+                              iconColor: p.gold,
+                              textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                              decoration: _inputDecoration(p, hint: 'Select ID proof', prefixIcon: Icons.credit_card_rounded),
                               onChanged: (v) {
                                 setState(() => _selectedIdType = v);
                               },
@@ -1217,12 +1691,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('ID NUMBER (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
+                            Text('ID NUMBER (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                             const SizedBox(height: 6),
                             TextFormField(
                               controller: _idNumberCtrl,
-                              style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
-                              decoration: _inputDecoration(hint: 'Last 4 digits / ID', prefixIcon: Icons.pin_rounded),
+                              style: GoogleFonts.inter(color: p.textPrimary),
+                              decoration: _inputDecoration(p, hint: 'Last 4 digits / ID', prefixIcon: Icons.pin_rounded),
                             ),
                           ],
                         ),
@@ -1234,7 +1708,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   // Asset Declaration Chips
                   Text(
                     'ASSETS / TOOLS BROUGHT IN',
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
+                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -1243,14 +1717,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     children: ['Laptop', 'Toolkit', 'Safety Helmet', 'Sample Kit', 'Camera', 'Measurement Tape'].map((asset) {
                       final isSelected = _declaredAssets.contains(asset);
                       return FilterChip(
-                        label: Text(asset, style: GoogleFonts.inter(fontSize: 12, color: isSelected ? Colors.black : _VmsTheme.textPrimary)),
+                        label: Text(asset, style: GoogleFonts.inter(fontSize: 12, color: isSelected ? p.onGold : p.textPrimary)),
                         selected: isSelected,
-                        selectedColor: _VmsTheme.gold,
-                        backgroundColor: _VmsTheme.darkSurface,
-                        checkmarkColor: Colors.black,
+                        selectedColor: p.gold,
+                        backgroundColor: p.surface,
+                        checkmarkColor: p.onGold,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
-                          side: BorderSide(color: isSelected ? _VmsTheme.gold : _VmsTheme.darkBorder),
+                          side: BorderSide(color: isSelected ? p.gold : p.border),
                         ),
                         onSelected: (val) {
                           setState(() {
@@ -1269,14 +1743,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   // Vehicle Number
                   Text(
                     'VEHICLE NUMBER (OPTIONAL)',
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
+                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
                   const SizedBox(height: 6),
                   TextFormField(
                     controller: _vehicleCtrl,
-                    style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
+                    style: GoogleFonts.inter(color: p.textPrimary),
                     textCapitalization: TextCapitalization.characters,
-                    decoration: _inputDecoration(hint: 'e.g. MH 12 AB 1234', prefixIcon: Icons.directions_car_rounded),
+                    decoration: _inputDecoration(p, hint: 'e.g. MH 12 AB 1234', prefixIcon: Icons.directions_car_rounded),
                   ),
                   const SizedBox(height: 20),
 
@@ -1286,14 +1760,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     height: 48,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _VmsTheme.gold,
-                        foregroundColor: Colors.black,
+                        backgroundColor: p.gold,
+                        foregroundColor: p.onGold,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         elevation: 3,
                       ),
                       onPressed: _submittingCheckIn ? null : _submitCheckIn,
                       icon: _submittingCheckIn
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
                           : const Icon(Icons.qr_code_2_rounded, size: 20),
                       label: Text(
                         _submittingCheckIn ? 'Processing Check-In...' : 'Issue Badge & Check In',
@@ -1310,41 +1784,38 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildHostEmployeeSelector() {
+  Widget _buildHostEmployeeSelector(_VmsPalette p) {
     return NbSearchableDropdown<EmployeeNameOption>(
       items: _employees,
       value: _selectedHost,
       hint: 'Tap to choose Host Employee...',
       prefixIcon: Icons.badge_outlined,
+      dropdownColor: p.card,
       itemLabel: (e) => e.fullName,
       itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
       onChanged: (val) {
         setState(() => _selectedHost = val);
       },
-      decoration: InputDecoration(
-        filled: true,
-        fillColor: _VmsTheme.darkSurface,
-        hintStyle: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: _inputDecoration(
+        p,
+        hint: 'Tap to choose Host Employee...',
+        prefixIcon: Icons.badge_outlined,
+      ).copyWith(
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: _selectedHost != null ? _VmsTheme.gold : _VmsTheme.darkBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _VmsTheme.gold, width: 1.5),
+          borderSide: BorderSide(color: _selectedHost != null ? p.gold : p.border),
         ),
       ),
     );
   }
 
   // ── Right Pane: Live Ledger Workspace ────────────────────────────────────
-  Widget _buildLedgerWorkspace() {
+  Widget _buildLedgerWorkspace(_VmsPalette p) {
     return Container(
       decoration: BoxDecoration(
-        color: _VmsTheme.darkCard,
+        color: p.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _VmsTheme.darkBorder),
+        border: Border.all(color: p.border),
       ),
       child: Column(
         children: [
@@ -1355,32 +1826,32 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 Expanded(
                   child: TextField(
                     controller: _searchCtrl,
-                    style: GoogleFonts.inter(color: _VmsTheme.textPrimary, fontSize: 13),
+                    style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13),
                     decoration: InputDecoration(
                       hintText: 'Search by visitor name, phone, pass #, company, or host...',
-                      hintStyle: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13),
-                      prefixIcon: const Icon(Icons.search_rounded, color: _VmsTheme.gold, size: 20),
+                      hintStyle: GoogleFonts.inter(color: p.textMuted, fontSize: 13),
+                      prefixIcon: Icon(Icons.search_rounded, color: p.gold, size: 20),
                       suffixIcon: _searchQuery.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 18, color: _VmsTheme.textMuted),
+                              icon: Icon(Icons.close_rounded, size: 18, color: p.textMuted),
                               onPressed: () => _searchCtrl.clear(),
                             )
                           : null,
                       filled: true,
-                      fillColor: _VmsTheme.darkSurface,
+                      fillColor: p.surface,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.darkBorder)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.darkBorder)),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.gold)),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.gold)),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _VmsTheme.purple.withValues(alpha: 0.18),
-                    foregroundColor: _VmsTheme.purple,
-                    side: const BorderSide(color: _VmsTheme.purple, width: 1),
+                    backgroundColor: p.purple.withValues(alpha: 0.14),
+                    foregroundColor: p.purple,
+                    side: BorderSide(color: p.purple, width: 1),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
@@ -1393,31 +1864,31 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _VmsTheme.darkBorder)),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: p.border)),
             ),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildLedgerTabButton('In-Building (${_stats.inBuilding})', _VmsLedgerTab.inBuilding, Icons.groups_rounded, _VmsTheme.green),
-                  _buildLedgerTabButton('Expected (${_stats.expectedToday})', _VmsLedgerTab.expected, Icons.upcoming_rounded, _VmsTheme.amber),
-                  _buildLedgerTabButton('Checked Out (${_stats.checkedOutToday})', _VmsLedgerTab.checkedOut, Icons.history_rounded, _VmsTheme.slate),
-                  _buildLedgerTabButton('Overstays (${_stats.overstayCount})', _VmsLedgerTab.overstay, Icons.warning_amber_rounded, _VmsTheme.red),
-                  _buildLedgerTabButton('Couriers (${_stats.couriersPending})', _VmsLedgerTab.couriers, Icons.markunread_mailbox_rounded, _VmsTheme.purple),
+                  _buildLedgerTabButton(p, 'In-Building (${_stats.inBuilding})', _VmsLedgerTab.inBuilding, Icons.groups_rounded, p.green),
+                  _buildLedgerTabButton(p, 'Expected (${_stats.expectedToday})', _VmsLedgerTab.expected, Icons.upcoming_rounded, p.amber),
+                  _buildLedgerTabButton(p, 'Checked Out (${_stats.checkedOutToday})', _VmsLedgerTab.checkedOut, Icons.history_rounded, p.slate),
+                  _buildLedgerTabButton(p, 'Overstays (${_stats.overstayCount})', _VmsLedgerTab.overstay, Icons.warning_amber_rounded, p.red),
+                  _buildLedgerTabButton(p, 'Couriers (${_stats.couriersPending})', _VmsLedgerTab.couriers, Icons.markunread_mailbox_rounded, p.purple),
                 ],
               ),
             ),
           ),
           Expanded(
-            child: _activeTab == _VmsLedgerTab.couriers ? _buildCourierList() : _buildVisitorList(),
+            child: _activeTab == _VmsLedgerTab.couriers ? _buildCourierList(p) : _buildVisitorList(p),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLedgerTabButton(String label, _VmsLedgerTab tab, IconData icon, Color color) {
+  Widget _buildLedgerTabButton(_VmsPalette p, String label, _VmsLedgerTab tab, IconData icon, Color color) {
     final active = _activeTab == tab;
     return InkWell(
       onTap: () => setState(() => _activeTab = tab),
@@ -1430,14 +1901,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         ),
         child: Row(
           children: [
-            Icon(icon, size: 16, color: active ? color : _VmsTheme.textMuted),
+            Icon(icon, size: 16, color: active ? color : p.textMuted),
             const SizedBox(width: 6),
             Text(
               label,
               style: GoogleFonts.inter(
                 fontSize: 13,
                 fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                color: active ? color : _VmsTheme.textMuted,
+                color: active ? color : p.textMuted,
               ),
             ),
           ],
@@ -1446,7 +1917,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildVisitorList() {
+  Widget _buildVisitorList(_VmsPalette p) {
     var filtered = _visitors.where((v) {
       if (_activeTab == _VmsLedgerTab.inBuilding && !v.isCheckedIn) return false;
       if (_activeTab == _VmsLedgerTab.expected && !v.isExpected) return false;
@@ -1469,9 +1940,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.badge_outlined, size: 48, color: _VmsTheme.textMuted.withValues(alpha: 0.5)),
+            Icon(Icons.badge_outlined, size: 48, color: p.textMuted.withValues(alpha: 0.5)),
             const SizedBox(height: 10),
-            Text('No visitors matching this view', style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 14)),
+            Text('No visitors matching this view', style: GoogleFonts.inter(color: p.textMuted, fontSize: 14)),
           ],
         ),
       );
@@ -1481,11 +1952,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       padding: const EdgeInsets.all(14),
       itemCount: filtered.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (ctx, i) => _buildVisitorCard(filtered[i]),
+      itemBuilder: (ctx, i) => _buildVisitorCard(p, filtered[i]),
     );
   }
 
-  Widget _buildVisitorCard(VisitorLog visitor) {
+  Widget _buildVisitorCard(_VmsPalette p, VisitorLog visitor) {
     final isOverstay = visitor.isOverstay(_config.overstayThresholdHours);
     final stayMins = visitor.currentStayMinutes;
     final stayHours = stayMins ~/ 60;
@@ -1495,10 +1966,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _VmsTheme.darkSurface,
+        color: p.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isOverstay ? _VmsTheme.red.withValues(alpha: 0.6) : _VmsTheme.darkBorder,
+          color: isOverstay ? p.red.withValues(alpha: 0.6) : p.border,
           width: isOverstay ? 1.5 : 1.0,
         ),
       ),
@@ -1510,10 +1981,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             children: [
               CircleAvatar(
                 radius: 20,
-                backgroundColor: _VmsTheme.gold.withValues(alpha: 0.2),
+                backgroundColor: p.gold.withValues(alpha: 0.2),
                 child: Text(
                   visitor.visitorName.isNotEmpty ? visitor.visitorName[0].toUpperCase() : 'V',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _VmsTheme.gold, fontSize: 16),
+                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.gold, fontSize: 16),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1525,50 +1996,72 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       children: [
                         Text(
                           visitor.visitorName,
-                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15, color: _VmsTheme.textPrimary),
+                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15, color: p.textPrimary),
                         ),
                         const SizedBox(width: 8),
                         if (visitor.passNumber != null)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: _VmsTheme.gold.withValues(alpha: 0.15),
+                              color: p.gold.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: _VmsTheme.gold.withValues(alpha: 0.4)),
+                              border: Border.all(color: p.gold.withValues(alpha: 0.4)),
                             ),
                             child: Text(
                               visitor.passNumber!,
-                              style: GoogleFonts.spaceMono(fontSize: 10, fontWeight: FontWeight.bold, color: _VmsTheme.gold),
+                              style: GoogleFonts.spaceMono(fontSize: 10, fontWeight: FontWeight.bold, color: p.gold),
                             ),
                           ),
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: _VmsTheme.blue.withValues(alpha: 0.15),
+                            color: p.blue.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             visitor.visitorType,
-                            style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: _VmsTheme.blue),
+                            style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: p.blue),
                           ),
                         ),
+                        if (visitor.isNewCp) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: p.amber.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: p.amber.withValues(alpha: 0.5)),
+                            ),
+                            child: Text(
+                              'NEW CP',
+                              style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: p.amber),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${visitor.phoneNumber} • ${visitor.companyName ?? "Independent"}',
-                      style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 12),
+                      style: GoogleFonts.inter(color: p.textMuted, fontSize: 12),
                     ),
+                    if (visitor.assignedToName != null || visitor.currentlyHandledByName != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Assigned: ${visitor.assignedToName ?? "Unassigned"} • Handled by: ${visitor.currentlyHandledByName ?? visitor.assignedToName ?? "Staff"}',
+                        style: GoogleFonts.inter(color: p.gold, fontSize: 11, fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ],
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isOverstay ? _VmsTheme.red.withValues(alpha: 0.2) : _VmsTheme.darkCard,
+                  color: isOverstay ? p.red.withValues(alpha: 0.2) : p.card,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isOverstay ? _VmsTheme.red : _VmsTheme.darkBorder),
+                  border: Border.all(color: isOverstay ? p.red : p.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1576,7 +2069,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     Icon(
                       isOverstay ? Icons.timer_off_rounded : Icons.access_time_rounded,
                       size: 13,
-                      color: isOverstay ? _VmsTheme.red : _VmsTheme.gold,
+                      color: isOverstay ? p.red : p.gold,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -1584,7 +2077,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       style: GoogleFonts.spaceMono(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color: isOverstay ? _VmsTheme.red : _VmsTheme.gold,
+                        color: isOverstay ? p.red : p.gold,
                       ),
                     ),
                   ],
@@ -1593,35 +2086,35 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          const Divider(color: _VmsTheme.darkBorder, height: 1),
+          Divider(color: p.border, height: 1),
           const SizedBox(height: 10),
           Row(
             children: [
-              const Icon(Icons.person_pin_rounded, size: 15, color: _VmsTheme.gold),
+              Icon(Icons.person_pin_rounded, size: 15, color: p.gold),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   'Host: ${visitor.hostEmployeeName ?? "Staff"} (${visitor.hostDepartment ?? "Dept"}) • Loc: ${visitor.meetingLocation ?? "Reception"}',
-                  style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.textPrimary),
+                  style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               IconButton(
                 tooltip: 'Ping Host',
-                icon: const Icon(Icons.notifications_active_rounded, size: 18, color: _VmsTheme.amber),
+                icon: Icon(Icons.notifications_active_rounded, size: 18, color: p.amber),
                 onPressed: () => _notifyHost(visitor),
               ),
               IconButton(
                 tooltip: 'Print / View Badge',
-                icon: const Icon(Icons.qr_code_rounded, size: 18, color: _VmsTheme.gold),
+                icon: Icon(Icons.qr_code_rounded, size: 18, color: p.gold),
                 onPressed: () => _showBadgeDialog(visitor),
               ),
               if (visitor.isCheckedIn)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _VmsTheme.amber,
-                    foregroundColor: Colors.black,
+                    backgroundColor: p.amber,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     minimumSize: Size.zero,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -1638,7 +2131,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Courier Management Tab ────────────────────────────────────────────────
-  Widget _buildCourierList() {
+  Widget _buildCourierList(_VmsPalette p) {
     var list = _couriers;
     if (_searchQuery.isNotEmpty) {
       list = list.where((c) {
@@ -1654,9 +2147,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.local_shipping_outlined, size: 48, color: _VmsTheme.textMuted.withValues(alpha: 0.5)),
+            Icon(Icons.local_shipping_outlined, size: 48, color: p.textMuted.withValues(alpha: 0.5)),
             const SizedBox(height: 10),
-            Text('No couriers logged at front desk', style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 14)),
+            Text('No couriers logged at front desk', style: GoogleFonts.inter(color: p.textMuted, fontSize: 14)),
           ],
         ),
       );
@@ -1671,10 +2164,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: _VmsTheme.darkSurface,
+            color: p.surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: c.isPending ? _VmsTheme.purple.withValues(alpha: 0.5) : _VmsTheme.darkBorder,
+              color: c.isPending ? p.purple.withValues(alpha: 0.5) : p.border,
             ),
           ),
           child: Row(
@@ -1682,10 +2175,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: _VmsTheme.purple.withValues(alpha: 0.15),
+                  color: p.purple.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.local_shipping_rounded, color: _VmsTheme.purple, size: 22),
+                child: Icon(Icons.local_shipping_rounded, color: p.purple, size: 22),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1696,27 +2189,27 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       children: [
                         Text(
                           c.courierCompany,
-                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14, color: _VmsTheme.textPrimary),
+                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14, color: p.textPrimary),
                         ),
                         const SizedBox(width: 8),
                         if (c.trackingNumber != null)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: _VmsTheme.darkCard,
+                              color: p.card,
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: _VmsTheme.darkBorder),
+                              border: Border.all(color: p.border),
                             ),
                             child: Text(
                               c.trackingNumber!,
-                              style: GoogleFonts.spaceMono(fontSize: 10, color: _VmsTheme.gold),
+                              style: GoogleFonts.spaceMono(fontSize: 10, color: p.gold),
                             ),
                           ),
                         const Spacer(),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: (c.isPending ? _VmsTheme.amber : _VmsTheme.green).withValues(alpha: 0.15),
+                            color: (c.isPending ? p.amber : p.green).withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
@@ -1724,7 +2217,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                             style: GoogleFonts.inter(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: c.isPending ? _VmsTheme.amber : _VmsTheme.green,
+                              color: c.isPending ? p.amber : p.green,
                             ),
                           ),
                         ),
@@ -1733,7 +2226,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     const SizedBox(height: 4),
                     Text(
                       'For: ${c.recipientName ?? "Employee"} • Sender: ${c.senderName ?? "Unknown"}',
-                      style: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 12),
+                      style: GoogleFonts.inter(color: p.textMuted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -1742,7 +2235,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 const SizedBox(width: 12),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _VmsTheme.purple,
+                    backgroundColor: p.purple,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
@@ -1777,99 +2270,107 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          backgroundColor: _VmsTheme.darkCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _VmsTheme.darkBorder)),
-          title: Row(
-            children: [
-              const Icon(Icons.markunread_mailbox_rounded, color: _VmsTheme.purple),
-              const SizedBox(width: 10),
-              Text('Log Incoming Courier', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _VmsTheme.textPrimary)),
-            ],
-          ),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (ctx, setDlgState) {
+          final p = _VmsPalette.of(ctx);
+          return AlertDialog(
+            backgroundColor: p.card,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
+            title: Row(
               children: [
-                Text('COURIER SERVICE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                const SizedBox(height: 6),
-                lookupDropdown(
-                  category: kCourierCompany,
-                  label: 'Courier Company',
-                  value: courierCompany,
-                  fallback: kDefaultCourierCompanies,
-                  required: true,
-                  onChanged: (v) {
-                    setDlgState(() => courierCompany = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                Text('TRACKING / AWB NUMBER', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: trackingCtrl,
-                  style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
-                  decoration: _inputDecoration(hint: 'e.g. BD948302194', prefixIcon: Icons.numbers_rounded),
-                ),
-                const SizedBox(height: 12),
-                Text('SENDER / VENDOR', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: senderCtrl,
-                  style: GoogleFonts.inter(color: _VmsTheme.textPrimary),
-                  decoration: _inputDecoration(hint: 'e.g. Amazon / Govt Office', prefixIcon: Icons.send_rounded),
-                ),
-                const SizedBox(height: 12),
-                Text('RECIPIENT EMPLOYEE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                const SizedBox(height: 6),
-                NbSearchableDropdown<EmployeeNameOption>(
-                  items: _employees,
-                  value: recipient,
-                  itemLabel: (e) => e.fullName,
-                  itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
-                  itemValue: (e) => e.userId,
-                  dropdownColor: _VmsTheme.darkSurface,
-                  decoration: _inputDecoration(hint: 'Select recipient employee', prefixIcon: Icons.person_rounded),
-                  onChanged: (v) => setDlgState(() => recipient = v),
-                ),
+                Icon(Icons.markunread_mailbox_rounded, color: p.purple),
+                const SizedBox(width: 10),
+                Text('Log Incoming Courier', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: GoogleFonts.inter(color: _VmsTheme.textMuted)),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('COURIER SERVICE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                  const SizedBox(height: 6),
+                  lookupDropdown(
+                    category: kCourierCompany,
+                    label: 'Courier Company',
+                    value: courierCompany,
+                    fallback: kDefaultCourierCompanies,
+                    required: true,
+                    showLabel: false,
+                    dropdownColor: p.card,
+                    iconColor: p.gold,
+                    textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                    decoration: _inputDecoration(p, hint: 'Select courier service', prefixIcon: Icons.local_shipping_outlined),
+                    onChanged: (v) {
+                      setDlgState(() => courierCompany = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Text('TRACKING / AWB NUMBER', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: trackingCtrl,
+                    style: GoogleFonts.inter(color: p.textPrimary),
+                    decoration: _inputDecoration(p, hint: 'e.g. BD948302194', prefixIcon: Icons.numbers_rounded),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('SENDER / VENDOR', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: senderCtrl,
+                    style: GoogleFonts.inter(color: p.textPrimary),
+                    decoration: _inputDecoration(p, hint: 'e.g. Amazon / Govt Office', prefixIcon: Icons.send_rounded),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('RECIPIENT EMPLOYEE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                  const SizedBox(height: 6),
+                  NbSearchableDropdown<EmployeeNameOption>(
+                    items: _employees,
+                    value: recipient,
+                    itemLabel: (e) => e.fullName,
+                    itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
+                    itemValue: (e) => e.userId,
+                    dropdownColor: p.surface,
+                    decoration: _inputDecoration(p, hint: 'Select recipient employee', prefixIcon: Icons.person_rounded),
+                    onChanged: (v) => setDlgState(() => recipient = v),
+                  ),
+                ],
+              ),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _VmsTheme.purple, foregroundColor: Colors.white),
-              onPressed: () async {
-                if (recipient == null || recipient!.employeeId == null) {
-                  _showToast('Please select a recipient employee', isError: true);
-                  return;
-                }
-                Navigator.pop(ctx);
-                try {
-                  await _visitorRepo.createCourier({
-                    'courierCompany': courierCompany,
-                    'trackingNumber': trackingCtrl.text.trim().isNotEmpty ? trackingCtrl.text.trim() : null,
-                    'senderName': senderCtrl.text.trim().isNotEmpty ? senderCtrl.text.trim() : null,
-                    'recipientId': recipient!.employeeId,
-                    'buildingId': _selectedBuilding?.id,
-                  });
-                  if (!mounted) return;
-                  _showToast('Courier logged successfully!');
-                  _refreshData(silent: true);
-                } catch (e) {
-                  if (!mounted) return;
-                  _showToast('Failed to log courier: $e', isError: true);
-                }
-              },
-              child: Text('Save Courier Entry', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: p.purple, foregroundColor: Colors.white),
+                onPressed: () async {
+                  if (recipient == null || recipient!.employeeId == null) {
+                    _showToast('Please select a recipient employee', isError: true);
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  try {
+                    await _visitorRepo.createCourier({
+                      'courierCompany': courierCompany,
+                      'trackingNumber': trackingCtrl.text.trim().isNotEmpty ? trackingCtrl.text.trim() : null,
+                      'senderName': senderCtrl.text.trim().isNotEmpty ? senderCtrl.text.trim() : null,
+                      'recipientId': recipient!.employeeId,
+                      'buildingId': _selectedBuilding?.id,
+                    });
+                    if (!mounted) return;
+                    _showToast('Courier logged successfully!');
+                    _refreshData(silent: true);
+                  } catch (e) {
+                    if (!mounted) return;
+                    _showToast('Failed to log courier: $e', isError: true);
+                  }
+                },
+                child: Text('Save Courier Entry', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1886,111 +2387,124 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          backgroundColor: _VmsTheme.darkCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _VmsTheme.darkBorder)),
-          title: Row(
-            children: [
-              const Icon(Icons.schedule_send_rounded, color: _VmsTheme.gold),
-              const SizedBox(width: 10),
-              Text('Pre-Register Expected Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _VmsTheme.textPrimary)),
-            ],
-          ),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('VISITOR NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                  const SizedBox(height: 6),
-                  TextField(controller: nameCtrl, style: GoogleFonts.inter(color: _VmsTheme.textPrimary), decoration: _inputDecoration(hint: 'Full Name', prefixIcon: Icons.person_rounded)),
-                  const SizedBox(height: 12),
-                  Text('PHONE NUMBER *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                  const SizedBox(height: 6),
-                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, style: GoogleFonts.inter(color: _VmsTheme.textPrimary), decoration: _inputDecoration(hint: '10-digit mobile number', prefixIcon: Icons.phone_android_rounded)),
-                  const SizedBox(height: 12),
-                  Text('COMPANY', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                  const SizedBox(height: 6),
-                  TextField(controller: companyCtrl, style: GoogleFonts.inter(color: _VmsTheme.textPrimary), decoration: _inputDecoration(hint: 'Company Name', prefixIcon: Icons.business_rounded)),
-                  const SizedBox(height: 12),
-                  Text('VISITOR CATEGORY', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                  const SizedBox(height: 6),
-                  lookupDropdown(
-                    category: kVisitorType,
-                    label: 'Visitor Category',
-                    value: visitorType,
-                    fallback: kDefaultVisitorTypes,
-                    onChanged: (v) {
-                      setDlgState(() => visitorType = v);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Text('PURPOSE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                  const SizedBox(height: 6),
-                  lookupDropdown(
-                    category: kVisitorPurpose,
-                    label: 'Purpose',
-                    value: purpose,
-                    fallback: kDefaultVisitorPurposes,
-                    onChanged: (v) {
-                      setDlgState(() => purpose = v);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Text('HOST EMPLOYEE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _VmsTheme.gold)),
-                  const SizedBox(height: 6),
-                  NbSearchableDropdown<EmployeeNameOption>(
-                    items: _employees,
-                    value: host,
-                    itemLabel: (e) => e.fullName,
-                    itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
-                    itemValue: (e) => e.userId,
-                    dropdownColor: _VmsTheme.darkSurface,
-                    decoration: _inputDecoration(hint: 'Select Host', prefixIcon: Icons.badge_outlined),
-                    onChanged: (v) => setDlgState(() => host = v),
-                  ),
-                ],
+        builder: (ctx, setDlgState) {
+          final p = _VmsPalette.of(ctx);
+          return AlertDialog(
+            backgroundColor: p.card,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
+            title: Row(
+              children: [
+                Icon(Icons.schedule_send_rounded, color: p.gold),
+                const SizedBox(width: 10),
+                Text('Pre-Register Expected Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('VISITOR NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    TextField(controller: nameCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Full Name', prefixIcon: Icons.person_rounded)),
+                    const SizedBox(height: 12),
+                    Text('PHONE NUMBER *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: '10-digit mobile number', prefixIcon: Icons.phone_android_rounded)),
+                    const SizedBox(height: 12),
+                    Text('COMPANY', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    TextField(controller: companyCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Company Name', prefixIcon: Icons.business_rounded)),
+                    const SizedBox(height: 12),
+                    Text('VISITOR CATEGORY', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    lookupDropdown(
+                      category: kVisitorType,
+                      label: 'Visitor Category',
+                      value: visitorType,
+                      fallback: kDefaultVisitorTypes,
+                      showLabel: false,
+                      dropdownColor: p.card,
+                      iconColor: p.gold,
+                      textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                      decoration: _inputDecoration(p, hint: 'Select category', prefixIcon: Icons.category_rounded),
+                      onChanged: (v) {
+                        setDlgState(() => visitorType = v);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Text('PURPOSE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    lookupDropdown(
+                      category: kVisitorPurpose,
+                      label: 'Purpose',
+                      value: purpose,
+                      fallback: kDefaultVisitorPurposes,
+                      showLabel: false,
+                      dropdownColor: p.card,
+                      iconColor: p.gold,
+                      textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                      decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
+                      onChanged: (v) {
+                        setDlgState(() => purpose = v);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Text('HOST EMPLOYEE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    NbSearchableDropdown<EmployeeNameOption>(
+                      items: _employees,
+                      value: host,
+                      itemLabel: (e) => e.fullName,
+                      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
+                      itemValue: (e) => e.userId,
+                      dropdownColor: p.surface,
+                      decoration: _inputDecoration(p, hint: 'Select Host', prefixIcon: Icons.badge_outlined),
+                      onChanged: (v) => setDlgState(() => host = v),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: GoogleFonts.inter(color: _VmsTheme.textMuted)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _VmsTheme.gold, foregroundColor: Colors.black),
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty || host == null || host!.employeeId == null) {
-                  _showToast('Name, phone, and host employee are required', isError: true);
-                  return;
-                }
-                Navigator.pop(ctx);
-                try {
-                  await _visitorRepo.preRegister({
-                    'visitorName': nameCtrl.text.trim(),
-                    'phoneNumber': phoneCtrl.text.trim(),
-                    'companyName': companyCtrl.text.trim().isNotEmpty ? companyCtrl.text.trim() : null,
-                    'visitorType': visitorType,
-                    'purpose': purpose,
-                    'hostEmployeeId': host!.employeeId,
-                    'buildingId': _selectedBuilding?.id,
-                    'buildingName': _selectedBuilding?.name,
-                  });
-                  if (!mounted) return;
-                  _showToast('Visitor ${nameCtrl.text.trim()} pre-registered!');
-                  _refreshData(silent: true);
-                } catch (e) {
-                  if (!mounted) return;
-                  _showToast('Pre-registration failed: $e', isError: true);
-                }
-              },
-              child: Text('Pre-Register Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty || host == null || host!.employeeId == null) {
+                    _showToast('Name, phone, and host employee are required', isError: true);
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  try {
+                    await _visitorRepo.preRegister({
+                      'visitorName': nameCtrl.text.trim(),
+                      'phoneNumber': phoneCtrl.text.trim(),
+                      'companyName': companyCtrl.text.trim().isNotEmpty ? companyCtrl.text.trim() : null,
+                      'visitorType': visitorType,
+                      'purpose': purpose,
+                      'hostEmployeeId': host!.employeeId,
+                      'buildingId': _selectedBuilding?.id,
+                      'buildingName': _selectedBuilding?.name,
+                    });
+                    if (!mounted) return;
+                    _showToast('Visitor ${nameCtrl.text.trim()} pre-registered!');
+                    _refreshData(silent: true);
+                  } catch (e) {
+                    if (!mounted) return;
+                    _showToast('Pre-registration failed: $e', isError: true);
+                  }
+                },
+                child: Text('Pre-Register Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1999,165 +2513,169 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   void _showBadgeDialog(VisitorLog visitor) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.transparent,
-        contentPadding: EdgeInsets.zero,
-        content: Container(
-          width: 380,
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: const Color(0xFF141A16),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: _VmsTheme.gold, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: _VmsTheme.gold.withValues(alpha: 0.25),
-                blurRadius: 25,
-                offset: const Offset(0, 10),
-              )
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: _VmsTheme.gold,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      'NB GROUP',
-                      style: GoogleFonts.cinzel(
-                        color: Colors.black,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 12,
-                        letterSpacing: 1.2,
+      builder: (ctx) {
+        final p = _VmsPalette.of(ctx);
+        return AlertDialog(
+          backgroundColor: Colors.transparent,
+          contentPadding: EdgeInsets.zero,
+          content: Container(
+            width: 380,
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: p.card,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: p.gold, width: 1.5),
+              boxShadow: [
+                BoxShadow(
+                  color: p.gold.withValues(alpha: 0.25),
+                  blurRadius: 25,
+                  offset: const Offset(0, 10),
+                )
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.gold,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'NB GROUP',
+                        style: GoogleFonts.cinzel(
+                          color: p.onGold,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          letterSpacing: 1.2,
+                        ),
                       ),
                     ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    'VISITOR PASS',
-                    style: GoogleFonts.spaceMono(
-                      color: _VmsTheme.gold,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      letterSpacing: 1.5,
+                    const Spacer(),
+                    Text(
+                      'VISITOR PASS',
+                      style: GoogleFonts.spaceMono(
+                        color: p.gold,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        letterSpacing: 1.5,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: 140,
-                height: 140,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: CustomPaint(
-                  painter: _QrPatternPainter(data: visitor.passNumber ?? visitor.id),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                visitor.passNumber ?? 'NB-VIS-0000',
-                style: GoogleFonts.spaceMono(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  color: _VmsTheme.gold,
-                  letterSpacing: 2,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Divider(color: _VmsTheme.darkBorder, thickness: 1),
-              const SizedBox(height: 10),
-              Text(
-                visitor.visitorName,
-                style: GoogleFonts.inter(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: _VmsTheme.textPrimary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              Text(
-                visitor.companyName ?? 'Independent Visitor',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: _VmsTheme.textMuted,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _VmsTheme.darkSurface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _VmsTheme.darkBorder),
-                ),
-                child: Column(
-                  children: [
-                    _badgeInfoRow('Host', visitor.hostEmployeeName ?? 'Staff'),
-                    const SizedBox(height: 6),
-                    _badgeInfoRow('Location', visitor.meetingLocation ?? 'Reception'),
-                    const SizedBox(height: 6),
-                    _badgeInfoRow('Time In', '${visitor.checkInTime.hour.toString().padLeft(2, '0')}:${visitor.checkInTime.minute.toString().padLeft(2, '0')}'),
-                    if (visitor.vehicleNumber != null) ...[
-                      const SizedBox(height: 6),
-                      _badgeInfoRow('Vehicle', visitor.vehicleNumber!),
-                    ],
                   ],
                 ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _VmsTheme.textPrimary,
-                        side: const BorderSide(color: _VmsTheme.darkBorder),
-                      ),
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Close'),
-                    ),
+                const SizedBox(height: 16),
+                Container(
+                  width: 140,
+                  height: 140,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _VmsTheme.gold,
-                        foregroundColor: Colors.black,
-                      ),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _showToast('Badge sent to front desk label printer');
-                      },
-                      icon: const Icon(Icons.print_rounded, size: 16),
-                      label: const Text('Print Badge', style: TextStyle(fontWeight: FontWeight.bold)),
-                    ),
+                  child: CustomPaint(
+                    painter: _QrPatternPainter(data: visitor.passNumber ?? visitor.id),
                   ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  visitor.passNumber ?? 'NB-VIS-0000',
+                  style: GoogleFonts.spaceMono(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    color: p.gold,
+                    letterSpacing: 2,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Divider(color: p.border, thickness: 1),
+                const SizedBox(height: 10),
+                Text(
+                  visitor.visitorName,
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: p.textPrimary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                Text(
+                  visitor.companyName ?? 'Independent Visitor',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: p.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    children: [
+                      _badgeInfoRow(p, 'Host', visitor.hostEmployeeName ?? 'Staff'),
+                      const SizedBox(height: 6),
+                      _badgeInfoRow(p, 'Location', visitor.meetingLocation ?? 'Reception'),
+                      const SizedBox(height: 6),
+                      _badgeInfoRow(p, 'Time In', '${visitor.checkInTime.hour.toString().padLeft(2, '0')}:${visitor.checkInTime.minute.toString().padLeft(2, '0')}'),
+                      if (visitor.vehicleNumber != null) ...[
+                        const SizedBox(height: 6),
+                        _badgeInfoRow(p, 'Vehicle', visitor.vehicleNumber!),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: p.textPrimary,
+                          side: BorderSide(color: p.border),
+                        ),
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: const Text('Close'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: p.gold,
+                          foregroundColor: p.onGold,
+                        ),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showToast('Badge sent to front desk label printer');
+                        },
+                        icon: const Icon(Icons.print_rounded, size: 16),
+                        label: const Text('Print Badge', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _badgeInfoRow(String label, String value) {
+  Widget _badgeInfoRow(_VmsPalette p, String label, String value) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: GoogleFonts.inter(fontSize: 12, color: _VmsTheme.textMuted)),
-        Text(value, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: _VmsTheme.textPrimary)),
+        Text(label, style: GoogleFonts.inter(fontSize: 12, color: p.textMuted)),
+        Text(value, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary)),
       ],
     );
   }
@@ -2168,84 +2686,89 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1010),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: _VmsTheme.red, width: 1.5),
-        ),
-        title: Row(
-          children: [
-            const Icon(Icons.emergency_rounded, color: _VmsTheme.red, size: 28),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('EMERGENCY EVACUATION ROLL CALL', style: GoogleFonts.inter(fontWeight: FontWeight.w900, color: Colors.white, fontSize: 16)),
-                  Text('Live safety ledger of all ${inside.length} visitors inside', style: GoogleFonts.inter(color: _VmsTheme.red, fontSize: 12)),
-                ],
+      builder: (ctx) {
+        final p = _VmsPalette.of(ctx);
+        final rollBg = p.isDark ? const Color(0xFF1E1010) : const Color(0xFFFEF2F2);
+        final rollDivider = p.isDark ? const Color(0xFF3E1C1C) : const Color(0xFFFECACA);
+        return AlertDialog(
+          backgroundColor: rollBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: p.red, width: 1.5),
+          ),
+          title: Row(
+            children: [
+              Icon(Icons.emergency_rounded, color: p.red, size: 28),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('EMERGENCY EVACUATION ROLL CALL', style: GoogleFonts.inter(fontWeight: FontWeight.w900, color: p.textPrimary, fontSize: 16)),
+                    Text('Live safety ledger of all ${inside.length} visitors inside', style: GoogleFonts.inter(color: p.red, fontSize: 12)),
+                  ],
+                ),
               ),
+            ],
+          ),
+          content: SizedBox(
+            width: 550,
+            height: 400,
+            child: inside.isEmpty
+                ? Center(child: Text('Building Clear: Zero external visitors currently logged inside', style: GoogleFonts.inter(color: p.textMuted)))
+                : ListView.separated(
+                    itemCount: inside.length,
+                    separatorBuilder: (_, __) => Divider(color: rollDivider, height: 1),
+                    itemBuilder: (ctx, i) {
+                      final v = inside[i];
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        leading: CircleAvatar(
+                          backgroundColor: p.red.withValues(alpha: 0.2),
+                          child: Text('${i + 1}', style: TextStyle(color: p.red, fontWeight: FontWeight.bold)),
+                        ),
+                        title: Text(v.visitorName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
+                        subtitle: Text('${v.phoneNumber} • Host: ${v.hostEmployeeName ?? "Staff"} • Loc: ${v.meetingLocation ?? "Reception"}', style: TextStyle(color: p.textMuted, fontSize: 12)),
+                        trailing: Text(
+                          'In: ${v.checkInTime.hour.toString().padLeft(2, '0')}:${v.checkInTime.minute.toString().padLeft(2, '0')}',
+                          style: GoogleFonts.spaceMono(color: p.amber, fontWeight: FontWeight.bold),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('Dismiss', style: TextStyle(color: p.textMuted)),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: p.red, foregroundColor: Colors.white),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _showToast('Evacuation roll call exported to Safety Officers');
+              },
+              icon: const Icon(Icons.share_rounded, size: 16),
+              label: const Text('Export Safety Manifest', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
-        ),
-        content: SizedBox(
-          width: 550,
-          height: 400,
-          child: inside.isEmpty
-              ? Center(child: Text('Building Clear: Zero external visitors currently logged inside', style: GoogleFonts.inter(color: Colors.white70)))
-              : ListView.separated(
-                  itemCount: inside.length,
-                  separatorBuilder: (_, __) => const Divider(color: Color(0xFF3E1C1C), height: 1),
-                  itemBuilder: (ctx, i) {
-                    final v = inside[i];
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      leading: CircleAvatar(
-                        backgroundColor: _VmsTheme.red.withValues(alpha: 0.2),
-                        child: Text('${i + 1}', style: const TextStyle(color: _VmsTheme.red, fontWeight: FontWeight.bold)),
-                      ),
-                      title: Text(v.visitorName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white)),
-                      subtitle: Text('${v.phoneNumber} • Host: ${v.hostEmployeeName ?? "Staff"} • Loc: ${v.meetingLocation ?? "Reception"}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                      trailing: Text(
-                        'In: ${v.checkInTime.hour.toString().padLeft(2, '0')}:${v.checkInTime.minute.toString().padLeft(2, '0')}',
-                        style: GoogleFonts.spaceMono(color: _VmsTheme.amber, fontWeight: FontWeight.bold),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Dismiss', style: TextStyle(color: Colors.white70)),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: _VmsTheme.red, foregroundColor: Colors.white),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _showToast('Evacuation roll call exported to Safety Officers');
-            },
-            icon: const Icon(Icons.share_rounded, size: 16),
-            label: const Text('Export Safety Manifest', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  InputDecoration _inputDecoration({required String hint, required IconData prefixIcon}) {
+  InputDecoration _inputDecoration(_VmsPalette p, {required String hint, required IconData prefixIcon}) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: GoogleFonts.inter(color: _VmsTheme.textMuted, fontSize: 13),
-      prefixIcon: Icon(prefixIcon, color: _VmsTheme.gold, size: 18),
+      hintStyle: GoogleFonts.inter(color: p.textMuted, fontSize: 13),
+      prefixIcon: Icon(prefixIcon, color: p.gold, size: 18),
       filled: true,
-      fillColor: _VmsTheme.darkSurface,
+      fillColor: p.surface,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.darkBorder)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.darkBorder)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.gold, width: 1.2)),
-      errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _VmsTheme.red)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.gold, width: 1.2)),
+      errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.red)),
     );
   }
 }

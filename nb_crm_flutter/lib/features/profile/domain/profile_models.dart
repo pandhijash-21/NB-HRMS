@@ -319,7 +319,7 @@ class GeneralInfo {
           ? DateTime.parse(json['joiningDate'].toString())
           : DateTime.now(),
       incrementMonth: json['incrementMonth'] as String?,
-      organization: json['organization'] as String? ?? 'GANDHINAGAR UNIVERSITY',
+      organization: json['organization'] as String? ?? 'NB INFRA PROJECTS LTD.',
       instituteId: json['instituteId'] as String?,
       instituteName: institute?['name'] as String?,
       subOrganization: json['subOrganization'] as String?,
@@ -331,7 +331,7 @@ class GeneralInfo {
       firstApproverUserId: json['firstApproverUserId'] as String?,
       secondApproverUserId: json['secondApproverUserId'] as String?,
       thirdApproverUserId: json['thirdApproverUserId'] as String?,
-      employeeCategory: json['employeeCategory'] as String? ?? 'NON_TEACHING',
+      employeeCategory: json['employeeCategory'] as String? ?? 'PERMANENT',
       designation: json['designation'] as String? ?? '',
       designationId: json['designationId'] as String?,
       shift: json['shift'] as String?,

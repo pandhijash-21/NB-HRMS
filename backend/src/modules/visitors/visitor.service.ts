@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma';
 import { emitErpUpdate } from '../collaboration/socket';
+import { hubApiService } from '../hub/hub.service';
 
 export interface CheckInVisitorInput {
   visitorName: string;
@@ -20,6 +21,12 @@ export interface CheckInVisitorInput {
   subOrganization?: string;
   buildingId?: string;
   buildingName?: string;
+  assignedToEmployeeId?: number;
+  assignedToName?: string;
+  currentlyHandledById?: number;
+  currentlyHandledByName?: string;
+  hubPartnerId?: string;
+  isNewCp?: boolean;
 }
 
 export const visitorService = {
@@ -32,6 +39,19 @@ export const visitorService = {
 
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
     const passNumber = input.passNumber?.trim() || (await this.generatePassNumber());
+    const isCp = (input.visitorType || '').toUpperCase() === 'CHANNEL_PARTNER';
+    const effectiveHostId =
+      input.currentlyHandledById ?? input.assignedToEmployeeId ?? input.hostEmployeeId;
+    const assignedToId = isCp ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
+    const handledById = isCp ? (input.currentlyHandledById ?? assignedToId ?? effectiveHostId) : null;
+
+    let isNewCp = Boolean(input.isNewCp);
+    if (isCp && !input.hubPartnerId) {
+      const existingCp = await hubApiService.lookupChannelPartnerByPhone(input.phoneNumber).catch(() => null);
+      if (!existingCp) {
+        isNewCp = true;
+      }
+    }
 
     const row = await (prisma as any).visitorLog.create({
       data: {
@@ -46,7 +66,7 @@ export const visitorService = {
         visitorType: input.visitorType || 'CLIENT',
         purpose: input.purpose.trim(),
         meetingLocation: input.meetingLocation?.trim() || null,
-        hostEmployeeId: input.hostEmployeeId,
+        hostEmployeeId: effectiveHostId,
         assetsDeclared: input.assetsDeclared?.trim() || null,
         vehicleNumber: input.vehicleNumber?.trim() || null,
         remarks: input.remarks?.trim() || null,
@@ -56,8 +76,31 @@ export const visitorService = {
         subOrganization: input.subOrganization || null,
         buildingId: input.buildingId || null,
         buildingName: input.buildingName || null,
+        assignedToEmployeeId: assignedToId,
+        assignedToName: isCp ? (input.assignedToName?.trim() || null) : null,
+        currentlyHandledById: handledById,
+        currentlyHandledByName: isCp
+          ? (input.currentlyHandledByName?.trim() || input.assignedToName?.trim() || null)
+          : null,
+        hubPartnerId: isCp ? (input.hubPartnerId?.trim() || null) : null,
+        isNewCp: isCp ? isNewCp : false,
       },
     });
+
+    if (isCp) {
+      try {
+        await hubApiService.upsertPartnerAssignment({
+          hubPartnerId: input.hubPartnerId || null,
+          email: input.email || null,
+          phone: input.phoneNumber,
+          companyOrFirmName: input.companyName || null,
+          contactPersonName: input.visitorName,
+          assignedToEmployeeId: assignedToId,
+          assignedToName: input.assignedToName || null,
+          isNewCp,
+        });
+      } catch (_) {}
+    }
 
     try {
       emitErpUpdate('visitors', 'desk', 'check-in');
@@ -133,28 +176,87 @@ export const visitorService = {
 
   async lookupByPhone(phoneNumber: string) {
     const cleanPhone = phoneNumber.trim();
-    const recent = await (prisma as any).visitorLog.findFirst({
-      where: { phoneNumber: cleanPhone },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (!recent) return null;
+    const digits = cleanPhone.replace(/\D/g, '');
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
 
-    const totalVisits = await (prisma as any).visitorLog.count({
-      where: { phoneNumber: cleanPhone },
-    });
+    const [recent, cp, crmLead] = await Promise.all([
+      (prisma as any).visitorLog.findFirst({
+        where: { phoneNumber: cleanPhone },
+        orderBy: { createdAt: 'desc' },
+      }),
+      hubApiService.lookupChannelPartnerByPhone(cleanPhone).catch(() => null),
+      last10.length >= 6
+        ? prisma.crmLead.findFirst({
+            where: {
+              phone: { contains: last10 },
+            },
+            include: {
+              cpTransfers: { orderBy: { transferredAt: 'desc' } },
+            },
+            orderBy: { updatedAt: 'desc' },
+          }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    if (!recent && !cp && !crmLead) return null;
+
+    const totalVisits = recent
+      ? await (prisma as any).visitorLog.count({
+          where: { phoneNumber: cleanPhone },
+        })
+      : 0;
+
+    const crmLeadFields = crmLead
+      ? {
+          crmLeadId: crmLead.id,
+          crmLeadName: crmLead.name,
+          crmLeadStatus: crmLead.status,
+          crmLeadCpName: crmLead.channelPartnerName ?? null,
+          crmLeadHubPartnerId: crmLead.hubPartnerId ?? null,
+          crmLeadCpTransfers: crmLead.cpTransfers ?? [],
+        }
+      : {};
+
+    if (cp) {
+      return {
+        visitorName: cp.contact_person_name || cp.company_or_firm_name || recent?.visitorName || '',
+        phoneNumber: cp.phone || cleanPhone,
+        email: cp.email || recent?.email || null,
+        companyName: cp.company_or_firm_name || recent?.companyName || null,
+        photoUrl: recent?.photoUrl || null,
+        govIdType: recent?.govIdType || null,
+        govIdNumber: recent?.govIdNumber || null,
+        visitorType: 'CHANNEL_PARTNER',
+        totalVisits,
+        lastVisitDate: recent?.checkInTime ?? null,
+        lastHostId: cp.assigned_to_employee_id ?? recent?.hostEmployeeId ?? null,
+        isChannelPartner: true,
+        hubPartnerId: cp.id,
+        assignedToEmployeeId: cp.assigned_to_employee_id ?? null,
+        assignedToName: cp.assigned_to_name ?? null,
+        isNewCp: cp.is_new_cp === true,
+        ...crmLeadFields,
+      };
+    }
 
     return {
-      visitorName: recent.visitorName,
-      phoneNumber: recent.phoneNumber,
-      email: recent.email,
-      companyName: recent.companyName,
-      photoUrl: recent.photoUrl,
-      govIdType: recent.govIdType,
-      govIdNumber: recent.govIdNumber,
-      visitorType: recent.visitorType,
+      visitorName: recent?.visitorName || crmLead?.name || '',
+      phoneNumber: recent?.phoneNumber || crmLead?.phone || cleanPhone,
+      email: recent?.email || null,
+      companyName: recent?.companyName || null,
+      photoUrl: recent?.photoUrl || null,
+      govIdType: recent?.govIdType || null,
+      govIdNumber: recent?.govIdNumber || null,
+      visitorType: recent?.visitorType || 'CLIENT',
       totalVisits,
-      lastVisitDate: recent.checkInTime,
-      lastHostId: recent.hostEmployeeId,
+      lastVisitDate: recent?.checkInTime ?? crmLead?.visitedAt ?? null,
+      lastHostId: recent?.hostEmployeeId ?? crmLead?.assignedToId ?? null,
+      isChannelPartner: recent?.visitorType === 'CHANNEL_PARTNER',
+      hubPartnerId: recent?.hubPartnerId ?? null,
+      assignedToEmployeeId: recent?.assignedToEmployeeId ?? null,
+      assignedToName: recent?.assignedToName ?? null,
+      isNewCp: recent?.isNewCp === true,
+      ...crmLeadFields,
     };
   },
 

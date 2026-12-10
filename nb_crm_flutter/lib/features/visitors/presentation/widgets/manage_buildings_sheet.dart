@@ -29,6 +29,7 @@ class ManageBuildingsSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       builder: (ctx) => ManageBuildingsSheet(
         visitorRepo: visitorRepo,
@@ -43,14 +44,58 @@ class ManageBuildingsSheet extends StatefulWidget {
   State<ManageBuildingsSheet> createState() => _ManageBuildingsSheetState();
 }
 
-class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
-  static const _gold = Color(0xFFC5A059);
-  static const _darkCard = Color(0xFF161C18);
-  static const _darkSurface = Color(0xFF1C241F);
-  static const _darkBorder = Color(0xFF2A362D);
-  static const _textPrimary = Color(0xFFE8E4DC);
-  static const _textMuted = Color(0xFF9AA399);
+class _SheetPalette {
+  const _SheetPalette({
+    required this.isDark,
+    required this.gold,
+    required this.onGold,
+    required this.card,
+    required this.surface,
+    required this.border,
+    required this.textPrimary,
+    required this.textMuted,
+    required this.chipBg,
+  });
 
+  final bool isDark;
+  final Color gold;
+  final Color onGold;
+  final Color card;
+  final Color surface;
+  final Color border;
+  final Color textPrimary;
+  final Color textMuted;
+  final Color chipBg;
+
+  factory _SheetPalette.of(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return isDark
+        ? const _SheetPalette(
+            isDark: true,
+            gold: Color(0xFFC5A059),
+            onGold: Colors.black,
+            card: Color(0xFF161C18),
+            surface: Color(0xFF1C241F),
+            border: Color(0xFF2A362D),
+            textPrimary: Color(0xFFE8E4DC),
+            textMuted: Color(0xFF9AA399),
+            chipBg: Colors.white10,
+          )
+        : const _SheetPalette(
+            isDark: false,
+            gold: Color(0xFFB48228),
+            onGold: Colors.white,
+            card: Color(0xFFFFFFFF),
+            surface: Color(0xFFF8FAFC),
+            border: Color(0xFFE2E8F0),
+            textPrimary: Color(0xFF0F172A),
+            textMuted: Color(0xFF64748B),
+            chipBg: Color(0xFFF1F5F9),
+          );
+  }
+}
+
+class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
   late List<VisitorBuilding> _buildingList;
   bool _isSaving = false;
 
@@ -89,19 +134,20 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
       context: context,
       builder: (dlgCtx) => StatefulBuilder(
         builder: (dlgCtx, setDlgState) {
+          final p = _SheetPalette.of(dlgCtx);
           return AlertDialog(
-            backgroundColor: _darkCard,
+            backgroundColor: p.card,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: _darkBorder),
+              side: BorderSide(color: p.border),
             ),
             title: Row(
               children: [
-                const Icon(Icons.business_rounded, color: _gold),
+                Icon(Icons.business_rounded, color: p.gold),
                 const SizedBox(width: 8),
                 Text(
                   isEdit ? 'Edit Building & Operator' : 'Add New Building / Desk',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _textPrimary, fontSize: 16),
+                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary, fontSize: 16),
                 ),
               ],
             ),
@@ -112,12 +158,12 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('BUILDING / SITE NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _gold)),
+                    Text('BUILDING / SITE NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                     const SizedBox(height: 6),
                     TextField(
                       controller: nameCtrl,
-                      style: GoogleFonts.inter(color: _textPrimary),
-                      decoration: _dialogInputDeco(hint: 'e.g. Headquarters / Tower A / Site Office Surat'),
+                      style: GoogleFonts.inter(color: p.textPrimary),
+                      decoration: _dialogInputDeco(p, hint: 'e.g. Headquarters / Tower A / Site Office Surat'),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -126,12 +172,12 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('CODE (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _gold)),
+                              Text('CODE (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                               const SizedBox(height: 6),
                               TextField(
                                 controller: codeCtrl,
-                                style: GoogleFonts.inter(color: _textPrimary),
-                                decoration: _dialogInputDeco(hint: 'e.g. HQ-01'),
+                                style: GoogleFonts.inter(color: p.textPrimary),
+                                decoration: _dialogInputDeco(p, hint: 'e.g. HQ-01'),
                               ),
                             ],
                           ),
@@ -141,12 +187,12 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('GATE / RECEPTION NAME', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _gold)),
+                              Text('GATE / RECEPTION NAME', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                               const SizedBox(height: 6),
                               TextField(
                                 controller: gateCtrl,
-                                style: GoogleFonts.inter(color: _textPrimary),
-                                decoration: _dialogInputDeco(hint: 'e.g. Main Gate / Desk 1'),
+                                style: GoogleFonts.inter(color: p.textPrimary),
+                                decoration: _dialogInputDeco(p, hint: 'e.g. Main Gate / Desk 1'),
                               ),
                             ],
                           ),
@@ -154,7 +200,7 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Text('ASSIGNED DESK OPERATOR', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _gold)),
+                    Text('ASSIGNED DESK OPERATOR', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                     const SizedBox(height: 6),
                     NbSearchableDropdown<EmployeeNameOption>(
                       items: widget.employees,
@@ -164,23 +210,23 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                       itemValue: (e) => e.userId,
                       hint: 'Select employee operator for this desk...',
                       prefixIcon: Icons.badge_outlined,
-                      dropdownColor: _darkSurface,
-                      decoration: _dialogInputDeco(hint: 'Select employee operator for this desk...', prefixIcon: Icons.badge_outlined),
+                      dropdownColor: p.surface,
+                      decoration: _dialogInputDeco(p, hint: 'Select employee operator for this desk...', prefixIcon: Icons.badge_outlined),
                       onChanged: (v) => setDlgState(() => selectedOp = v),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'Only this operator will manage the visitor desk for this specific building.',
-                      style: GoogleFonts.inter(fontSize: 11, color: _textMuted),
+                      style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
                     ),
                     const SizedBox(height: 12),
-                    Text('ADDRESS / LOCATION NOTES', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: _gold)),
+                    Text('ADDRESS / LOCATION NOTES', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                     const SizedBox(height: 6),
                     TextField(
                       controller: addrCtrl,
-                      style: GoogleFonts.inter(color: _textPrimary),
+                      style: GoogleFonts.inter(color: p.textPrimary),
                       maxLines: 2,
-                      decoration: _dialogInputDeco(hint: 'e.g. Ground Floor, East Wing reception counter'),
+                      decoration: _dialogInputDeco(p, hint: 'e.g. Ground Floor, East Wing reception counter'),
                     ),
                   ],
                 ),
@@ -189,10 +235,10 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dlgCtx),
-                child: Text('Cancel', style: GoogleFonts.inter(color: _textMuted)),
+                child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted)),
               ),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: _gold, foregroundColor: Colors.black),
+                style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
                 onPressed: () async {
                   final name = nameCtrl.text.trim();
                   if (name.isEmpty) {
@@ -257,21 +303,24 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
   Future<void> _deleteBuilding(VisitorBuilding b) async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: _darkCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: _darkBorder)),
-        title: Text('Remove Building', style: GoogleFonts.inter(color: _textPrimary, fontWeight: FontWeight.bold)),
-        content: Text('Remove "${b.name}" from active visitor desks? Existing visitor logs will remain preserved.',
-            style: GoogleFonts.inter(color: _textMuted)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: GoogleFonts.inter(color: _textMuted))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade900, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final p = _SheetPalette.of(ctx);
+        return AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.border)),
+          title: Text('Remove Building', style: GoogleFonts.inter(color: p.textPrimary, fontWeight: FontWeight.bold)),
+          content: Text('Remove "${b.name}" from active visitor desks? Existing visitor logs will remain preserved.',
+              style: GoogleFonts.inter(color: p.textMuted)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Remove'),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirm != true) return;
@@ -291,16 +340,16 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
     }
   }
 
-  InputDecoration _dialogInputDeco({required String hint, IconData? prefixIcon}) {
+  InputDecoration _dialogInputDeco(_SheetPalette p, {required String hint, IconData? prefixIcon}) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: GoogleFonts.inter(color: _textMuted, fontSize: 13),
-      prefixIcon: prefixIcon != null ? Icon(prefixIcon, color: _gold, size: 18) : null,
+      hintStyle: GoogleFonts.inter(color: p.textMuted, fontSize: 13),
+      prefixIcon: prefixIcon != null ? Icon(prefixIcon, color: p.gold, size: 18) : null,
       filled: true,
-      fillColor: _darkSurface,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _darkBorder)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _darkBorder)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _gold, width: 1.5)),
+      fillColor: p.surface,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.gold, width: 1.5)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       isDense: true,
     );
@@ -308,6 +357,7 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final p = _SheetPalette.of(context);
     final mediaQuery = MediaQuery.of(context);
     final isDesktop = mediaQuery.size.width > 700;
 
@@ -320,11 +370,15 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
         child: Container(
           margin: isDesktop ? const EdgeInsets.all(24) : EdgeInsets.zero,
           decoration: BoxDecoration(
-            color: _darkCard,
+            color: p.card,
             borderRadius: isDesktop ? BorderRadius.circular(18) : const BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border.all(color: _darkBorder),
+            border: Border.all(color: p.border),
             boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 24, offset: const Offset(0, 8)),
+              BoxShadow(
+                color: Colors.black.withValues(alpha: p.isDark ? 0.5 : 0.16),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
             ],
           ),
           child: Column(
@@ -335,22 +389,22 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 18, 14, 14),
                 child: Row(
                   children: [
-                    const Icon(Icons.apartment_rounded, color: _gold, size: 22),
+                    Icon(Icons.apartment_rounded, color: p.gold, size: 22),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Manage Buildings & Operators', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: _textPrimary)),
+                          Text('Manage Buildings & Operators', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: p.textPrimary)),
                           Text('Configure facilities and assign desk operators for visitor management',
-                              style: GoogleFonts.inter(color: _textMuted, fontSize: 11)),
+                              style: GoogleFonts.inter(color: p.textMuted, fontSize: 11)),
                         ],
                       ),
                     ),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _gold,
-                        foregroundColor: Colors.black,
+                        backgroundColor: p.gold,
+                        foregroundColor: p.onGold,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       ),
                       onPressed: () => _showAddOrEditDialog(),
@@ -359,32 +413,32 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: _textMuted),
+                      icon: Icon(Icons.close_rounded, color: p.textMuted),
                       onPressed: () => Navigator.pop(context),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: _darkBorder),
+              Divider(height: 1, color: p.border),
 
               // Buildings list
               Flexible(
                 child: _isSaving
-                    ? const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator(color: _gold)))
+                    ? Center(child: Padding(padding: const EdgeInsets.all(40), child: CircularProgressIndicator(color: p.gold)))
                     : _buildingList.isEmpty
                         ? Padding(
                             padding: const EdgeInsets.all(40),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.location_city_outlined, size: 48, color: _textMuted),
+                                Icon(Icons.location_city_outlined, size: 48, color: p.textMuted),
                                 const SizedBox(height: 12),
-                                Text('No buildings configured yet', style: GoogleFonts.inter(color: _textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
+                                Text('No buildings configured yet', style: GoogleFonts.inter(color: p.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
                                 const SizedBox(height: 6),
                                 Text(
                                   'Tap "+ Add Building" to set up your first reception desk and assign an employee operator.',
                                   textAlign: TextAlign.center,
-                                  style: GoogleFonts.inter(color: _textMuted, fontSize: 12),
+                                  style: GoogleFonts.inter(color: p.textMuted, fontSize: 12),
                                 ),
                               ],
                             ),
@@ -399,16 +453,16 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                               return Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  color: _darkSurface,
+                                  color: p.surface,
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: _darkBorder),
+                                  border: Border.all(color: p.border),
                                 ),
                                 child: Row(
                                   children: [
                                     CircleAvatar(
                                       radius: 20,
-                                      backgroundColor: _gold.withValues(alpha: 0.15),
-                                      child: const Icon(Icons.business_rounded, color: _gold, size: 20),
+                                      backgroundColor: p.gold.withValues(alpha: 0.15),
+                                      child: Icon(Icons.business_rounded, color: p.gold, size: 20),
                                     ),
                                     const SizedBox(width: 14),
                                     Expanded(
@@ -420,7 +474,7 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                                               Flexible(
                                                 child: Text(
                                                   b.name,
-                                                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: _textPrimary, fontSize: 14),
+                                                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary, fontSize: 14),
                                                   overflow: TextOverflow.ellipsis,
                                                 ),
                                               ),
@@ -429,10 +483,10 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                   decoration: BoxDecoration(
-                                                    color: Colors.white10,
+                                                    color: p.chipBg,
                                                     borderRadius: BorderRadius.circular(6),
                                                   ),
-                                                  child: Text(b.code!, style: GoogleFonts.inter(fontSize: 10, color: _textMuted, fontWeight: FontWeight.bold)),
+                                                  child: Text(b.code!, style: GoogleFonts.inter(fontSize: 10, color: p.textMuted, fontWeight: FontWeight.bold)),
                                                 ),
                                               ],
                                             ],
@@ -440,31 +494,31 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                                           const SizedBox(height: 4),
                                           Row(
                                             children: [
-                                              const Icon(Icons.badge_outlined, size: 14, color: _gold),
+                                              Icon(Icons.badge_outlined, size: 14, color: p.gold),
                                               const SizedBox(width: 5),
                                               Text(
                                                 b.operatorName != null ? 'Operator: ${b.operatorName}' : 'No Operator Assigned (Admin managed)',
                                                 style: GoogleFonts.inter(
                                                   fontSize: 12,
-                                                  color: b.operatorName != null ? _textPrimary : _textMuted,
+                                                  color: b.operatorName != null ? p.textPrimary : p.textMuted,
                                                   fontWeight: b.operatorName != null ? FontWeight.w600 : FontWeight.normal,
                                                 ),
                                               ),
                                               if (b.gateName != null && b.gateName!.isNotEmpty) ...[
-                                                Text(' • ${b.gateName}', style: GoogleFonts.inter(fontSize: 12, color: _textMuted)),
+                                                Text(' • ${b.gateName}', style: GoogleFonts.inter(fontSize: 12, color: p.textMuted)),
                                               ],
                                             ],
                                           ),
                                           if (b.address != null && b.address!.isNotEmpty) ...[
                                             const SizedBox(height: 2),
-                                            Text(b.address!, style: GoogleFonts.inter(fontSize: 11, color: _textMuted)),
+                                            Text(b.address!, style: GoogleFonts.inter(fontSize: 11, color: p.textMuted)),
                                           ],
                                         ],
                                       ),
                                     ),
                                     IconButton(
                                       tooltip: 'Edit Building & Operator',
-                                      icon: const Icon(Icons.edit_outlined, color: _gold, size: 18),
+                                      icon: Icon(Icons.edit_outlined, color: p.gold, size: 18),
                                       onPressed: () => _showAddOrEditDialog(b),
                                     ),
                                     IconButton(

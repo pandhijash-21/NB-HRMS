@@ -4,8 +4,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/nb_searchable_dropdown.dart';
+import '../../../admin/data/admin_repository.dart';
+import '../../../admin/domain/admin_models.dart';
+import '../../../auth/domain/permissions.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
 import '../../domain/hub_partner_model.dart';
@@ -21,19 +27,37 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   List<HubPartner> _partners = [];
+  List<EmployeeNameOption> _employees = [];
   String _selectedRoleFilter = 'ALL';
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
-  List<CrmSalesUser> _employees = [];
+  List<CrmSalesUser> _crmSalesEmployees = [];
   List<String> _hubAdminCodes = [];
   List<Map<String, dynamic>> _hubAdmins = [];
   bool _savingHubAdmins = false;
 
+  // Hierarchy & CP Self-Portal state
+  String _viewMode = 'DIRECTORY'; // 'DIRECTORY' | 'HIERARCHY'
+  bool _isCpUser = false;
+  bool _isHierarchyLoading = false;
+  String? _hierarchyError;
+  List<Map<String, dynamic>> _hierarchyData = [];
+  final Set<String> _expandedPartnerIds = {};
+  final Set<String> _expandedClientIds = {};
+
   @override
   void initState() {
     super.initState();
-    _loadPartners();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final role = context.read<AuthBloc>().state.user?.role;
+      final isCp = Permissions.isChannelPartnerRole(role);
+      setState(() {
+        _isCpUser = isCp;
+        if (isCp) _viewMode = 'HIERARCHY';
+      });
+      _loadPartners();
+    });
   }
 
   @override
@@ -46,29 +70,88 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _isHierarchyLoading = true;
+      _hierarchyError = null;
     });
 
     try {
       final repo = context.read<CrmRepository>();
+      if (_isCpUser) {
+        final dashboard = await repo.getMyHubDashboard(search: _searchQuery);
+        if (!mounted) return;
+        setState(() {
+          _hierarchyData = dashboard != null ? [dashboard] : [];
+          if (_hierarchyData.isNotEmpty) {
+            final pId = (_hierarchyData.first['partner']?['id'] ?? 'my_cp').toString();
+            _expandedPartnerIds.add(pId);
+          }
+          _isLoading = false;
+          _isHierarchyLoading = false;
+        });
+        return;
+      }
+
+      final adminRepo = context.read<AdminRepository>();
       final results = await Future.wait([
         repo.getHubPartners(),
-        repo.getHubAdmins(),
-        repo.getHrmsEmployees(),
+        adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
+        repo.getHubHierarchy(search: _searchQuery).catchError((e) {
+          _hierarchyError = e.toString().replaceAll('Exception:', '').trim();
+          return <Map<String, dynamic>>[];
+        }),
+        repo.getHubAdmins().catchError((_) => (employeeCodes: <String>[], admins: <Map<String, dynamic>>[])),
+        repo.getHrmsEmployees().catchError((_) => <CrmSalesUser>[]),
       ]);
       if (!mounted) return;
-      final admins = results[1] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
+      final admins = results[3] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
       setState(() {
         _partners = results[0] as List<HubPartner>;
+        _employees = results[1] as List<EmployeeNameOption>;
+        _hierarchyData = results[2] as List<Map<String, dynamic>>;
         _hubAdminCodes = admins.employeeCodes;
         _hubAdmins = admins.admins;
-        _employees = results[2] as List<CrmSalesUser>;
+        _crmSalesEmployees = results[4] as List<CrmSalesUser>;
         _isLoading = false;
+        _isHierarchyLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _errorMessage = e.toString().replaceAll('Exception:', '').trim();
+        _hierarchyError = _errorMessage;
         _isLoading = false;
+        _isHierarchyLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadHierarchyOnly() async {
+    setState(() {
+      _isHierarchyLoading = true;
+      _hierarchyError = null;
+    });
+    try {
+      final repo = context.read<CrmRepository>();
+      if (_isCpUser) {
+        final dashboard = await repo.getMyHubDashboard(search: _searchQuery);
+        if (!mounted) return;
+        setState(() {
+          _hierarchyData = dashboard != null ? [dashboard] : [];
+          _isHierarchyLoading = false;
+        });
+      } else {
+        final data = await repo.getHubHierarchy(search: _searchQuery);
+        if (!mounted) return;
+        setState(() {
+          _hierarchyData = data;
+          _isHierarchyLoading = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hierarchyError = e.toString().replaceAll('Exception:', '').trim();
+        _isHierarchyLoading = false;
       });
     }
   }
@@ -102,7 +185,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   }
 
   void _openHubAdminsPicker() {
-    final selectable = _employees
+    final selectable = _crmSalesEmployees
         .where((e) => (e.employeeCode ?? '').trim().isNotEmpty)
         .toList();
     var temp = List<String>.from(_hubAdminCodes);
@@ -202,6 +285,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   List<HubPartner> get _filteredPartners {
     return _partners.where((p) {
       final matchesRole = _selectedRoleFilter == 'ALL' ||
+          (_selectedRoleFilter == 'NEW_CP' && p.isNewCp) ||
           (_selectedRoleFilter == 'CP' && p.role == 'CP') ||
           (_selectedRoleFilter == 'AP' && p.role == 'AP') ||
           (_selectedRoleFilter == 'ACTIVE' && p.isActive) ||
@@ -265,6 +349,19 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     List<String> natureOfBusiness = List<String>.from(seed?.natureOfBusiness ?? const []);
     List<String> areasOfPractice = List<String>.from(seed?.areasOfPractice ?? const []);
     String? companyLogo = seed?.companyLogo;
+
+    EmployeeNameOption? assignedEmployee;
+    final defaultEmpId = isEdit
+        ? seed?.assignedToEmployeeId
+        : context.read<AuthBloc>().state.user?.employeeId;
+    if (defaultEmpId != null) {
+      for (final e in _employees) {
+        if (e.employeeId == defaultEmpId) {
+          assignedEmployee = e;
+          break;
+        }
+      }
+    }
 
     final emailCtrl = TextEditingController(text: seed?.email ?? '');
     final usernameCtrl = TextEditingController(text: seed?.username ?? '');
@@ -526,6 +623,17 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        NbSearchableDropdown<EmployeeNameOption>(
+                          items: _employees,
+                          value: assignedEmployee,
+                          label: 'Assigned To (Staff)',
+                          hint: 'Select staff member assigned to this CP...',
+                          prefixIcon: Icons.assignment_ind_outlined,
+                          itemLabel: (e) => e.fullName,
+                          itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+                          onChanged: (v) => setDialogState(() => assignedEmployee = v),
                         ),
                         const SizedBox(height: 8),
                         SwitchListTile.adaptive(
@@ -791,6 +899,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             'declarationAccepted': declarationAccepted,
                             'permission_level': permissionLevel,
                             'permissionLevel': permissionLevel,
+                            'assigned_to_employee_id': assignedEmployee?.employeeId,
+                            'assignedToEmployeeId': assignedEmployee?.employeeId,
+                            'assigned_to_name': assignedEmployee?.fullName,
+                            'assignedToName': assignedEmployee?.fullName,
+                            'is_new_cp': assignedEmployee == null,
+                            'isNewCp': assignedEmployee == null,
                             if (logo.isNotEmpty) ...{
                               'company_logo': logo,
                               'companyLogo': logo,
@@ -971,6 +1085,11 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         _ProfileRow('Phone', partner.phone!, canCopy: true),
                       if (partner.contactPersonName != null && partner.contactPersonName!.isNotEmpty)
                         _ProfileRow('Contact Person', partner.contactPersonName!),
+                      _ProfileRow('Assigned To', partner.assignedToName ?? 'Unassigned'),
+                      if (partner.onboardedByName != null && partner.onboardedByName!.isNotEmpty)
+                        _ProfileRow('Onboarded By', partner.onboardedByName!),
+                      if (partner.isNewCp)
+                        _ProfileRow('Onboarding Status', 'NEW CP (Self-Onboarded / Needs Review)'),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -1186,94 +1305,258 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: isDark ? const Color(0xFF141210) : const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(),
-            _buildHubAdminsBar(),
-            _buildStatKpiStrip(),
-            _buildFilterBar(),
-            Expanded(child: _buildMainContent()),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompact = constraints.maxWidth < 768;
+            return Column(
+              children: [
+                _buildHeader(isCompact),
+                if (!_isCpUser) _buildHubAdminsBar(),
+                _buildStatKpiStrip(isCompact),
+                _buildFilterBar(isCompact),
+                Expanded(
+                  child: (_isCpUser || _viewMode == 'HIERARCHY')
+                      ? _buildHierarchyContent(isCompact)
+                      : _buildMainContent(isCompact),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(bool isCompact) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final titleSection = Row(
+      children: [
+        Container(
+          padding: EdgeInsets.all(isCompact ? 8 : 10),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.blue.withValues(alpha: 0.25),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Icon(Icons.handshake_outlined, color: Colors.white, size: isCompact ? 20 : 24),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _isCpUser ? 'My NB Hub Partner Portal' : 'NB Hub Partners',
+                style: TextStyle(
+                  fontSize: isCompact ? 17 : 20,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _isCpUser
+                    ? 'Your clients, lead statuses, follow-ups, site visits & transfer history'
+                    : 'Channel Partners, Client Hierarchy, Updates & Transfer History',
+                style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFB3ADA0) : const Color(0xFF64748B)),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final actionButtons = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (!_isCpUser)
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(
+                value: 'DIRECTORY',
+                icon: Icon(Icons.people_alt_outlined, size: 16),
+                label: Text('Directory', style: TextStyle(fontSize: 12)),
+              ),
+              ButtonSegment(
+                value: 'HIERARCHY',
+                icon: Icon(Icons.account_tree_outlined, size: 16),
+                label: Text('CP Hierarchy', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+            selected: {_viewMode},
+            onSelectionChanged: (s) {
+              setState(() => _viewMode = s.first);
+              if (_viewMode == 'HIERARCHY' && _hierarchyData.isEmpty && !_isHierarchyLoading) {
+                _loadHierarchyOnly();
+              }
+            },
+          ),
+        if (!_isCpUser)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.archive_outlined, size: 16),
+            label: Text(isCompact ? 'Trash' : 'Trash Archive'),
+            onPressed: _openTrashDialog,
+            style: OutlinedButton.styleFrom(
+              padding: EdgeInsets.symmetric(horizontal: isCompact ? 10 : 14, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        IconButton.filledTonal(
+          tooltip: 'Refresh Data',
+          icon: const Icon(Icons.refresh, size: 18),
+          onPressed: _loadPartners,
+        ),
+        if (!_isCpUser)
+          FilledButton.icon(
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(isCompact ? 'Add' : 'Add Partner'),
+            onPressed: () => _openAddEditPartnerDialog(),
+            style: FilledButton.styleFrom(
+              padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 18, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+      ],
+    );
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 24, vertical: isCompact ? 12 : 16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+        border: Border(bottom: BorderSide(color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200)),
+      ),
+      child: isCompact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                titleSection,
+                const SizedBox(height: 12),
+                actionButtons,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: titleSection),
+                const SizedBox(width: 12),
+                actionButtons,
+              ],
+            ),
+    );
+  }
+
+  Widget _buildStatKpiStrip(bool isCompact) {
+    final List<Widget> cards;
+    if (_isCpUser || _viewMode == 'HIERARCHY') {
+      int totalClients = 0;
+      int totalVisits = 0;
+      int totalDisbursed = 0;
+      int totalTransfers = 0;
+      for (final node in _hierarchyData) {
+        final s = node['summary'] as Map? ?? {};
+        totalClients += (s['currentClients'] as num?)?.toInt() ?? 0;
+        totalVisits += (s['siteVisits'] as num?)?.toInt() ?? 0;
+        totalDisbursed += (s['disbursed'] as num?)?.toInt() ?? 0;
+        totalTransfers += (s['transferredOut'] as num?)?.toInt() ?? 0;
+      }
+      cards = [
+        _buildKpiCard(_isCpUser ? 'My Active Clients' : 'CP Clients', '$totalClients', Icons.people_alt_outlined, const Color(0xFF2563EB), isCompact),
+        _buildKpiCard('Site Visits', '$totalVisits', Icons.location_on_outlined, const Color(0xFF0D9488), isCompact),
+        _buildKpiCard('Loans Disbursed', '$totalDisbursed', Icons.verified_outlined, const Color(0xFF16A34A), isCompact),
+        _buildKpiCard('Transferred Leads', '$totalTransfers', Icons.swap_horiz_rounded, const Color(0xFF7C3AED), isCompact),
+      ];
+    } else {
+      cards = [
+        _buildKpiCard('Total Partners', '$_countTotal', Icons.people_alt_outlined, const Color(0xFF2563EB), isCompact),
+        _buildKpiCard('Channel Partners (CP)', '$_countCP', Icons.storefront_outlined, const Color(0xFF0D9488), isCompact),
+        _buildKpiCard('Associate Partners (AP)', '$_countAP', Icons.badge_outlined, const Color(0xFF7C3AED), isCompact),
+        _buildKpiCard('Active Onboarded', '$_countActive', Icons.verified_outlined, const Color(0xFF16A34A), isCompact),
+      ];
+    }
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 24, vertical: 12),
+      child: isCompact
+          ? Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: cards.map((c) => SizedBox(width: (MediaQuery.sizeOf(context).width - 38) / 2, child: c)).toList(),
+            )
+          : Row(
+              children: [
+                Expanded(child: cards[0]),
+                const SizedBox(width: 14),
+                Expanded(child: cards[1]),
+                const SizedBox(width: 14),
+                Expanded(child: cards[2]),
+                const SizedBox(width: 14),
+                Expanded(child: cards[3]),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildKpiCard(String title, String count, IconData icon, Color color, bool isCompact) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 16, vertical: isCompact ? 10 : 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.blue.withValues(alpha: 0.25),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.handshake_outlined, color: Colors.white, size: 24),
+            child: Icon(icon, color: color, size: isCompact ? 18 : 20),
           ),
-          const SizedBox(width: 16),
-          const Expanded(
+          const SizedBox(width: 10),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'NB Hub Partners',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: -0.3,
-                  ),
+                  title,
+                  style: TextStyle(fontSize: 11, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600, fontWeight: FontWeight.w500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
-                  'Channel Partners, Onboarding Members & Profiles via NB Hub REST API',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  count,
+                  style: TextStyle(fontSize: isCompact ? 16 : 18, fontWeight: FontWeight.bold, color: color),
                 ),
               ],
-            ),
-          ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.archive_outlined, size: 16),
-            label: const Text('Trash Archive'),
-            onPressed: _openTrashDialog,
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-          const SizedBox(width: 10),
-          IconButton.filledTonal(
-            tooltip: 'Refresh Partners',
-            icon: const Icon(Icons.refresh, size: 18),
-            onPressed: _loadPartners,
-          ),
-          const SizedBox(width: 10),
-          FilledButton.icon(
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add Partner'),
-            onPressed: () => _openAddEditPartnerDialog(),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
           ),
         ],
@@ -1283,7 +1566,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
   Widget _buildHubAdminsBar() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final selected = _employees
+    final selected = _crmSalesEmployees
         .where((e) => _hubAdminCodes.contains((e.employeeCode ?? '').trim()))
         .toList();
     final labels = selected.isNotEmpty
@@ -1414,145 +1697,93 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     );
   }
 
-  Widget _buildStatKpiStrip() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      child: Row(
-        children: [
-          _buildKpiCard('Total Partners', '$_countTotal', Icons.people_alt_outlined, const Color(0xFF2563EB)),
-          const SizedBox(width: 14),
-          _buildKpiCard('Channel Partners (CP)', '$_countCP', Icons.storefront_outlined, const Color(0xFF0D9488)),
-          const SizedBox(width: 14),
-          _buildKpiCard('Associate Partners (AP)', '$_countAP', Icons.badge_outlined, const Color(0xFF7C3AED)),
-          const SizedBox(width: 14),
-          _buildKpiCard('Active Onboarded', '$_countActive', Icons.verified_outlined, const Color(0xFF16A34A)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildKpiCard(String title, String count, IconData icon, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade200),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    count,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilterBar() {
+  Widget _buildFilterBar(bool isCompact) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-      color: isDark ? const Color(0xFF1E1B18) : Colors.white,
-      child: Row(
-        children: [
-          // Filter Tabs
-          Wrap(
+    final filterChips = (_isCpUser || _viewMode == 'HIERARCHY')
+        ? const SizedBox.shrink()
+        : Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               _buildFilterChip('ALL', 'All Partners'),
+              _buildFilterChip('NEW_CP', 'New CP (${_partners.where((p) => p.isNewCp).length})'),
               _buildFilterChip('CP', 'Channel Partners'),
               _buildFilterChip('AP', 'Associate Partners'),
               _buildFilterChip('ACTIVE', 'Active'),
               _buildFilterChip('INACTIVE', 'Inactive'),
             ],
+          );
+
+    final searchBox = SizedBox(
+      width: isCompact ? double.infinity : 320,
+      height: 38,
+      child: TextField(
+        controller: _searchController,
+        decoration: InputDecoration(
+          hintText: (_isCpUser || _viewMode == 'HIERARCHY')
+              ? 'Search CP, client name, phone, status...'
+              : 'Search firm, person, email, city, RERA...',
+          hintStyle: TextStyle(
+            fontSize: 12,
+            color: isDark ? const Color(0xFF707070) : Colors.grey.shade400,
           ),
-          const Spacer(),
-          // Search box
-          SizedBox(
-            width: 320,
-            height: 38,
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Search firm, person, email, city, RERA...',
-                hintStyle: TextStyle(
-                  fontSize: 12,
-                  color: isDark ? const Color(0xFF707070) : Colors.grey.shade400,
-                ),
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 16),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(
-                    color: isDark ? const Color(0xFF3D3834) : Colors.grey.shade300,
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(
-                    color: isDark ? const Color(0xFF3D3834) : Colors.grey.shade300,
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(
-                    color: isDark ? const Color(0xFFC5A059) : AppColors.primaryBlue,
-                  ),
-                ),
-                filled: true,
-                fillColor: isDark ? const Color(0xFF252220) : const Color(0xFFF8FAFC),
-              ),
-              onChanged: (val) {
-                setState(() => _searchQuery = val.trim());
-              },
-            ),
+          prefixIcon: const Icon(Icons.search, size: 18),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.clear, size: 16),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                    if (_isCpUser || _viewMode == 'HIERARCHY') _loadHierarchyOnly();
+                  },
+                )
+              : null,
+          contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: isDark ? const Color(0xFF3D3834) : Colors.grey.shade300),
           ),
-        ],
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: isDark ? const Color(0xFF3D3834) : Colors.grey.shade300),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: isDark ? const Color(0xFFC5A059) : AppColors.primaryBlue),
+          ),
+          filled: true,
+          fillColor: isDark ? const Color(0xFF252220) : const Color(0xFFF8FAFC),
+        ),
+        onChanged: (val) {
+          setState(() => _searchQuery = val.trim());
+        },
+        onSubmitted: (_) {
+          if (_isCpUser || _viewMode == 'HIERARCHY') _loadHierarchyOnly();
+        },
       ),
+    );
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 24, vertical: 10),
+      color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+      child: isCompact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!_isCpUser && _viewMode == 'DIRECTORY') ...[
+                  filterChips,
+                  const SizedBox(height: 10),
+                ],
+                searchBox,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: filterChips),
+                const SizedBox(width: 12),
+                searchBox,
+              ],
+            ),
     );
   }
 
@@ -1584,7 +1815,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     );
   }
 
-  Widget _buildMainContent() {
+  Widget _buildMainContent(bool isCompact) {
     if (_isLoading) {
       return const Center(
         child: Column(
@@ -1676,69 +1907,526 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
     return Column(
       children: [
-        // Table Header
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 10),
-          margin: const EdgeInsets.only(top: 12),
-          child: const Row(
-            children: [
-              SizedBox(width: 48), // Avatar space
-              Expanded(
-                flex: 3,
-                child: Text(
-                  'PARTNER & FIRM',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+        if (!isCompact)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 10),
+            margin: const EdgeInsets.only(top: 12),
+            child: const Row(
+              children: [
+                SizedBox(width: 48), // Avatar space
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    'PARTNER & FIRM',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                  ),
                 ),
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  'ROLE & STATUS',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    'ROLE & STATUS',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                  ),
                 ),
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                flex: 3,
-                child: Text(
-                  'CONTACT INFO',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    'CONTACT INFO',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                  ),
                 ),
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  'LOCATION & PAN',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    'LOCATION & PAN',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                  ),
                 ),
-              ),
-              SizedBox(width: 8),
-              SizedBox(
-                width: 110,
-                child: Text(
-                  'ACTIONS',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                SizedBox(width: 8),
+                SizedBox(
+                  width: 110,
+                  child: Text(
+                    'ACTIONS',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.5),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        // List of compact single-line partner rows
+        // List of partner rows
         Expanded(
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            padding: EdgeInsets.fromLTRB(isCompact ? 14 : 24, isCompact ? 12 : 0, isCompact ? 14 : 24, 24),
             itemCount: filtered.length,
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final partner = filtered[index];
-              return _buildPartnerSingleLineRow(partner);
+              return isCompact ? _buildPartnerMobileCard(partner) : _buildPartnerSingleLineRow(partner);
             },
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildPartnerMobileCard(HubPartner partner) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final roleColor = partner.role == 'CP'
+        ? const Color(0xFF0D9488)
+        : (partner.role == 'AP' ? const Color(0xFF7C3AED) : const Color(0xFF2563EB));
+    final firm = (partner.companyOrFirmName ?? '').trim();
+    final contact = (partner.contactPersonName ?? '').trim();
+    final primaryTitle = firm.isNotEmpty ? firm : (contact.isNotEmpty ? contact : partner.username);
+
+    return Card(
+      color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _showPartnerProfile(partner),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: roleColor.withValues(alpha: 0.14),
+                    child: Text(
+                      primaryTitle.isNotEmpty ? primaryTitle[0].toUpperCase() : 'P',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: roleColor),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(primaryTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text(
+                          partner.assignedToName != null ? 'Assigned: ${partner.assignedToName}' : 'Unassigned',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: partner.assignedToName != null ? const Color(0xFF0D9488) : Colors.orange.shade700,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Chip(
+                    label: Text(partner.role, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: roleColor)),
+                    backgroundColor: roleColor.withValues(alpha: 0.12),
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide.none,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (partner.phone != null && partner.phone!.isNotEmpty)
+                    Text('Tel: ${partner.phone}', style: const TextStyle(fontSize: 12)),
+                  Text(partner.email, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  if (partner.city != null && partner.city!.isNotEmpty)
+                    Text('• ${partner.city}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHierarchyContent(bool isCompact) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (_isHierarchyLoading) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text('Loading CP Hierarchy & Client Updates...', style: TextStyle(color: Colors.grey)),
+          ],
+        ),
+      );
+    }
+
+    if (_hierarchyError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 42, color: Colors.red.shade400),
+              const SizedBox(height: 10),
+              Text(_hierarchyError!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Retry'),
+                onPressed: _loadHierarchyOnly,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final q = _searchQuery.toLowerCase();
+    final filteredNodes = _hierarchyData.where((node) {
+      if (q.isEmpty) return true;
+      final partner = node['partner'] as Map? ?? {};
+      final pStr = '${partner['fullName'] ?? ''} ${partner['firmName'] ?? ''} ${partner['phone'] ?? ''} ${partner['email'] ?? ''}'.toLowerCase();
+      if (pStr.contains(q)) return true;
+      final clients = node['clients'] as List? ?? [];
+      return clients.any((c) {
+        final cm = c as Map? ?? {};
+        return '${cm['name'] ?? ''} ${cm['phone'] ?? ''} ${cm['status'] ?? ''}'.toLowerCase().contains(q);
+      });
+    }).toList();
+
+    if (filteredNodes.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.account_tree_outlined, size: 48, color: Colors.grey.shade400),
+            const SizedBox(height: 10),
+            Text(
+              _isCpUser ? 'No clients linked to your Channel Partner account yet.' : 'No CP hierarchy records found.',
+              style: TextStyle(color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(isCompact ? 12 : 24, 10, isCompact ? 12 : 24, 24),
+      itemCount: filteredNodes.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (context, index) => _buildHierarchyPartnerCard(filteredNodes[index], isCompact),
+    );
+  }
+
+  Widget _buildHierarchyPartnerCard(Map<String, dynamic> node, bool isCompact) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final partner = Map<String, dynamic>.from(node['partner'] as Map? ?? {});
+    final summary = Map<String, dynamic>.from(node['summary'] as Map? ?? {});
+    final clients = (node['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+    final cpId = (partner['id'] ?? '').toString();
+    final isExpanded = _isCpUser || _expandedPartnerIds.contains(cpId);
+    final firm = (partner['firmName'] ?? '').toString().trim();
+    final name = (partner['fullName'] ?? '').toString().trim();
+    final title = firm.isNotEmpty ? firm : (name.isNotEmpty ? name : 'Channel Partner');
+    final isNewCp = partner['isNewCp'] == true;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+            onTap: _isCpUser
+                ? null
+                : () {
+                    setState(() {
+                      if (_expandedPartnerIds.contains(cpId)) {
+                        _expandedPartnerIds.remove(cpId);
+                      } else {
+                        _expandedPartnerIds.add(cpId);
+                      }
+                    });
+                  },
+            child: Padding(
+              padding: EdgeInsets.all(isCompact ? 12 : 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: isCompact ? 18 : 20,
+                        backgroundColor: const Color(0xFF0D9488).withValues(alpha: 0.14),
+                        child: Text(
+                          title.isNotEmpty ? title[0].toUpperCase() : 'C',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D9488)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                if (isNewCp)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text('NEW CP', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFB45309))),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [
+                                if (name.isNotEmpty && firm.isNotEmpty) name,
+                                if ((partner['phone'] ?? '').toString().isNotEmpty) partner['phone'].toString(),
+                                if ((partner['assignedToName'] ?? '').toString().isNotEmpty) 'Staff: ${partner['assignedToName']}',
+                              ].join(' • '),
+                              style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!_isCpUser)
+                        Icon(isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _miniMetricPill('Clients: ${summary['currentClients'] ?? 0}', const Color(0xFF2563EB)),
+                      _miniMetricPill('Visits: ${summary['siteVisits'] ?? 0}', const Color(0xFF0D9488)),
+                      _miniMetricPill('Disbursed: ${summary['disbursed'] ?? 0}', const Color(0xFF16A34A)),
+                      if (((summary['transferredOut'] as num?)?.toInt() ?? 0) > 0)
+                        _miniMetricPill('Transferred Out: ${summary['transferredOut']}', const Color(0xFF7C3AED)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded) ...[
+            Divider(height: 1, color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+            if (clients.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'No client leads linked to this Channel Partner yet.',
+                  style: TextStyle(fontSize: 12.5, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.all(isCompact ? 10 : 14),
+                itemCount: clients.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, idx) => _buildHierarchyClientCard(clients[idx], isCompact),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _miniMetricPill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+      ),
+    );
+  }
+
+  Widget _buildHierarchyClientCard(Map<String, dynamic> client, bool isCompact) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final clientId = (client['id'] ?? '').toString();
+    final isExpanded = _expandedClientIds.contains(clientId);
+    final ownership = (client['ownership'] ?? 'CURRENT').toString();
+    final isTransferredOut = ownership == 'TRANSFERRED_OUT';
+
+    final followUps = (client['followUps'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final updates = (client['updates'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final transfers = (client['cpTransferHistory'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final loan = client['loan'] is Map ? Map<String, dynamic>.from(client['loan'] as Map) : null;
+
+    final fmt = DateFormat('dd MMM yyyy, hh:mm a');
+    String formatTs(dynamic raw) {
+      if (raw == null) return '';
+      final dt = DateTime.tryParse(raw.toString());
+      return dt != null ? fmt.format(dt.toLocal()) : raw.toString();
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF25221E) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isTransferredOut
+              ? const Color(0xFF7C3AED).withValues(alpha: 0.45)
+              : (isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              setState(() {
+                if (_expandedClientIds.contains(clientId)) {
+                  _expandedClientIds.remove(clientId);
+                } else {
+                  _expandedClientIds.add(clientId);
+                }
+              });
+            },
+            child: Padding(
+              padding: EdgeInsets.all(isCompact ? 10 : 12),
+              child: Row(
+                children: [
+                  Icon(
+                    isTransferredOut ? Icons.swap_horiz_rounded : Icons.person_outline,
+                    size: 18,
+                    color: isTransferredOut ? const Color(0xFF7C3AED) : const Color(0xFF2563EB),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              (client['name'] ?? 'Unnamed Client').toString(),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                            ),
+                            _miniMetricPill((client['status'] ?? 'NEW').toString(), const Color(0xFF2563EB)),
+                            if (isTransferredOut)
+                              _miniMetricPill('TRANSFERRED OUT', const Color(0xFF7C3AED)),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          [
+                            (client['phone'] ?? '').toString(),
+                            if ((client['assignedToName'] ?? '').toString().isNotEmpty)
+                              'Rep: ${client['assignedToName']}',
+                            'Visits: ${client['siteVisitCount'] ?? 0}',
+                            if (loan != null && (loan['loanStage'] ?? '').toString().isNotEmpty)
+                              'Loan: ${loan['loanStage']}',
+                          ].where((e) => e.isNotEmpty).join(' • '),
+                          style: TextStyle(fontSize: 11.5, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 20),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded) ...[
+            Divider(height: 1, color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+            Padding(
+              padding: EdgeInsets.all(isCompact ? 10 : 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (loan != null) ...[
+                    Text('Loan Details', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Type: ${loan['loanType'] ?? '-'} • Stage: ${loan['loanStage'] ?? '-'}'
+                      '${loan['isDisbursed'] == true ? ' • Disbursed: ${loan['disbursedAmount'] ?? 'Yes'}' : ''}',
+                      style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade700),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Text('Follow-ups (${followUps.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  if (followUps.isEmpty)
+                    Text('No follow-ups logged yet.', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500))
+                  else
+                    ...followUps.take(5).map((f) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '• [${f['status'] ?? ''}] ${formatTs(f['scheduledDate'])} — ${f['remarks'] ?? 'No remarks'}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        )),
+                  const SizedBox(height: 8),
+                  Text('Activity & Status Updates (${updates.length})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  if (updates.isEmpty)
+                    Text('No activity updates yet.', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500))
+                  else
+                    ...updates.reversed.take(5).map((u) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '• ${u['type'] ?? 'UPDATE'}: ${u['remarks'] ?? u['to'] ?? u['toCpName'] ?? ''} (${formatTs(u['timestamp'])})',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        )),
+                  if (transfers.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    const Text('CP Transfer History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF7C3AED))),
+                    const SizedBox(height: 4),
+                    ...transfers.map((t) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '• ${t['fromCpName'] ?? 'Direct'} -> ${t['toCpName'] ?? ''} (${formatTs(t['transferredAt'])})'
+                            '${(t['remarks'] ?? '').toString().isNotEmpty ? ' — ${t['remarks']}' : ''}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        )),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1806,6 +2494,18 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      Text(
+                        partner.assignedToName != null
+                            ? 'Assigned: ${partner.assignedToName}'
+                            : 'Unassigned',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: partner.assignedToName != null ? const Color(0xFF0D9488) : Colors.orange.shade800,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
                   ),
                 ),
@@ -1833,6 +2533,25 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         ),
                       ),
                       const SizedBox(width: 6),
+                      if (partner.isNewCp) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: Colors.amber.shade400),
+                          ),
+                          child: Text(
+                            'NEW CP',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(

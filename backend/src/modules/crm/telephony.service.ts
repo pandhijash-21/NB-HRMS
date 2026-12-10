@@ -675,6 +675,7 @@ class TelephonyService {
     const employees = await prisma.employee.findMany({
       where: {
         status: 'ACTIVE',
+        user: { isActive: true, deletedAt: null },
         OR: [
           { generalInfo: { designation: { contains: 'telecall', mode: 'insensitive' } } },
           {

@@ -1229,7 +1229,7 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               final id = state.pathParameters['id'];
               if (id == null || id.isEmpty) {
                 return const Scaffold(
-                  body: Center(child: Text('Invalid Institute ID')),
+                  body: Center(child: Text('Invalid Subsidiary Company ID')),
                 );
               }
               return InstituteDetailScreen(instituteId: id);

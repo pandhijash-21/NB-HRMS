@@ -147,7 +147,7 @@ class _AdminDashboardView extends StatelessWidget {
             ),
             _KpiItem(
               label: 'Departments',
-              value: '${deptDistribution.length}',
+              value: '${deptDistribution.keys.where((k) => k != 'Unassigned').length}',
               icon: Icons.business_center_rounded,
               color: const Color(0xFF9333ea),
             ),

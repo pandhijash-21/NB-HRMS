@@ -321,10 +321,10 @@ class EditGeneralTab extends ConsumerStatefulWidget {
 class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
   static const _weekdayOptions = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
   static const _categories = [
-    'TEACHING',
-    'NON_TEACHING',
+    'PERMANENT',
     'CONTRACT',
-    'VISITING',
+    'INTERN',
+    'CONSULTANT',
   ];
   static const _appointmentTypes = [
     'FULL_TIME_REGULAR',
@@ -353,7 +353,7 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
   late DateTime _originalJoiningDate;
   String _organization = '';
   String? _shift;
-  String _employeeCategory = 'NON_TEACHING';
+  String _employeeCategory = 'PERMANENT';
   String? _appointmentType;
   String? _instituteId;
   String? _positionDesignationId;

@@ -9,6 +9,7 @@ import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
+import '../../domain/hub_partner_model.dart';
 import '../bloc/crm_leads_bloc.dart';
 import '../widgets/crm_scope_selector.dart';
 
@@ -50,6 +51,13 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
   String _selectedRefType = 'B2B';
   DateTime? _draftTime;
 
+  List<HubPartner> _registeredCps = [];
+  bool _loadingCps = false;
+  String? _selectedNewCpId;
+  bool _enableCpTransfer = false;
+  String? _transferToCpId;
+  final TextEditingController _transferRemarksController = TextEditingController();
+
   static const String _draftKey = 'crm_visitor_desk';
 
   @override
@@ -60,7 +68,26 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
     _cpNameController.addListener(_autoSaveDraft);
     _refNameController.addListener(_autoSaveDraft);
     _remarksController.addListener(_autoSaveDraft);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraftIfAny());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreDraftIfAny();
+      _loadRegisteredCps();
+    });
+  }
+
+  Future<void> _loadRegisteredCps() async {
+    if (_loadingCps) return;
+    setState(() => _loadingCps = true);
+    try {
+      final list = await context.read<CrmRepository>().getHubPartners(role: 'CP');
+      if (mounted) {
+        setState(() {
+          _registeredCps = list;
+          _loadingCps = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingCps = false);
+    }
   }
 
   void _autoSaveDraft({bool immediate = false}) {
@@ -127,6 +154,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
     _cpNameController.dispose();
     _refNameController.dispose();
     _remarksController.dispose();
+    _transferRemarksController.dispose();
     super.dispose();
   }
 
@@ -136,6 +164,10 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
       _lookupData = null;
       _lookupError = null;
       _selectedSalesId = null;
+      _selectedNewCpId = null;
+      _enableCpTransfer = false;
+      _transferToCpId = null;
+      _transferRemarksController.clear();
       _nameController.clear();
       _cpNameController.clear();
       _refNameController.clear();
@@ -809,6 +841,118 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
               ],
             ),
           ),
+          // Channel Partner Ownership & Transfer Option for Existing Lead
+          const SizedBox(height: 12),
+          Builder(
+            builder: (context) {
+              final currentCpName = lead['channelPartnerName']?.toString() ??
+                  (lead['customFields'] is Map ? lead['customFields']['channel_partner']?.toString() : null);
+              final currentCpId = lead['hubPartnerId']?.toString();
+              final cpTransfers = lead['cpTransfers'] is List ? lead['cpTransfers'] as List : const [];
+              final availableTargetCps = _registeredCps
+                  .where((cp) =>
+                      (currentCpId == null || cp.id != currentCpId) &&
+                      (currentCpName == null || cp.displayName.toLowerCase() != currentCpName.toLowerCase()))
+                  .toList();
+
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.handshake_outlined, size: 18, color: Color(0xFF7C3AED)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            currentCpName != null && currentCpName.isNotEmpty
+                                ? 'Current Channel Partner: $currentCpName'
+                                : 'Channel Partner: Direct / Walk-In (No CP assigned)',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (cpTransfers.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF7C3AED).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${cpTransfers.length} transfer${cpTransfers.length == 1 ? '' : 's'}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF7C3AED)),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (cpTransfers.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Last Transfer: ${cpTransfers.first['fromCpName'] ?? 'Direct'} -> ${cpTransfers.first['toCpName'] ?? ''}',
+                        style: TextStyle(fontSize: 11.5, color: isDark ? const Color(0xFFC4B5FD) : const Color(0xFF5B21B6)),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: _enableCpTransfer,
+                      activeThumbColor: const Color(0xFF7C3AED),
+                      title: const Text(
+                        'Customer arrived with a different Registered CP? Transfer Lead',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      onChanged: (val) => setState(() {
+                        _enableCpTransfer = val;
+                        if (!val) _transferToCpId = null;
+                      }),
+                    ),
+                    if (_enableCpTransfer) ...[
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: availableTargetCps.any((c) => c.id == _transferToCpId) ? _transferToCpId : null,
+                        decoration: InputDecoration(
+                          labelText: 'Select Registered Target CP *',
+                          hintText: _loadingCps ? 'Loading registered CPs...' : 'Choose registered CP from NB Hub',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          isDense: true,
+                        ),
+                        items: availableTargetCps
+                            .map((cp) => DropdownMenuItem<String>(
+                                  value: cp.id,
+                                  child: Text(
+                                    '${cp.displayName}${cp.companyOrFirmName != null && cp.companyOrFirmName!.isNotEmpty ? ' (${cp.companyOrFirmName})' : ''}${cp.phone != null && cp.phone!.isNotEmpty ? ' • ${cp.phone}' : ''}',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (val) => setState(() => _transferToCpId = val),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _transferRemarksController,
+                        decoration: InputDecoration(
+                          labelText: 'CP Transfer Reason / Remarks (Optional)',
+                          hintText: 'e.g., Customer visited reception with new CP',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
         ] else ...[
           // BRANCH B: NEW VISITOR REGISTRATION
           Container(
@@ -869,12 +1013,44 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
 
           if (_selectedLeadSource == 'Channel Partner') ...[
             const SizedBox(height: 14),
-            const Text('Channel Partner Name *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const Text('Registered Channel Partner (NB Hub) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
+            if (_registeredCps.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _registeredCps.any((c) => c.id == _selectedNewCpId) ? _selectedNewCpId : null,
+                decoration: InputDecoration(
+                  hintText: 'Select registered CP from NB Hub',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  isDense: true,
+                ),
+                items: _registeredCps
+                    .map((cp) => DropdownMenuItem<String>(
+                          value: cp.id,
+                          child: Text(
+                            '${cp.displayName}${cp.companyOrFirmName != null && cp.companyOrFirmName!.isNotEmpty ? ' (${cp.companyOrFirmName})' : ''}${cp.phone != null && cp.phone!.isNotEmpty ? ' • ${cp.phone}' : ''}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (val) {
+                  setState(() {
+                    _selectedNewCpId = val;
+                    final cp = _registeredCps.where((c) => c.id == val).firstOrNull;
+                    if (cp != null) {
+                      _cpNameController.text = cp.displayName;
+                    }
+                  });
+                  _autoSaveDraft();
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
             TextField(
               controller: _cpNameController,
               decoration: InputDecoration(
-                hintText: 'Enter CP name or agency',
+                hintText: 'Channel Partner Name',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 isDense: true,
               ),
@@ -1027,6 +1203,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                         'name': name,
                         'leadSource': _selectedLeadSource,
                         'channelPartnerName': _cpNameController.text.trim(),
+                        if (_selectedNewCpId != null) 'hubPartnerId': _selectedNewCpId,
                         'referenceType': _selectedLeadSource == 'Reference' ? _selectedRefType : null,
                         'referenceName': _refNameController.text.trim(),
                         'assignedToId': _selectedSalesId,
@@ -1034,12 +1211,29 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                       }),
                     );
               } else {
+                if (_enableCpTransfer && (_transferToCpId == null || _transferToCpId!.isEmpty)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Please select a Registered Target Channel Partner to transfer this lead.')),
+                  );
+                  return;
+                }
+                final targetCp = _transferToCpId != null
+                    ? _registeredCps.where((c) => c.id == _transferToCpId).firstOrNull
+                    : null;
+                final combinedRemarks = [
+                  _remarksController.text.trim(),
+                  if (_enableCpTransfer && _transferRemarksController.text.trim().isNotEmpty)
+                    'CP Transfer: ${_transferRemarksController.text.trim()}',
+                ].where((e) => e.isNotEmpty).join(' | ');
+
                 context.read<CrmLeadsBloc>().add(
                       CrmLeadsVisitorCheckinSubmitted({
                         'leadId': lead!['id'],
                         'phone': digits,
                         'assignedToId': _selectedSalesId,
-                        'remarks': _remarksController.text.trim(),
+                        'remarks': combinedRemarks,
+                        if (_enableCpTransfer && targetCp != null) 'transferToCpId': targetCp.id,
+                        if (_enableCpTransfer && targetCp != null) 'transferToCpName': targetCp.displayName,
                       }),
                     );
               }

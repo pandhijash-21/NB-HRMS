@@ -682,6 +682,21 @@ export const crmController = {
     }
   },
 
+  async transferLeadToCp(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const authUser = (req as any).user;
+      const result = await crmService.transferLeadToCp(id, req.body, {
+        userId: authUser?.id,
+        employeeId: authUser?.employeeId,
+        role: authUser?.role,
+      });
+      res.json(ok(result));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to transfer lead to Channel Partner'));
+    }
+  },
+
   async updateLead(req: Request, res: Response) {
     try {
       const id = String(req.params.id);

@@ -88,13 +88,27 @@ class NbSearchableDropdown<T> extends StatelessWidget {
     final effectiveDeco = (decoration ?? defaultDeco).copyWith(
       labelText: label ?? decoration?.labelText,
       hintText: hint ?? decoration?.hintText,
-      prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20) : decoration?.prefixIcon,
+      prefixIcon: decoration?.prefixIcon ??
+          (prefixIcon != null ? Icon(prefixIcon, size: 20) : null),
     );
+
+    final effectiveFill = effectiveDeco.fillColor;
+    final effectiveIsDark = effectiveFill != null
+        ? ThemeData.estimateBrightnessForColor(effectiveFill) == Brightness.dark
+        : isDark;
+    final primaryTextColor =
+        effectiveIsDark ? Colors.white : const Color(0xFF0F172A);
+    final mutedIconColor =
+        effectiveIsDark ? Colors.white70 : const Color(0xFF475569);
+    final hintTextColor = effectiveDeco.hintStyle?.color ??
+        (effectiveIsDark ? Colors.white60 : const Color(0xFF64748B));
 
     // If 10 or fewer items, render as standard DropdownButtonFormField
     if (sanitized.length <= searchThreshold) {
       return DropdownButtonFormField<T>(
         initialValue: matchedValue,
+        isExpanded: true,
+        style: TextStyle(color: primaryTextColor, fontSize: 13.5),
         items: sanitized.map((item) {
           return DropdownMenuItem<T>(
             value: item,
@@ -102,7 +116,7 @@ class NbSearchableDropdown<T> extends StatelessWidget {
               itemLabel(item),
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: isDark ? Colors.white : Colors.black87,
+                color: primaryTextColor,
                 fontSize: 13.5,
               ),
             ),
@@ -110,8 +124,9 @@ class NbSearchableDropdown<T> extends StatelessWidget {
         }).toList(),
         onChanged: enabled ? onChanged : null,
         decoration: effectiveDeco,
-        dropdownColor: dropdownColor ?? (isDark ? const Color(0xFF1E1E1E) : Colors.white),
-        icon: const Icon(Icons.keyboard_arrow_down_rounded),
+        dropdownColor: dropdownColor ??
+            (effectiveIsDark ? const Color(0xFF1E1E1E) : Colors.white),
+        icon: Icon(Icons.keyboard_arrow_down_rounded, color: mutedIconColor),
         validator: validator,
       );
     }
@@ -130,6 +145,7 @@ class NbSearchableDropdown<T> extends StatelessWidget {
                   final picked = await showModalBottomSheet<T>(
                     context: context,
                     isScrollControlled: true,
+                    showDragHandle: false,
                     backgroundColor: Colors.transparent,
                     builder: (ctx) => _SearchablePickerSheet<T>(
                       title: label ?? hint ?? 'Select Option',
@@ -138,7 +154,7 @@ class NbSearchableDropdown<T> extends StatelessWidget {
                       itemSubtitle: itemSubtitle,
                       itemValue: itemValue,
                       selected: matchedValue,
-                      isDark: isDark,
+                      isDark: effectiveIsDark,
                     ),
                   );
                   if (picked != null) {
@@ -158,7 +174,9 @@ class NbSearchableDropdown<T> extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     margin: const EdgeInsets.only(right: 6),
                     decoration: BoxDecoration(
-                      color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
+                      color: effectiveIsDark
+                          ? Colors.white10
+                          : Colors.black.withValues(alpha: 0.06),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
@@ -166,13 +184,13 @@ class NbSearchableDropdown<T> extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.white60 : Colors.black54,
+                        color: effectiveIsDark ? Colors.white70 : Colors.black54,
                       ),
                     ),
                   ),
-                  const Icon(Icons.search_rounded, size: 18),
+                  Icon(Icons.search_rounded, size: 18, color: mutedIconColor),
                   const SizedBox(width: 4),
-                  const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                  Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: mutedIconColor),
                   const SizedBox(width: 8),
                 ],
               ),
@@ -183,9 +201,7 @@ class NbSearchableDropdown<T> extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 13.5,
-                color: hasSelection
-                    ? (isDark ? Colors.white : Colors.black87)
-                    : theme.hintColor,
+                color: hasSelection ? primaryTextColor : hintTextColor,
               ),
             ),
           ),
@@ -308,7 +324,7 @@ class _SearchablePickerSheetState<T> extends State<_SearchablePickerSheet<T>> {
                       ),
                       child: Text(
                         '${filtered.length} of ${widget.items.length}',
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: goldAccent,

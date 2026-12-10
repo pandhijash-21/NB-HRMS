@@ -23,12 +23,13 @@ final List<LookupOption> kDefaultVisitorIdTypes = [
 
 final List<LookupOption> kDefaultVisitorTypes = [
   const LookupOption(id: 'v_typ_1', category: kVisitorType, code: 'CLIENT', label: 'Client / Customer', sortOrder: 1),
-  const LookupOption(id: 'v_typ_2', category: kVisitorType, code: 'VENDOR', label: 'Vendor / Partner', sortOrder: 2),
-  const LookupOption(id: 'v_typ_3', category: kVisitorType, code: 'INTERVIEW', label: 'Interview Candidate', sortOrder: 3),
-  const LookupOption(id: 'v_typ_4', category: kVisitorType, code: 'CONTRACTOR', label: 'Contractor / Technician', sortOrder: 4),
-  const LookupOption(id: 'v_typ_5', category: kVisitorType, code: 'GUEST', label: 'Personal Guest', sortOrder: 5),
-  const LookupOption(id: 'v_typ_6', category: kVisitorType, code: 'GOVT_OFFICIAL', label: 'Government / Authority', sortOrder: 6),
-  const LookupOption(id: 'v_typ_7', category: kVisitorType, code: 'OTHER', label: 'Other', sortOrder: 7),
+  const LookupOption(id: 'v_typ_cp', category: kVisitorType, code: 'CHANNEL_PARTNER', label: 'Channel Partner', sortOrder: 2),
+  const LookupOption(id: 'v_typ_2', category: kVisitorType, code: 'VENDOR', label: 'Vendor / Partner', sortOrder: 3),
+  const LookupOption(id: 'v_typ_3', category: kVisitorType, code: 'INTERVIEW', label: 'Interview Candidate', sortOrder: 4),
+  const LookupOption(id: 'v_typ_4', category: kVisitorType, code: 'CONTRACTOR', label: 'Contractor / Technician', sortOrder: 5),
+  const LookupOption(id: 'v_typ_5', category: kVisitorType, code: 'GUEST', label: 'Personal Guest', sortOrder: 6),
+  const LookupOption(id: 'v_typ_6', category: kVisitorType, code: 'GOVT_OFFICIAL', label: 'Government / Authority', sortOrder: 7),
+  const LookupOption(id: 'v_typ_7', category: kVisitorType, code: 'OTHER', label: 'Other', sortOrder: 8),
 ];
 
 final List<LookupOption> kDefaultVisitorPurposes = [

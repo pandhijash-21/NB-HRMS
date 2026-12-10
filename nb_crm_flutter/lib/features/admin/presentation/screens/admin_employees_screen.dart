@@ -1098,7 +1098,7 @@ class _AddEmployeeDialog extends ConsumerStatefulWidget {
 }
 
 class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
-  static const _fallbackCategories = ['TEACHING', 'NON_TEACHING', 'CONTRACT', 'VISITING'];
+  static const _fallbackCategories = ['PERMANENT', 'CONTRACT', 'INTERN', 'CONSULTANT'];
 
   final _formKey = GlobalKey<FormState>();
   final _fullNameCtrl = TextEditingController();
@@ -1112,7 +1112,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
   String? _instituteId;
   String? _designation;
   String? _roleId;
-  String _category = 'TEACHING';
+  String _category = 'PERMANENT';
   DateTime? _joiningDate;
   DateTime? _birthDate;
   String? _firstApproverUserId;
@@ -1254,16 +1254,16 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
               ),
               _buildDropdown(
                 isDark: isDark,
-                label: 'Institute *',
+                label: 'Subsidiary Company *',
                 value: _instituteId,
                 items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Select institute...')),
+                  const DropdownMenuItem<String?>(value: null, child: Text('Select subsidiary company...')),
                   ...institutes.map(
                     (inst) => DropdownMenuItem<String?>(value: inst.id, child: Text(inst.name)),
                   ),
                 ],
                 onChanged: (v) => setState(() => _instituteId = v),
-                validator: (v) => v == null ? 'Institute is required' : null,
+                validator: (v) => v == null ? 'Subsidiary Company is required' : null,
               ),
               _buildDropdown(
                 isDark: isDark,
@@ -1578,7 +1578,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
     }
     if (_instituteId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Institute is required'), backgroundColor: Colors.red),
+        const SnackBar(content: Text('Subsidiary Company is required'), backgroundColor: Colors.red),
       );
       return;
     }

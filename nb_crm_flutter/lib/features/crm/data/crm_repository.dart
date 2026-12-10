@@ -592,6 +592,30 @@ class CrmRepository {
     return {'status': 'success'};
   }
 
+  /// Transfer a customer lead to another registered NB Hub Channel Partner and record history.
+  Future<Map<String, dynamic>> transferLeadToCp(
+    String leadId, {
+    required String toCpId,
+    String? toCpName,
+    String? remarks,
+    String? source,
+  }) async {
+    final res = await _dio.dio.post<Map<String, dynamic>>(
+      'crm/leads/$leadId/transfer-cp',
+      data: {
+        'toCpId': toCpId,
+        if (toCpName != null && toCpName.isNotEmpty) 'toCpName': toCpName,
+        if (remarks != null && remarks.isNotEmpty) 'remarks': remarks,
+        if (source != null && source.isNotEmpty) 'source': source,
+      },
+    );
+    notifyLeadMutated();
+    if (res.data != null && res.data!['data'] is Map) {
+      return Map<String, dynamic>.from(res.data!['data'] as Map);
+    }
+    return {'status': 'success'};
+  }
+
   /// Admin-only: transfer many leads to one telecaller.
   Future<Map<String, dynamic>> bulkTransferLeads({
     required List<String> leadIds,
@@ -1521,6 +1545,36 @@ class CrmRepository {
       parse: (raw) {
         if (raw is Map && raw['success'] == true) return true;
         return true;
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getHubHierarchy({
+    String? scope,
+    String? search,
+  }) async {
+    return _dio.getEnvelope<List<Map<String, dynamic>>>(
+      'crm/partners/hierarchy',
+      queryParameters: {
+        if (scope != null && scope.isNotEmpty && scope != 'ALL') 'scope': scope,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+      },
+      parse: (raw) {
+        if (raw is! List) return [];
+        return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>?> getMyHubDashboard({String? search}) async {
+    return _dio.getEnvelope<Map<String, dynamic>?>(
+      'crm/partners/my-dashboard',
+      queryParameters: {
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+      },
+      parse: (raw) {
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+        return null;
       },
     );
   }

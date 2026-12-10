@@ -25,6 +25,12 @@ class VisitorLog {
   final String? buildingId;
   final String? buildingName;
   final String? subOrganization;
+  final int? assignedToEmployeeId;
+  final String? assignedToName;
+  final int? currentlyHandledById;
+  final String? currentlyHandledByName;
+  final String? hubPartnerId;
+  final bool isNewCp;
 
   const VisitorLog({
     required this.id,
@@ -53,6 +59,12 @@ class VisitorLog {
     this.buildingId,
     this.buildingName,
     this.subOrganization,
+    this.assignedToEmployeeId,
+    this.assignedToName,
+    this.currentlyHandledById,
+    this.currentlyHandledByName,
+    this.hubPartnerId,
+    this.isNewCp = false,
   });
 
   factory VisitorLog.fromJson(Map<String, dynamic> json) {
@@ -85,6 +97,12 @@ class VisitorLog {
       buildingId: json['buildingId']?.toString() ?? json['building_id']?.toString(),
       buildingName: json['buildingName']?.toString() ?? json['building_name']?.toString(),
       subOrganization: json['subOrganization']?.toString() ?? json['sub_organization']?.toString(),
+      assignedToEmployeeId: (json['assignedToEmployeeId'] ?? json['assigned_to_employee_id'] as num?)?.toInt(),
+      assignedToName: json['assignedToName']?.toString() ?? json['assigned_to_name']?.toString(),
+      currentlyHandledById: (json['currentlyHandledById'] ?? json['currently_handled_by_id'] as num?)?.toInt(),
+      currentlyHandledByName: json['currentlyHandledByName']?.toString() ?? json['currently_handled_by_name']?.toString(),
+      hubPartnerId: json['hubPartnerId']?.toString() ?? json['hub_partner_id']?.toString(),
+      isNewCp: json['isNewCp'] == true || json['is_new_cp'] == true,
     );
   }
 
@@ -147,6 +165,17 @@ class ReturningVisitorProfile {
   final int totalVisits;
   final DateTime? lastVisitDate;
   final int? lastHostId;
+  final bool isChannelPartner;
+  final String? hubPartnerId;
+  final int? assignedToEmployeeId;
+  final String? assignedToName;
+  final bool isNewCp;
+  final String? crmLeadId;
+  final String? crmLeadName;
+  final String? crmLeadStatus;
+  final String? crmLeadCpName;
+  final String? crmLeadHubPartnerId;
+  final List<Map<String, dynamic>> crmLeadCpTransfers;
 
   const ReturningVisitorProfile({
     required this.visitorName,
@@ -160,9 +189,21 @@ class ReturningVisitorProfile {
     this.totalVisits = 1,
     this.lastVisitDate,
     this.lastHostId,
+    this.isChannelPartner = false,
+    this.hubPartnerId,
+    this.assignedToEmployeeId,
+    this.assignedToName,
+    this.isNewCp = false,
+    this.crmLeadId,
+    this.crmLeadName,
+    this.crmLeadStatus,
+    this.crmLeadCpName,
+    this.crmLeadHubPartnerId,
+    this.crmLeadCpTransfers = const [],
   });
 
   factory ReturningVisitorProfile.fromJson(Map<String, dynamic> json) {
+    final rawTransfers = json['crmLeadCpTransfers'];
     return ReturningVisitorProfile(
       visitorName: json['visitorName']?.toString() ?? '',
       phoneNumber: json['phoneNumber']?.toString() ?? '',
@@ -175,6 +216,66 @@ class ReturningVisitorProfile {
       totalVisits: (json['totalVisits'] as num?)?.toInt() ?? 1,
       lastVisitDate: json['lastVisitDate'] != null ? DateTime.tryParse(json['lastVisitDate'].toString()) : null,
       lastHostId: (json['lastHostId'] as num?)?.toInt(),
+      isChannelPartner: json['isChannelPartner'] == true,
+      hubPartnerId: json['hubPartnerId']?.toString(),
+      assignedToEmployeeId: (json['assignedToEmployeeId'] as num?)?.toInt(),
+      assignedToName: json['assignedToName']?.toString(),
+      isNewCp: json['isNewCp'] == true,
+      crmLeadId: json['crmLeadId']?.toString(),
+      crmLeadName: json['crmLeadName']?.toString(),
+      crmLeadStatus: json['crmLeadStatus']?.toString(),
+      crmLeadCpName: json['crmLeadCpName']?.toString(),
+      crmLeadHubPartnerId: json['crmLeadHubPartnerId']?.toString(),
+      crmLeadCpTransfers: rawTransfers is List
+          ? rawTransfers.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+          : const [],
+    );
+  }
+}
+
+class ChannelPartnerOption {
+  final String id;
+  final String role;
+  final String email;
+  final String? phone;
+  final String? companyOrFirmName;
+  final String? contactPersonName;
+  final int? assignedToEmployeeId;
+  final String? assignedToName;
+  final bool isNewCp;
+
+  const ChannelPartnerOption({
+    required this.id,
+    this.role = 'CP',
+    this.email = '',
+    this.phone,
+    this.companyOrFirmName,
+    this.contactPersonName,
+    this.assignedToEmployeeId,
+    this.assignedToName,
+    this.isNewCp = false,
+  });
+
+  String get displayName {
+    final firm = (companyOrFirmName ?? '').trim();
+    final contact = (contactPersonName ?? '').trim();
+    if (firm.isNotEmpty && contact.isNotEmpty) return '$contact ($firm)';
+    if (contact.isNotEmpty) return contact;
+    if (firm.isNotEmpty) return firm;
+    return email.isNotEmpty ? email : id;
+  }
+
+  factory ChannelPartnerOption.fromJson(Map<String, dynamic> json) {
+    return ChannelPartnerOption(
+      id: (json['id'] ?? '').toString(),
+      role: (json['role'] ?? 'CP').toString().toUpperCase(),
+      email: (json['email'] ?? '').toString(),
+      phone: json['phone']?.toString(),
+      companyOrFirmName: (json['company_or_firm_name'] ?? json['companyOrFirmName'] ?? json['firmName'])?.toString(),
+      contactPersonName: (json['contact_person_name'] ?? json['contactPersonName'] ?? json['name'])?.toString(),
+      assignedToEmployeeId: (json['assigned_to_employee_id'] ?? json['assignedToEmployeeId'] as num?)?.toInt(),
+      assignedToName: (json['assigned_to_name'] ?? json['assignedToName'])?.toString(),
+      isNewCp: json['is_new_cp'] == true || json['isNewCp'] == true,
     );
   }
 }

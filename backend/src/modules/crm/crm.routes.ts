@@ -291,6 +291,7 @@ crmRouter.get('/leads/excel-import-batches', generalCrmGuard, crmAdminGuard, crm
 crmRouter.post('/leads/excel-import-batches/revert', generalCrmGuard, crmAdminGuard, crmController.revertExcelImportBatch);
 crmRouter.post('/leads/bulk-transfer', generalCrmGuard, crmController.bulkTransferLeads);
 crmRouter.post('/leads/:id/transfer', generalCrmGuard, crmController.transferLead);
+crmRouter.post('/leads/:id/transfer-cp', generalCrmGuard, crmController.transferLeadToCp);
 crmRouter.patch('/leads/:id/status', generalCrmGuard, crmController.updateLeadStatus);
 crmRouter.patch('/leads/:id', generalCrmGuard, crmController.updateLead);
 crmRouter.get('/leads/:id', generalCrmGuard, crmController.getLeadById);

@@ -26,6 +26,11 @@ export interface HubPartner {
   declaration_accepted?: boolean;
   status: 'ACTIVE' | 'INACTIVE' | string;
   permission_level: string;
+  assigned_to_employee_id?: number | null;
+  assigned_to_name?: string | null;
+  onboarded_by_employee_id?: number | null;
+  onboarded_by_name?: string | null;
+  is_new_cp?: boolean;
   created_at: string;
   updated_at: string;
   [key: string]: any;
@@ -77,6 +82,11 @@ export interface CreateHubPartnerDto {
   declaration_accepted?: boolean;
   status?: 'ACTIVE' | 'INACTIVE' | string;
   permission_level?: string;
+  assigned_to_employee_id?: number | null;
+  assigned_to_name?: string | null;
+  onboarded_by_employee_id?: number | null;
+  onboarded_by_name?: string | null;
+  is_new_cp?: boolean;
   [key: string]: any;
 }
 

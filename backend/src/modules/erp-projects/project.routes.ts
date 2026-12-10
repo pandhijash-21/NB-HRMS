@@ -54,7 +54,10 @@ projectRouter.get(
   async (_req: Request, res: Response) => {
     try {
       const employees = await prisma.employee.findMany({
-        where: { status: 'ACTIVE' },
+        where: {
+          status: 'ACTIVE',
+          OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+        },
         include: {
           generalInfo: { select: { fullName: true, designation: true } },
         },

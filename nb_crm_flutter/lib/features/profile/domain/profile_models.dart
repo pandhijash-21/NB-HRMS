@@ -319,7 +319,7 @@ class GeneralInfo {
           ? DateTime.parse(json['joiningDate'].toString())
           : DateTime.now(),
       incrementMonth: json['incrementMonth'] as String?,
-      organization: json['organization'] as String? ?? 'GANDHINAGAR UNIVERSITY',
+      organization: json['organization'] as String? ?? 'NB INFRA PROJECTS LTD.',
       instituteId: json['instituteId'] as String?,
       instituteName: institute?['name'] as String?,
       subOrganization: json['subOrganization'] as String?,

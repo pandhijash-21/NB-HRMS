@@ -67,7 +67,7 @@ async function send(to: string, subject: string, html: string) {
   if (!t || !to) return;
   try {
     await t.sendMail({
-      from: `"HRMS – Gandhinagar University" <${env.SMTP_FROM ?? env.SMTP_USER}>`,
+      from: `"NB INFRA PROJECTS LTD." <${env.SMTP_FROM ?? env.SMTP_USER}>`,
       to,
       subject,
       html,

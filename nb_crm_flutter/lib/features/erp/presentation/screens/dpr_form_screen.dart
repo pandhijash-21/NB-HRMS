@@ -9,7 +9,9 @@ import 'package:intl/intl.dart';
 import '../../../../core/realtime/app_event_bus.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/services/form_draft_service.dart';
+import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/widgets/form_draft_banner.dart';
+import '../../../../core/widgets/nb_form_layout.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../data/boq_repository.dart';
@@ -1241,191 +1243,171 @@ class _DprFormScreenState extends State<DprFormScreen> {
         body: Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1200),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        FormDraftBanner(
-                          formId: 'erp_dpr',
-                          draftInfo: _draftInfo,
-                          customTitle: _draftInfo != null ? 'Draft: $_currentDraftTitle' : null,
-                          draftCount: _savedDrafts.length,
-                          isSaving: _isAutoSaving,
-                          onManageDrafts: _savedDrafts.isNotEmpty ? _showDraftsDialog : null,
-                          onNewDraft: _createNewDraft,
-                          onDiscard: _draftInfo != null ? _discardCurrentDraft : null,
-                        ),
-                        _card(
-                          isDark,
-                          child: Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              SizedBox(
-                                width: 200,
-                                child: InkWell(
-                                  onTap: () => _pickDate(
-                                    apply: (d) {
-                                      _reportDate = d;
-                                      if (_contractorId != null) {
-                                        _fetchContractorResources(_contractorId, d);
-                                      }
-                                    },
-                                    initial: _reportDate,
-                                  ),
-                                  child: InputDecorator(
-                                    decoration: _dec('Date'),
-                                    child: Text(_df.format(_reportDate)),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(
-                                width: 320,
-                                child: _loadingInitial
-                                    ? const LinearProgressIndicator()
-                                    : DropdownButtonFormField<String>(
-                                        key: ValueKey('project_$_projectId'),
-                                        isExpanded: true,
-                                        initialValue: _projectId,
-                                        dropdownColor: isDark ? const Color(0xFF262626) : Colors.white,
-                                        decoration: _dec('Project', required: true),
-                                        hint: const Text('Select Project'),
-                                        items: _projects
-                                            .map((p) => DropdownMenuItem(value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis)))
-                                            .toList(),
-                                        onChanged: _onProjectChanged,
-                                      ),
-                              ),
-                              SizedBox(
-                                width: 240,
-                                child: TextFormField(
-                                  controller: _createdByCtrl,
-                                  readOnly: true,
-                                  decoration: _dec('DPR Created By', readOnly: true),
-                                ),
-                              ),
-                            ],
+              child: NbFormBody(
+                maxWidth: 1100,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FormDraftBanner(
+                      formId: 'erp_dpr',
+                      draftInfo: _draftInfo,
+                      customTitle: _draftInfo != null ? 'Draft: $_currentDraftTitle' : null,
+                      draftCount: _savedDrafts.length,
+                      isSaving: _isAutoSaving,
+                      onManageDrafts: _savedDrafts.isNotEmpty ? _showDraftsDialog : null,
+                      onNewDraft: _createNewDraft,
+                      onDiscard: _draftInfo != null ? _discardCurrentDraft : null,
+                    ),
+                    NbFormSection(
+                      title: 'Report header',
+                      child: NbFormGrid(
+                        maxColumns: 3,
+                        minColumnWidth: 200,
+                        children: [
+                          InkWell(
+                            onTap: () => _pickDate(
+                              apply: (d) {
+                                _reportDate = d;
+                                if (_contractorId != null) {
+                                  _fetchContractorResources(_contractorId, d);
+                                }
+                              },
+                              initial: _reportDate,
+                            ),
+                            child: InputDecorator(
+                              decoration: _dec('Date'),
+                              child: Text(_df.format(_reportDate)),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        _card(
-                          isDark,
-                          child: Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              SizedBox(
-                                width: 280,
-                                child: _loadingInitial
-                                    ? const LinearProgressIndicator()
-                                    : VendorDropdownWithCreate(
-                                        value: _contractorId,
-                                        vendors: _contractors,
-                                        required: true,
-                                        decoration: _dec('Agency', required: true),
-                                        hint: const Text('Select Agency'),
-                                        onChanged: (v) {
-                                          setState(() => _contractorId = v);
-                                          _fetchContractorResources(v, _reportDate);
-                                          _autoSaveDraft();
-                                        },
-                                        onVendorCreated: (created) {
-                                          setState(() {
-                                            _contractors = [..._contractors, created];
-                                            _contractorId = created.id;
-                                          });
-                                          _fetchContractorResources(created.id, _reportDate);
-                                          _autoSaveDraft();
-                                        },
-                                      ),
-                              ),
-                              SizedBox(
-                                width: 280,
-                                child: _loadingInitial
-                                    ? const LinearProgressIndicator()
-                                    : ActivityDropdownWithCreate(
-                                        value: _activityId,
-                                        activities: _activities,
-                                        required: true,
-                                        decoration: _dec('Activity', required: true),
-                                        hint: const Text('Select Activity'),
-                                        onChanged: (v) => setState(() {
-                                          _activityId = v;
-                                          _selectedSubtaskIds.clear();
-                                          _disposeAllTaskDrafts();
-                                          _autoSaveDraft();
-                                        }),
-                                        onActivityCreated: (created) => setState(() {
-                                          _activities = [..._activities, created];
-                                          _activityId = created.id;
-                                          _selectedSubtaskIds.clear();
-                                          _disposeAllTaskDrafts();
-                                          _autoSaveDraft();
-                                        }),
-                                      ),
-                              ),
-                              SizedBox(
-                                width: 420,
-                                child: InputDecorator(
-                                  decoration: _dec('Tasks / Work Details'),
-                                  child: _activityId == null
-                                      ? Text('Select activity first', style: TextStyle(color: Theme.of(context).hintColor))
-                                      : _subtasks.isEmpty
-                                          ? Text('No tasks under this activity', style: TextStyle(color: Theme.of(context).hintColor))
-                                          : Wrap(
-                                              spacing: 4,
-                                              runSpacing: 0,
-                                              children: [
-                                                for (final s in _subtasks)
-                                                  FilterChip(
-                                                    label: Text(s.name, overflow: TextOverflow.ellipsis),
-                                                    selected: _selectedSubtaskIds.contains(s.id),
-                                                    onSelected: (on) => setState(() {
-                                                      if (on) {
-                                                        _selectedSubtaskIds.add(s.id);
-                                                      } else {
-                                                        _selectedSubtaskIds.remove(s.id);
-                                                      }
-                                                      _syncTaskDrafts();
-                                                      _autoSaveDraft();
-                                                    }),
-                                                  ),
-                                              ],
+                          NbFormDropdownWidth(
+                            child: _loadingInitial
+                                ? const LinearProgressIndicator()
+                                : DropdownButtonFormField<String>(
+                                    key: ValueKey('project_$_projectId'),
+                                    isExpanded: true,
+                                    initialValue: _projectId,
+                                    dropdownColor: isDark ? const Color(0xFF262626) : Colors.white,
+                                    decoration: _dec('Project', required: true),
+                                    hint: const Text('Select Project'),
+                                    items: _projects
+                                        .map((p) => DropdownMenuItem(value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis)))
+                                        .toList(),
+                                    onChanged: _onProjectChanged,
+                                  ),
+                          ),
+                          TextFormField(
+                            controller: _createdByCtrl,
+                            readOnly: true,
+                            decoration: _dec('DPR Created By', readOnly: true),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: NbFormMetrics.sectionGap),
+                    NbFormSection(
+                      title: 'Work selection',
+                      child: NbFormGrid(
+                        maxColumns: 3,
+                        minColumnWidth: 240,
+                        children: [
+                          _loadingInitial
+                              ? const LinearProgressIndicator()
+                              : VendorDropdownWithCreate(
+                                  value: _contractorId,
+                                  vendors: _contractors,
+                                  required: true,
+                                  decoration: _dec('Agency', required: true),
+                                  hint: const Text('Select Agency'),
+                                  onChanged: (v) {
+                                    setState(() => _contractorId = v);
+                                    _fetchContractorResources(v, _reportDate);
+                                    _autoSaveDraft();
+                                  },
+                                  onVendorCreated: (created) {
+                                    setState(() {
+                                      _contractors = [..._contractors, created];
+                                      _contractorId = created.id;
+                                    });
+                                    _fetchContractorResources(created.id, _reportDate);
+                                    _autoSaveDraft();
+                                  },
+                                ),
+                          _loadingInitial
+                              ? const LinearProgressIndicator()
+                              : ActivityDropdownWithCreate(
+                                  value: _activityId,
+                                  activities: _activities,
+                                  required: true,
+                                  decoration: _dec('Activity', required: true),
+                                  hint: const Text('Select Activity'),
+                                  onChanged: (v) => setState(() {
+                                    _activityId = v;
+                                    _selectedSubtaskIds.clear();
+                                    _disposeAllTaskDrafts();
+                                    _autoSaveDraft();
+                                  }),
+                                  onActivityCreated: (created) => setState(() {
+                                    _activities = [..._activities, created];
+                                    _activityId = created.id;
+                                    _selectedSubtaskIds.clear();
+                                    _disposeAllTaskDrafts();
+                                    _autoSaveDraft();
+                                  }),
+                                ),
+                          InputDecorator(
+                            decoration: _dec('Tasks / Work Details'),
+                            child: _activityId == null
+                                ? Text('Select activity first', style: TextStyle(color: Theme.of(context).hintColor))
+                                : _subtasks.isEmpty
+                                    ? Text('No tasks under this activity', style: TextStyle(color: Theme.of(context).hintColor))
+                                    : Wrap(
+                                        spacing: 4,
+                                        runSpacing: 0,
+                                        children: [
+                                          for (final s in _subtasks)
+                                            FilterChip(
+                                              label: Text(s.name, overflow: TextOverflow.ellipsis),
+                                              selected: _selectedSubtaskIds.contains(s.id),
+                                              onSelected: (on) => setState(() {
+                                                if (on) {
+                                                  _selectedSubtaskIds.add(s.id);
+                                                } else {
+                                                  _selectedSubtaskIds.remove(s.id);
+                                                }
+                                                _syncTaskDrafts();
+                                                _autoSaveDraft();
+                                              }),
                                             ),
-                                ),
-                              ),
-                            ],
+                                        ],
+                                      ),
                           ),
+                        ],
+                      ),
+                    ),
+                    ..._selectedTaskCards(isDark),
+                    const SizedBox(height: 16),
+                    _resourceSection(isDark),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _addTask,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Task'),
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1e3a5f)),
                         ),
-                        ..._selectedTaskCards(isDark),
-                        const SizedBox(height: 16),
-                        _resourceSection(isDark),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            FilledButton.icon(
-                              onPressed: _addTask,
-                              icon: const Icon(Icons.add),
-                              label: const Text('Add Task'),
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1e3a5f)),
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton(
-                              onPressed: () => _clearDraft(),
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC5A059)),
-                              child: const Text('Clear'),
-                            ),
-                          ],
+                        FilledButton(
+                          onPressed: () => _clearDraft(),
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC5A059)),
+                          child: const Text('Clear'),
                         ),
-                        const SizedBox(height: 12),
-                        _taskTable(isDark),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    _taskTable(isDark),
+                  ],
                 ),
               ),
             ),
@@ -1435,34 +1417,57 @@ class _DprFormScreenState extends State<DprFormScreen> {
                 color: isDark ? const Color(0xFF1A1816) : Colors.white,
                 border: Border(top: BorderSide(color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0))),
               ),
-              child: Row(
-                children: [
-                  FilledButton(
-                    onPressed: _saving ? null : _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF1e3a5f),
-                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                    ),
-                    child: _saving
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : Text(_editingDprId != null ? 'Update DPR' : 'Submit'),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1100),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final narrow = constraints.maxWidth < AppBreakpoints.phone;
+                      final actions = [
+                        FilledButton(
+                          onPressed: _saving ? null : _submit,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF1e3a5f),
+                            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+                          ),
+                          child: _saving
+                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : Text(_editingDprId != null ? 'Update DPR' : 'Submit'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _saving ? null : _saveDraftExplicitly,
+                          icon: const Icon(Icons.bookmark_outline, size: 16),
+                          label: const Text('Save Draft'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0F766E),
+                            side: const BorderSide(color: Color(0xFF0F766E)),
+                          ),
+                        ),
+                        OutlinedButton(
+                          onPressed: _saving ? null : () => context.go('/erp/dpr'),
+                          child: const Text('Go to DPR'),
+                        ),
+                      ];
+                      if (narrow) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < actions.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              actions[i],
+                            ],
+                          ],
+                        );
+                      }
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: actions,
+                      );
+                    },
                   ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: _saving ? null : _saveDraftExplicitly,
-                    icon: const Icon(Icons.bookmark_outline, size: 16),
-                    label: const Text('Save Draft'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF0F766E),
-                      side: const BorderSide(color: Color(0xFF0F766E)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton(
-                    onPressed: _saving ? null : () => context.go('/erp/dpr'),
-                    child: const Text('Go to DPR'),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -1907,39 +1912,14 @@ class _DprFormScreenState extends State<DprFormScreen> {
   }
 
   Widget _card(bool isDark, {required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0)),
-      ),
-      child: child,
-    );
+    return NbFormSection(child: child);
   }
 
   Widget _grid(List<Widget> children) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 900;
-        if (!wide) {
-          return Column(
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) const SizedBox(height: 10),
-                children[i],
-              ],
-            ],
-          );
-        }
-        return Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: children
-              .map((w) => SizedBox(width: (c.maxWidth - 36) / 4, child: w))
-              .toList(),
-        );
-      },
+    return NbFormGrid(
+      maxColumns: 4,
+      minColumnWidth: 200,
+      children: children,
     );
   }
 }

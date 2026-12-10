@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/realtime/app_event_bus.dart';
+import '../../../core/widgets/nb_form_layout.dart';
 import '../data/lookup_repository.dart';
 import '../domain/lookup_models.dart';
 import 'quick_create_lookup_dialog.dart';
@@ -41,6 +42,8 @@ class _LookupContextWrapper extends StatefulWidget {
     this.parentCode,
     this.parentLabel,
     this.quickCreateIconColor,
+    this.constrainWidth = false,
+    this.maxWidth = NbFormMetrics.dropdownMaxWidth,
   });
 
   final String category;
@@ -54,6 +57,9 @@ class _LookupContextWrapper extends StatefulWidget {
   final String? parentCode;
   final String? parentLabel;
   final Color? quickCreateIconColor;
+  /// When true, caps the dropdown (+ add) row so it doesn't stretch full width.
+  final bool constrainWidth;
+  final double maxWidth;
 
   @override
   State<_LookupContextWrapper> createState() => _LookupContextWrapperState();
@@ -140,30 +146,34 @@ class _LookupContextWrapperState extends State<_LookupContextWrapper> {
   @override
   Widget build(BuildContext context) {
     final child = widget.builder(context, _options ?? widget.fallback, _isLoading);
-    if (!_showQuickCreate) return child;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: child),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, top: 6),
-          child: IconButton(
-            tooltip: 'Add new ${widget.category} option',
-            onPressed: _creating ? null : _onAddPressed,
-            icon: _creating
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Icon(
-                    Icons.add_circle_outline,
-                    color: widget.quickCreateIconColor,
-                  ),
+    Widget built = child;
+    if (_showQuickCreate) {
+      built = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: child),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 6),
+            child: IconButton(
+              tooltip: 'Add new ${widget.category} option',
+              onPressed: _creating ? null : _onAddPressed,
+              icon: _creating
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      Icons.add_circle_outline,
+                      color: widget.quickCreateIconColor,
+                    ),
+            ),
           ),
-        ),
-      ],
-    );
+        ],
+      );
+    }
+    if (!widget.constrainWidth) return built;
+    return NbFormDropdownWidth(maxWidth: widget.maxWidth, child: built);
   }
 }
 
@@ -185,6 +195,8 @@ Widget lookupDropdown({
   TextStyle? textStyle,
   Color? iconColor,
   bool showLabel = true,
+  bool constrainWidth = true,
+  double maxWidth = NbFormMetrics.dropdownMaxWidth,
 }) {
   return _LookupContextWrapper(
     category: category,
@@ -194,6 +206,8 @@ Widget lookupDropdown({
     parentCode: parentCode,
     parentLabel: parentLabel,
     quickCreateIconColor: iconColor,
+    constrainWidth: constrainWidth,
+    maxWidth: maxWidth,
     builder: (ctx, options, isLoading) {
       if (isLoading && options.isEmpty) {
         return Padding(
@@ -619,6 +633,8 @@ Widget lookupNullableDropdown({
   String? parentCategory,
   String? parentCode,
   String? parentLabel,
+  bool constrainWidth = true,
+  double maxWidth = NbFormMetrics.dropdownMaxWidth,
 }) {
   if (context != null || ref == null) {
     return _LookupContextWrapper(
@@ -628,6 +644,8 @@ Widget lookupNullableDropdown({
       parentCode: parentCode,
       parentLabel: parentLabel,
       onQuickCreated: (code) => onChanged(code),
+      constrainWidth: constrainWidth,
+      maxWidth: maxWidth,
       builder: (ctx, options, isLoading) {
         return _LookupNullableCodeDropdown(
           category: category,
@@ -639,7 +657,7 @@ Widget lookupNullableDropdown({
       },
     );
   }
-  return _LookupNullableCodeDropdown(
+  final dropdown = _LookupNullableCodeDropdown(
     category: category,
     label: label,
     value: value,
@@ -648,6 +666,8 @@ Widget lookupNullableDropdown({
     ),
     onChanged: onChanged,
   );
+  if (!constrainWidth) return dropdown;
+  return NbFormDropdownWidth(maxWidth: maxWidth, child: dropdown);
 }
 
 /// Dropdown that stores the **label** (for fields historically free-text like bank/org).
@@ -660,6 +680,8 @@ Widget lookupLabelDropdown({
   required ValueChanged<String> onChanged,
   List<String> fallbackLabels = const [],
   bool required = false,
+  bool constrainWidth = true,
+  double maxWidth = NbFormMetrics.dropdownMaxWidth,
 }) {
   if (context != null || ref == null) {
     return _LookupContextWrapper(
@@ -667,6 +689,8 @@ Widget lookupLabelDropdown({
       fallback: const [],
       quickCreateSelectsLabel: true,
       onQuickCreated: onChanged,
+      constrainWidth: constrainWidth,
+      maxWidth: maxWidth,
       builder: (ctx, options, isLoading) {
         final labels = List<String>.from(
           options.isNotEmpty ? options.map((o) => o.label) : fallbackLabels,
@@ -687,7 +711,7 @@ Widget lookupLabelDropdown({
   final labels = List<String>.from(
     options.isNotEmpty ? options.map((o) => o.label) : fallbackLabels,
   );
-  return _LookupLabelDropdown(
+  final dropdown = _LookupLabelDropdown(
     category: category,
     label: label,
     value: value,
@@ -696,6 +720,8 @@ Widget lookupLabelDropdown({
     options: options,
     onChanged: onChanged,
   );
+  if (!constrainWidth) return dropdown;
+  return NbFormDropdownWidth(maxWidth: maxWidth, child: dropdown);
 }
 
 /// Nullable label dropdown (includes "Not set").
@@ -707,6 +733,8 @@ Widget lookupNullableLabelDropdown({
   required String? value,
   required ValueChanged<String?> onChanged,
   List<String> fallbackLabels = const [],
+  bool constrainWidth = true,
+  double maxWidth = NbFormMetrics.dropdownMaxWidth,
 }) {
   if (context != null || ref == null) {
     return _LookupContextWrapper(
@@ -714,6 +742,8 @@ Widget lookupNullableLabelDropdown({
       fallback: const [],
       quickCreateSelectsLabel: true,
       onQuickCreated: (label) => onChanged(label),
+      constrainWidth: constrainWidth,
+      maxWidth: maxWidth,
       builder: (ctx, options, isLoading) {
         final labels = List<String>.from(
           options.isNotEmpty ? options.map((o) => o.label) : fallbackLabels,
@@ -733,7 +763,7 @@ Widget lookupNullableLabelDropdown({
   final labels = List<String>.from(
     options.isNotEmpty ? options.map((o) => o.label) : fallbackLabels,
   );
-  return _LookupNullableLabelDropdown(
+  final dropdown = _LookupNullableLabelDropdown(
     category: category,
     label: label,
     value: value,
@@ -741,6 +771,8 @@ Widget lookupNullableLabelDropdown({
     options: options,
     onChanged: onChanged,
   );
+  if (!constrainWidth) return dropdown;
+  return NbFormDropdownWidth(maxWidth: maxWidth, child: dropdown);
 }
 
 String? _matchCode(List<LookupOption> options, String? value) {

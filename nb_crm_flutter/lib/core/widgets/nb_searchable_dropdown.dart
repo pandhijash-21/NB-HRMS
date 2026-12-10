@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'nb_form_layout.dart';
+
 /// An adaptive, searchable dropdown field.
 ///
 /// Rules:
@@ -26,6 +28,8 @@ class NbSearchableDropdown<T> extends StatelessWidget {
     this.dropdownColor,
     this.enabled = true,
     this.validator,
+    this.constrainWidth = true,
+    this.maxWidth = NbFormMetrics.searchableMaxWidth,
   });
 
   final List<T> items;
@@ -43,6 +47,8 @@ class NbSearchableDropdown<T> extends StatelessWidget {
   final Color? dropdownColor;
   final bool enabled;
   final FormFieldValidator<T>? validator;
+  final bool constrainWidth;
+  final double maxWidth;
 
   List<T> get _sanitizedItems {
     if (!filterSuperadmin) return items;
@@ -105,7 +111,7 @@ class NbSearchableDropdown<T> extends StatelessWidget {
 
     // If 10 or fewer items, render as standard DropdownButtonFormField
     if (sanitized.length <= searchThreshold) {
-      return DropdownButtonFormField<T>(
+      final dropdown = DropdownButtonFormField<T>(
         initialValue: matchedValue,
         isExpanded: true,
         style: TextStyle(color: primaryTextColor, fontSize: 13.5),
@@ -129,13 +135,15 @@ class NbSearchableDropdown<T> extends StatelessWidget {
         icon: Icon(Icons.keyboard_arrow_down_rounded, color: mutedIconColor),
         validator: validator,
       );
+      if (!constrainWidth) return dropdown;
+      return NbFormDropdownWidth(maxWidth: maxWidth, child: dropdown);
     }
 
     // More than 10 items: Interactive Searchable Field
     final selectedText = matchedValue != null ? itemLabel(matchedValue) : '';
     final hasSelection = selectedText.isNotEmpty;
 
-    return FormField<T>(
+    final field = FormField<T>(
       initialValue: matchedValue,
       validator: validator,
       builder: (fieldState) {
@@ -208,6 +216,8 @@ class NbSearchableDropdown<T> extends StatelessWidget {
         );
       },
     );
+    if (!constrainWidth) return field;
+    return NbFormDropdownWidth(maxWidth: maxWidth, child: field);
   }
 }
 

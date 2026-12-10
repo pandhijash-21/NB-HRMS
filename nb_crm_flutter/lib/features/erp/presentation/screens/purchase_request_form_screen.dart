@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/services/form_draft_service.dart';
 import '../../../../core/widgets/form_draft_banner.dart';
+import '../../../../core/widgets/nb_form_layout.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../data/boq_repository.dart';
@@ -786,222 +787,223 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(child: Text(_error!))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                  children: [
-                    FormDraftBanner(
-                      formId: 'erp_purchase_request',
-                      entityId: widget.id,
-                      draftInfo: _draftInfo,
-                      onDiscard: _draftInfo != null ? _discardDraft : null,
-                    ),
-                    if (_status != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text('Status: $_status', style: const TextStyle(fontWeight: FontWeight.w700)),
+              : NbFormBody(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FormDraftBanner(
+                        formId: 'erp_purchase_request',
+                        entityId: widget.id,
+                        draftInfo: _draftInfo,
+                        onDiscard: _draftInfo != null ? _discardDraft : null,
                       ),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('project_$_projectId'),
-                      initialValue: _projectId,
-                      decoration: const InputDecoration(
-                        labelText: 'Project *',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('Select project')),
-                        ..._projects.map(
-                          (p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text(
-                              [
-                                p.name,
-                                if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
-                              ].join(' '),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
+                      if (_status != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: NbFormMetrics.sectionGap),
+                          child: Text('Status: $_status', style: const TextStyle(fontWeight: FontWeight.w700)),
                         ),
-                      ],
-                      onChanged: (v) {
-                        setState(() => _projectId = v);
-                        _autoSaveDraft();
-                        _refreshPrPreview();
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    InkWell(
-                      onTap: () => _pickDate(requiredBy: false),
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'PR Date *',
-                          border: OutlineInputBorder(),
-                          helperText: 'Defaults to today — tap to change',
-                        ),
-                        child: Text(DateFormat('dd/MM/yyyy').format(_prDate)),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'PR No.',
-                        border: const OutlineInputBorder(),
-                        helperText: widget.isEdit
-                            ? null
-                            : (_previewPrError ??
-                                (_projectId == null
-                                    ? 'Select project to auto-fill PR number'
-                                    : 'Auto-filled from project purchase code · reserved on save')),
-                        helperStyle: TextStyle(
-                          color: _previewPrError != null ? Colors.red.shade700 : null,
-                          fontSize: 12,
-                        ),
-                        suffixIcon: _previewLoading
-                            ? const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                      NbFormSection(
+                        title: 'Request details',
+                        child: NbFormGrid(
+                          children: [
+                            NbFormDropdownWidth(
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey('project_$_projectId'),
+                                isExpanded: true,
+                                initialValue: _projectId,
+                                decoration: const InputDecoration(
+                                  labelText: 'Project *',
+                                  border: OutlineInputBorder(),
                                 ),
-                              )
-                            : null,
-                      ),
-                      child: Text(
-                        widget.isEdit
-                            ? (_prNoCtrl.text.trim().isNotEmpty
-                                ? _prNoCtrl.text.trim()
-                                : '—')
-                            : (_previewPrNumber?.isNotEmpty == true
-                                ? _previewPrNumber!
-                                : (_projectId == null
-                                    ? 'Select project first'
-                                    : (_previewLoading ? 'Loading…' : 'Set purchase code on project'))),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.9),
+                                items: [
+                                  const DropdownMenuItem(value: null, child: Text('Select project')),
+                                  ..._projects.map(
+                                    (p) => DropdownMenuItem(
+                                      value: p.id,
+                                      child: Text(
+                                        [
+                                          p.name,
+                                          if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                                        ].join(' '),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) {
+                                  setState(() => _projectId = v);
+                                  _autoSaveDraft();
+                                  _refreshPrPreview();
+                                },
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () => _pickDate(requiredBy: false),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'PR Date *',
+                                  border: OutlineInputBorder(),
+                                  helperText: 'Defaults to today — tap to change',
+                                ),
+                                child: Text(DateFormat('dd/MM/yyyy').format(_prDate)),
+                              ),
+                            ),
+                            InputDecorator(
+                              decoration: InputDecoration(
+                                labelText: 'PR No.',
+                                border: const OutlineInputBorder(),
+                                helperText: widget.isEdit
+                                    ? null
+                                    : (_previewPrError ??
+                                        (_projectId == null
+                                            ? 'Select project to auto-fill PR number'
+                                            : 'Auto-filled from project purchase code · reserved on save')),
+                                helperStyle: TextStyle(
+                                  color: _previewPrError != null ? Colors.red.shade700 : null,
+                                  fontSize: 12,
+                                ),
+                                suffixIcon: _previewLoading
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              child: Text(
+                                widget.isEdit
+                                    ? (_prNoCtrl.text.trim().isNotEmpty
+                                        ? _prNoCtrl.text.trim()
+                                        : '—')
+                                    : (_previewPrNumber?.isNotEmpty == true
+                                        ? _previewPrNumber!
+                                        : (_projectId == null
+                                            ? 'Select project first'
+                                            : (_previewLoading ? 'Loading…' : 'Set purchase code on project'))),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.9),
+                                ),
+                              ),
+                            ),
+                            lookupNullableDropdown(
+                              category: kPrType,
+                              label: 'PR Type',
+                              value: _prTypeCode,
+                              onChanged: (v) {
+                                setState(() => _prTypeCode = v);
+                                _autoSaveDraft();
+                              },
+                            ),
+                            ActivityDropdownWithCreate(
+                              value: _activityId,
+                              activities: _activities,
+                              includeNullOption: true,
+                              nullLabel: 'Select activity',
+                              decoration: const InputDecoration(
+                                labelText: 'Activity',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (v) {
+                                setState(() => _activityId = v);
+                                _autoSaveDraft();
+                              },
+                              onActivityCreated: (created) {
+                                setState(() {
+                                  _activities = [..._activities, created];
+                                  _activityId = created.id;
+                                });
+                                _autoSaveDraft();
+                              },
+                            ),
+                            VendorDropdownWithCreate(
+                              value: _vendorId,
+                              vendors: _vendors,
+                              includeNullOption: true,
+                              nullLabel: 'Select vendor',
+                              decoration: const InputDecoration(
+                                labelText: 'Name of Vendor',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (v) {
+                                setState(() => _vendorId = v);
+                                _autoSaveDraft();
+                              },
+                              onVendorCreated: (created) {
+                                setState(() {
+                                  _vendors = [..._vendors, created];
+                                  _vendorId = created.id;
+                                });
+                                _autoSaveDraft();
+                              },
+                            ),
+                            InputDecorator(
+                              decoration: const InputDecoration(labelText: 'Requested By', border: OutlineInputBorder()),
+                              child: Text(_requestedByLabel),
+                            ),
+                            InkWell(
+                              onTap: () => _pickDate(requiredBy: true),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(labelText: 'Require by date', border: OutlineInputBorder()),
+                                child: Text(
+                                  _requiredBy == null ? 'Select date' : DateFormat('dd/MM/yyyy').format(_requiredBy!),
+                                ),
+                              ),
+                            ),
+                            lookupNullableDropdown(
+                              category: kPrPriority,
+                              label: 'Priority',
+                              value: _priorityCode,
+                              onChanged: (v) {
+                                setState(() => _priorityCode = v);
+                                _autoSaveDraft();
+                              },
+                            ),
+                            NbFormDropdownWidth(
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey('prop_$_propertyId'),
+                                isExpanded: true,
+                                initialValue: _propertyId,
+                                decoration: const InputDecoration(labelText: 'Property', border: OutlineInputBorder()),
+                                items: [
+                                  const DropdownMenuItem(value: null, child: Text('Select property (optional)')),
+                                  ..._properties.map((p) => DropdownMenuItem(value: p.id, child: Text(p.name))),
+                                ],
+                                onChanged: _onPropertyChanged,
+                              ),
+                            ),
+                            StoreDropdownWithCreate(
+                              value: _storeId,
+                              stores: filteredStores,
+                              includeNullOption: true,
+                              nullLabel: 'Select store',
+                              decoration: const InputDecoration(
+                                labelText: 'Store',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (v) {
+                                setState(() => _storeId = v);
+                                _autoSaveDraft();
+                              },
+                              onStoreCreated: (created) {
+                                setState(() {
+                                  _stores = [..._stores, created];
+                                  _storeId = created.id;
+                                });
+                                _autoSaveDraft();
+                              },
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    lookupNullableDropdown(
-                      category: kPrType,
-                      label: 'PR Type',
-                      value: _prTypeCode,
-                      onChanged: (v) {
-                        setState(() => _prTypeCode = v);
-                        _autoSaveDraft();
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    ActivityDropdownWithCreate(
-                      value: _activityId,
-                      activities: _activities,
-                      includeNullOption: true,
-                      nullLabel: 'Select activity',
-                      decoration: const InputDecoration(
-                        labelText: 'Activity',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (v) {
-                        setState(() => _activityId = v);
-                        _autoSaveDraft();
-                      },
-                      onActivityCreated: (created) {
-                        setState(() {
-                          _activities = [..._activities, created];
-                          _activityId = created.id;
-                        });
-                        _autoSaveDraft();
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    VendorDropdownWithCreate(
-                      value: _vendorId,
-                      vendors: _vendors,
-                      includeNullOption: true,
-                      nullLabel: 'Select vendor',
-                      decoration: const InputDecoration(
-                        labelText: 'Name of Vendor',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (v) {
-                        setState(() => _vendorId = v);
-                        _autoSaveDraft();
-                      },
-                      onVendorCreated: (created) {
-                        setState(() {
-                          _vendors = [..._vendors, created];
-                          _vendorId = created.id;
-                        });
-                        _autoSaveDraft();
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    InputDecorator(
-                      decoration: const InputDecoration(labelText: 'Requested By', border: OutlineInputBorder()),
-                      child: Text(_requestedByLabel),
-                    ),
-                    const SizedBox(height: 10),
-                    InkWell(
-                      onTap: () => _pickDate(requiredBy: true),
-                      child: InputDecorator(
-                        decoration: const InputDecoration(labelText: 'Require by date', border: OutlineInputBorder()),
-                        child: Text(
-                          _requiredBy == null ? 'Select date' : DateFormat('dd/MM/yyyy').format(_requiredBy!),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    lookupNullableDropdown(
-                      category: kPrPriority,
-                      label: 'Priority',
-                      value: _priorityCode,
-                      onChanged: (v) {
-                        setState(() => _priorityCode = v);
-                        _autoSaveDraft();
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('prop_$_propertyId'),
-                      initialValue: _propertyId,
-                      decoration: const InputDecoration(labelText: 'Property', border: OutlineInputBorder()),
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('Select property (optional)')),
-                        ..._properties.map((p) => DropdownMenuItem(value: p.id, child: Text(p.name))),
-                      ],
-                      onChanged: _onPropertyChanged,
-                    ),
-                    const SizedBox(height: 10),
-                    StoreDropdownWithCreate(
-                      value: _storeId,
-                      stores: filteredStores,
-                      includeNullOption: true,
-                      nullLabel: 'Select store',
-                      decoration: const InputDecoration(
-                        labelText: 'Store',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (v) {
-                        setState(() => _storeId = v);
-                        _autoSaveDraft();
-                      },
-                      onStoreCreated: (created) {
-                        setState(() {
-                          _stores = [..._stores, created];
-                          _storeId = created.id;
-                        });
-                        _autoSaveDraft();
-                      },
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('Material Details', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        ),
-                        FilledButton.tonalIcon(
+                      const SizedBox(height: NbFormMetrics.sectionGap),
+                      NbFormSection(
+                        title: 'Material Details',
+                        trailing: FilledButton.tonalIcon(
                           onPressed: () {
                             setState(() {
                               final newLine = _PrLineDraft();
@@ -1014,111 +1016,111 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                           icon: const Icon(Icons.add),
                           label: const Text('Add'),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    for (var i = 0; i < _lines.length; i++) ...[
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Text('SR# ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                  const Spacer(),
-                                  if (_lines.length > 1)
-                                    IconButton(
-                                      onPressed: () {
-                                        setState(() {
-                                          _lines[i].dispose();
-                                          _lines.removeAt(i);
-                                        });
-                                        _autoSaveDraft();
-                                      },
-                                      icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                    ),
-                                ],
-                              ),
-                              MaterialDropdownWithCreate(
-                                value: _lines[i].materialId,
-                                materials: _inventory,
-                                includeNullOption: true,
-                                nullLabel: 'Select from inventory',
-                                decoration: const InputDecoration(
-                                  labelText: 'Item Code / Material',
-                                  border: OutlineInputBorder(),
+                        child: NbFormFieldStack(
+                          children: [
+                            for (var i = 0; i < _lines.length; i++)
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text('SR# ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                          const Spacer(),
+                                          if (_lines.length > 1)
+                                            IconButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _lines[i].dispose();
+                                                  _lines.removeAt(i);
+                                                });
+                                                _autoSaveDraft();
+                                              },
+                                              icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                            ),
+                                        ],
+                                      ),
+                                      MaterialDropdownWithCreate(
+                                        value: _lines[i].materialId,
+                                        materials: _inventory,
+                                        includeNullOption: true,
+                                        nullLabel: 'Select from inventory',
+                                        decoration: const InputDecoration(
+                                          labelText: 'Item Code / Material',
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        itemLabel: (m) => [
+                                          if (m.itemCode != null && m.itemCode!.isNotEmpty) m.itemCode!,
+                                          m.name,
+                                        ].join(' — '),
+                                        onChanged: (id) {
+                                          ErpMaterial? m;
+                                          for (final item in _inventory) {
+                                            if (item.id == id) {
+                                              m = item;
+                                              break;
+                                            }
+                                          }
+                                          _applyMaterial(_lines[i], m);
+                                        },
+                                        onMaterialCreated: (created) {
+                                          setState(() {
+                                            _inventory = [..._inventory, created];
+                                          });
+                                          _applyMaterial(_lines[i], created);
+                                        },
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        children: [
+                                          _chip('Category', _lines[i].categoryCode),
+                                          _chip('Brand', _lines[i].brand ?? _lines[i].brandCode),
+                                          _chip('Name', _lines[i].itemName),
+                                          _chip('UoM', _lines[i].unitCode),
+                                          _chip('Size', _lines[i].size ?? _lines[i].sizeCode),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      NbFormGrid(
+                                        children: [
+                                          TextField(
+                                            controller: _lines[i].qtyCtrl,
+                                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                            decoration: const InputDecoration(
+                                              labelText: 'Quantity *',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                          ),
+                                          TextField(
+                                            controller: _lines[i].remarkCtrl,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Remark (optional)',
+                                              hintText: 'Internal note — purchase can add vendor remarks after approval',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                itemLabel: (m) => [
-                                  if (m.itemCode != null && m.itemCode!.isNotEmpty) m.itemCode!,
-                                  m.name,
-                                ].join(' — '),
-                                onChanged: (id) {
-                                  ErpMaterial? m;
-                                  for (final item in _inventory) {
-                                    if (item.id == id) {
-                                      m = item;
-                                      break;
-                                    }
-                                  }
-                                  _applyMaterial(_lines[i], m);
-                                },
-                                onMaterialCreated: (created) {
-                                  setState(() {
-                                    _inventory = [..._inventory, created];
-                                  });
-                                  _applyMaterial(_lines[i], created);
-                                },
                               ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                children: [
-                                  _chip('Category', _lines[i].categoryCode),
-                                  _chip('Brand', _lines[i].brand ?? _lines[i].brandCode),
-                                  _chip('Name', _lines[i].itemName),
-                                  _chip('UoM', _lines[i].unitCode),
-                                  _chip('Size', _lines[i].size ?? _lines[i].sizeCode),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _lines[i].qtyCtrl,
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                decoration: const InputDecoration(
-                                  labelText: 'Quantity *',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _lines[i].remarkCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Remark (optional)',
-                                  hintText: 'Internal note — purchase can add vendor remarks after approval',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
+                      const SizedBox(height: 16),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final stacked = constraints.maxWidth < 420;
+                          final saveBtn = OutlinedButton(
                             onPressed: _saving ? null : () => _save(submit: false),
                             child: const Text('Save Draft'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton(
+                          );
+                          final submitBtn = FilledButton(
                             onPressed: _saving ? null : () => _save(submit: true),
                             child: _saving
                                 ? const SizedBox(
@@ -1127,11 +1129,28 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                   )
                                 : const Text('Submit'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                          );
+                          if (stacked) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                saveBtn,
+                                const SizedBox(height: 10),
+                                submitBtn,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: saveBtn),
+                              const SizedBox(width: 12),
+                              Expanded(child: submitBtn),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                 ),
     ),
   );

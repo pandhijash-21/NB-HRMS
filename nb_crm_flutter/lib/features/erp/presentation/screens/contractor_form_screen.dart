@@ -7,6 +7,7 @@ import '../../../../core/services/form_draft_service.dart';
 import '../../../../core/widgets/form_draft_banner.dart';
 import '../../../../core/utils/platform_file_picker.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
+import '../../../../core/widgets/nb_form_layout.dart';
 import '../../../lookups/domain/lookup_models.dart';
 import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../data/work_order_repository.dart';
@@ -428,39 +429,10 @@ class _ContractorFormScreenState extends State<ContractorFormScreen> {
   }
 
   Widget _grid(List<Widget> children, {int cols = 4}) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 900;
-        if (!wide) {
-          return Column(
-            children: [
-              for (final w in children) ...[w, const SizedBox(height: 10)],
-            ],
-          );
-        }
-        final rows = <Widget>[];
-        for (var i = 0; i < children.length; i += cols) {
-          final slice = children.sublist(i, i + cols > children.length ? children.length : i + cols);
-          while (slice.length < cols) {
-            slice.add(const SizedBox.shrink());
-          }
-          rows.add(
-            Padding(
-              padding: EdgeInsets.only(bottom: i + cols < children.length ? 12 : 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var j = 0; j < slice.length; j++) ...[
-                    if (j > 0) const SizedBox(width: 12),
-                    Expanded(child: slice[j]),
-                  ],
-                ],
-              ),
-            ),
-          );
-        }
-        return Column(children: rows);
-      },
+    return NbFormGrid(
+      maxColumns: cols.clamp(1, 4),
+      minColumnWidth: 220,
+      children: children,
     );
   }
 
@@ -481,9 +453,12 @@ class _ContractorFormScreenState extends State<ContractorFormScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
+        child: NbFormBody(
+          maxWidth: 1100,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             FormDraftBanner(
               formId: 'erp_contractor',
               entityId: widget.id,
@@ -803,6 +778,7 @@ class _ContractorFormScreenState extends State<ContractorFormScreen> {
                     ),
             ),
           ],
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(

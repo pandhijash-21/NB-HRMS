@@ -47,6 +47,12 @@ abstract final class AppBreakpoints {
     return double.infinity;
   }
 
+  /// Narrower max width for data-entry forms (keeps fields readable).
+  static const double formMaxWidth = 920;
+
+  /// Max width for dropdown / select controls inside forms.
+  static const double formDropdownMaxWidth = 360;
+
   static int gridColumns(
     BuildContext context, {
     int phone = 1,

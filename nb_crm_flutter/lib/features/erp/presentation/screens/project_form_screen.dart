@@ -8,6 +8,7 @@ import '../../../../core/services/form_draft_service.dart';
 import '../../../../core/widgets/form_draft_banner.dart';
 import '../../../../core/utils/platform_file_picker.dart';
 import '../../../../core/widgets/dropdown_with_add.dart';
+import '../../../../core/widgets/nb_form_layout.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../../org/data/org_repository.dart';
@@ -680,18 +681,10 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
   }
 
   Widget _fieldGrid(List<Widget> fields) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxW = constraints.maxWidth;
-        final cols = maxW >= 1100 ? 4 : maxW >= 820 ? 3 : maxW >= 520 ? 2 : 1;
-        const gap = 12.0;
-        final cellW = (maxW - gap * (cols - 1)) / cols;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: fields.map((f) => SizedBox(width: cellW, child: f)).toList(),
-        );
-      },
+    return NbFormGrid(
+      maxColumns: 3,
+      minColumnWidth: 240,
+      children: fields,
     );
   }
 
@@ -824,9 +817,11 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-          children: [
+        child: NbFormBody(
+          maxWidth: 1100,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             FormDraftBanner(
               formId: 'erp_project',
               entityId: widget.projectId,
@@ -1274,6 +1269,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
             ),
             _documentsCard(),
           ],
+          ),
         ),
       ),
     ),

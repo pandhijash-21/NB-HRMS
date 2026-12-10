@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/services/form_draft_service.dart';
 import '../../../../core/widgets/form_draft_banner.dart';
+import '../../../../core/widgets/nb_form_layout.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/boq_repository.dart';
 import '../../data/project_repository.dart';
@@ -550,9 +551,12 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
+        child: NbFormBody(
+          maxWidth: 1100,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             FormDraftBanner(
               formId: 'erp_tender',
               entityId: widget.id,
@@ -583,20 +587,22 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
                     ),
                     _loadingInitial
                         ? const LinearProgressIndicator()
-                        : DropdownButtonFormField<String>(
-                            key: ValueKey('project_$_projectId'),
-                            initialValue: _projectId,
-                            isExpanded: true,
-                            decoration: _dec('Project', required: true, hint: 'Select project'),
-                            items: [
-                              for (final p in _projects)
-                                DropdownMenuItem<String>(
-                                  value: p.id,
-                                  child: Text(p.name, overflow: TextOverflow.ellipsis),
-                                ),
-                            ],
-                            onChanged: _onProjectChanged,
-                            validator: (v) => v == null ? 'Required' : null,
+                        : NbFormDropdownWidth(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('project_$_projectId'),
+                              initialValue: _projectId,
+                              isExpanded: true,
+                              decoration: _dec('Project', required: true, hint: 'Select project'),
+                              items: [
+                                for (final p in _projects)
+                                  DropdownMenuItem<String>(
+                                    value: p.id,
+                                    child: Text(p.name, overflow: TextOverflow.ellipsis),
+                                  ),
+                              ],
+                              onChanged: _onProjectChanged,
+                              validator: (v) => v == null ? 'Required' : null,
+                            ),
                           ),
                     _dateField(
                       label: 'Start Date',
@@ -791,6 +797,7 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
                 },
               ),
           ],
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(

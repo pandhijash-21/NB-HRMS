@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/services/form_draft_service.dart';
 import '../../../../core/widgets/form_draft_banner.dart';
+import '../../../../core/widgets/nb_form_layout.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../data/project_repository.dart';
@@ -215,18 +216,10 @@ class _WorkOrderFormScreenState extends State<WorkOrderFormScreen> {
   }
 
   Widget _fieldGrid(List<Widget> fields) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxW = constraints.maxWidth;
-        final cols = maxW >= 1100 ? 3 : maxW >= 720 ? 2 : 1;
-        const gap = 14.0;
-        final cellW = (maxW - gap * (cols - 1)) / cols;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: fields.map((f) => SizedBox(width: cellW, child: f)).toList(),
-        );
-      },
+    return NbFormGrid(
+      maxColumns: 3,
+      minColumnWidth: 240,
+      children: fields,
     );
   }
 
@@ -431,197 +424,202 @@ class _WorkOrderFormScreenState extends State<WorkOrderFormScreen> {
         child: Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1100),
-                    child: Column(
-                      children: [
-                        FormDraftBanner(
-                          formId: 'erp_work_order',
-                          entityId: widget.id,
-                          draftInfo: _draftInfo,
-                          onDiscard: _draftInfo != null ? _discardDraft : null,
+              child: NbFormBody(
+                maxWidth: 1100,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FormDraftBanner(
+                      formId: 'erp_work_order',
+                      entityId: widget.id,
+                      draftInfo: _draftInfo,
+                      onDiscard: _draftInfo != null ? _discardDraft : null,
+                    ),
+                    _sectionCard(
+                      'Basic Details',
+                      'Work order header — project, contractor, and dates',
+                      [
+                        TextFormField(
+                          controller: _woIdCtrl,
+                          decoration: _dec('Work Order Id', required: true, hint: 'e.g. WONBR00001'),
+                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                         ),
-                        _sectionCard(
-                          'Basic Details',
-                          'Work order header — project, contractor, and dates',
-                          [
-                            TextFormField(
-                              controller: _woIdCtrl,
-                              decoration: _dec('Work Order Id', required: true, hint: 'e.g. WONBR00001'),
-                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                            ),
-                            _dateField(
-                              label: 'Date',
-                              value: _orderDate,
-                              required: true,
-                              onTap: () => _pickDate(due: false),
-                            ),
-                            _dateField(
-                              label: 'Due Date',
-                              value: _dueDate,
-                              onTap: () => _pickDate(due: true),
-                            ),
-                            if (_loadingInitial)
-                              const LinearProgressIndicator()
-                            else
-                              DropdownButtonFormField<int>(
-                                key: ValueKey('owner_$_ownerEmployeeId'),
-                                isExpanded: true,
-                                initialValue: _ownerEmployeeId,
-                                decoration: _dec('Tender Created By', required: true),
-                                items: _employees
-                                    .map((e) => DropdownMenuItem(value: e.id, child: Text(e.fullName)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  setState(() => _ownerEmployeeId = v);
-                                  _autoSaveDraft();
-                                },
-                              ),
-                            if (_loadingInitial)
-                              const LinearProgressIndicator()
-                            else
-                              DropdownButtonFormField<String>(
-                                key: ValueKey('proj_$_projectId'),
-                                isExpanded: true,
-                                initialValue: _projectId,
-                                decoration: _dec('Project', required: true, hint: 'Select project'),
-                                items: _projects
-                                    .map((p) => DropdownMenuItem(value: p.id, child: Text(p.name)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  setState(() {
-                                    _projectId = v;
-                                    _activities = [];
-                                  });
-                                  _autoSaveDraft();
-                                },
-                              ),
-                            if (_loadingInitial)
-                              const LinearProgressIndicator()
-                            else
-                              VendorDropdownWithCreate(
-                                value: _contractorId,
-                                vendors: _contractors,
-                                required: true,
-                                decoration: _dec('Vendor', required: true, hint: 'Select vendor'),
-                                onChanged: (v) {
-                                  setState(() => _contractorId = v);
-                                  _autoSaveDraft();
-                                },
-                                onVendorCreated: (created) {
-                                  setState(() {
-                                    _contractors = [..._contractors, created];
-                                    _contractorId = created.id;
-                                  });
-                                  _autoSaveDraft();
-                                },
-                              ),
-                            if (_loadingInitial)
-                              const LinearProgressIndicator()
-                            else
-                              Builder(
-                                builder: (context) {
-                                  final allApps = _approvedTenders;
-                                  final projectApps = _projectId != null
-                                      ? allApps.where((a) => a.projectId == _projectId || a.tenderNo == _tenderCtrl.text).toList()
-                                      : allApps;
-                                  final displayApps = projectApps.isNotEmpty ? projectApps : allApps;
-                                  final currentVal = _tenderCtrl.text.trim().isNotEmpty ? _tenderCtrl.text.trim() : null;
-                                  final matchingApp = displayApps.where((a) => (a.tenderNo ?? a.applicationNo) == currentVal).firstOrNull;
-
-                                  return DropdownButtonFormField<String>(
-                                    key: ValueKey('tender_app_${matchingApp != null ? (matchingApp.tenderNo ?? matchingApp.applicationNo) : currentVal}'),
-                                    isExpanded: true,
-                                    initialValue: matchingApp != null ? (matchingApp.tenderNo ?? matchingApp.applicationNo) : currentVal,
-                                    decoration: _dec('Tender', hint: displayApps.isEmpty ? 'No approved tenders' : 'Select approved tender'),
-                                    items: [
-                                      if (currentVal != null && matchingApp == null)
-                                        DropdownMenuItem(
-                                          value: currentVal,
-                                          child: Text(currentVal, overflow: TextOverflow.ellipsis),
-                                        ),
-                                      ...displayApps.map((a) {
-                                        final val = a.tenderNo ?? a.applicationNo;
-                                        final title = [
-                                          if (a.tenderNo != null) a.tenderNo!,
-                                          a.applicationNo,
-                                          if (a.contractorName != null || a.vendorName.isNotEmpty)
-                                            '(${a.contractorName ?? a.vendorName})',
-                                        ].join(' · ');
-                                        return DropdownMenuItem(
-                                          value: val,
-                                          child: Text(title, overflow: TextOverflow.ellipsis),
-                                        );
-                                      }),
-                                    ],
-                                    onChanged: (selectedVal) {
-                                      if (selectedVal == null) return;
-                                      final selectedApp = displayApps.where((a) => (a.tenderNo ?? a.applicationNo) == selectedVal).firstOrNull;
-                                      setState(() {
-                                        _tenderCtrl.text = selectedVal;
-                                        if (selectedApp != null) {
-                                          if (selectedApp.projectId != null && selectedApp.projectId!.isNotEmpty) {
-                                            _projectId = selectedApp.projectId;
-                                          }
-                                          if (selectedApp.contractorId != null && selectedApp.contractorId!.isNotEmpty) {
-                                            _contractorId = selectedApp.contractorId;
-                                          }
-                                        }
-                                      });
-                                      _autoSaveDraft();
-                                    },
-                                  );
-                                },
-                              ),
-                            lookupDropdown(
-                              context: context,
-                              category: kWoCategory,
-                              value: _categoryCode,
-                              label: 'Category',
+                        _dateField(
+                          label: 'Date',
+                          value: _orderDate,
+                          required: true,
+                          onTap: () => _pickDate(due: false),
+                        ),
+                        _dateField(
+                          label: 'Due Date',
+                          value: _dueDate,
+                          onTap: () => _pickDate(due: true),
+                        ),
+                        if (_loadingInitial)
+                          const LinearProgressIndicator()
+                        else
+                          NbFormDropdownWidth(
+                            child: DropdownButtonFormField<int>(
+                              key: ValueKey('owner_$_ownerEmployeeId'),
+                              isExpanded: true,
+                              initialValue: _ownerEmployeeId,
+                              decoration: _dec('Tender Created By', required: true),
+                              items: _employees
+                                  .map((e) => DropdownMenuItem(value: e.id, child: Text(e.fullName)))
+                                  .toList(),
                               onChanged: (v) {
-                                setState(() => _categoryCode = v);
+                                setState(() => _ownerEmployeeId = v);
                                 _autoSaveDraft();
                               },
                             ),
-                            if (_loadingInitial)
-                              const SizedBox.shrink()
-                            else
-                              DropdownButtonFormField<int>(
-                                key: ValueKey('approver_$_approverEmployeeId'),
-                                isExpanded: true,
-                                initialValue: _approverEmployeeId,
-                                decoration: _dec('Approver', hint: 'Who approves this WO'),
-                                items: _employees
-                                    .map((e) => DropdownMenuItem(value: e.id, child: Text(e.fullName)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  setState(() => _approverEmployeeId = v);
-                                  _autoSaveDraft();
-                                },
-                              ),
-                          ],
+                          ),
+                        if (_loadingInitial)
+                          const LinearProgressIndicator()
+                        else
+                          NbFormDropdownWidth(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('proj_$_projectId'),
+                              isExpanded: true,
+                              initialValue: _projectId,
+                              decoration: _dec('Project', required: true, hint: 'Select project'),
+                              items: _projects
+                                  .map((p) => DropdownMenuItem(value: p.id, child: Text(p.name)))
+                                  .toList(),
+                              onChanged: (v) {
+                                setState(() {
+                                  _projectId = v;
+                                  _activities = [];
+                                });
+                                _autoSaveDraft();
+                              },
+                            ),
+                          ),
+                        if (_loadingInitial)
+                          const LinearProgressIndicator()
+                        else
+                          VendorDropdownWithCreate(
+                            value: _contractorId,
+                            vendors: _contractors,
+                            required: true,
+                            decoration: _dec('Vendor', required: true, hint: 'Select vendor'),
+                            onChanged: (v) {
+                              setState(() => _contractorId = v);
+                              _autoSaveDraft();
+                            },
+                            onVendorCreated: (created) {
+                              setState(() {
+                                _contractors = [..._contractors, created];
+                                _contractorId = created.id;
+                              });
+                              _autoSaveDraft();
+                            },
+                          ),
+                        if (_loadingInitial)
+                          const LinearProgressIndicator()
+                        else
+                          Builder(
+                            builder: (context) {
+                              final allApps = _approvedTenders;
+                              final projectApps = _projectId != null
+                                  ? allApps.where((a) => a.projectId == _projectId || a.tenderNo == _tenderCtrl.text).toList()
+                                  : allApps;
+                              final displayApps = projectApps.isNotEmpty ? projectApps : allApps;
+                              final currentVal = _tenderCtrl.text.trim().isNotEmpty ? _tenderCtrl.text.trim() : null;
+                              final matchingApp = displayApps.where((a) => (a.tenderNo ?? a.applicationNo) == currentVal).firstOrNull;
+
+                              return NbFormDropdownWidth(
+                                maxWidth: NbFormMetrics.searchableMaxWidth,
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey('tender_app_${matchingApp != null ? (matchingApp.tenderNo ?? matchingApp.applicationNo) : currentVal}'),
+                                  isExpanded: true,
+                                  initialValue: matchingApp != null ? (matchingApp.tenderNo ?? matchingApp.applicationNo) : currentVal,
+                                  decoration: _dec('Tender', hint: displayApps.isEmpty ? 'No approved tenders' : 'Select approved tender'),
+                                  items: [
+                                    if (currentVal != null && matchingApp == null)
+                                      DropdownMenuItem(
+                                        value: currentVal,
+                                        child: Text(currentVal, overflow: TextOverflow.ellipsis),
+                                      ),
+                                    ...displayApps.map((a) {
+                                      final val = a.tenderNo ?? a.applicationNo;
+                                      final title = [
+                                        if (a.tenderNo != null) a.tenderNo!,
+                                        a.applicationNo,
+                                        if (a.contractorName != null || a.vendorName.isNotEmpty)
+                                          '(${a.contractorName ?? a.vendorName})',
+                                      ].join(' · ');
+                                      return DropdownMenuItem(
+                                        value: val,
+                                        child: Text(title, overflow: TextOverflow.ellipsis),
+                                      );
+                                    }),
+                                  ],
+                                  onChanged: (selectedVal) {
+                                    if (selectedVal == null) return;
+                                    final selectedApp = displayApps.where((a) => (a.tenderNo ?? a.applicationNo) == selectedVal).firstOrNull;
+                                    setState(() {
+                                      _tenderCtrl.text = selectedVal;
+                                      if (selectedApp != null) {
+                                        if (selectedApp.projectId != null && selectedApp.projectId!.isNotEmpty) {
+                                          _projectId = selectedApp.projectId;
+                                        }
+                                        if (selectedApp.contractorId != null && selectedApp.contractorId!.isNotEmpty) {
+                                          _contractorId = selectedApp.contractorId;
+                                        }
+                                      }
+                                    });
+                                    _autoSaveDraft();
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+                        lookupDropdown(
+                          context: context,
+                          category: kWoCategory,
+                          value: _categoryCode,
+                          label: 'Category',
+                          onChanged: (v) {
+                            setState(() => _categoryCode = v);
+                            _autoSaveDraft();
+                          },
                         ),
                         if (_loadingInitial)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
+                          const SizedBox.shrink()
                         else
-                          WorkDetailsEditor(
-                            projectId: _projectId,
-                            activities: _activities,
-                            configActivities: _configActivities,
-                            onChanged: (groups) => setState(() {
-                              _activities = groups;
-                              _autoSaveDraft();
-                            }),
+                          NbFormDropdownWidth(
+                            child: DropdownButtonFormField<int>(
+                              key: ValueKey('approver_$_approverEmployeeId'),
+                              isExpanded: true,
+                              initialValue: _approverEmployeeId,
+                              decoration: _dec('Approver', hint: 'Who approves this WO'),
+                              items: _employees
+                                  .map((e) => DropdownMenuItem(value: e.id, child: Text(e.fullName)))
+                                  .toList(),
+                              onChanged: (v) {
+                                setState(() => _approverEmployeeId = v);
+                                _autoSaveDraft();
+                              },
+                            ),
                           ),
                       ],
                     ),
-                  ),
+                    if (_loadingInitial)
+                      const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else
+                      WorkDetailsEditor(
+                        projectId: _projectId,
+                        activities: _activities,
+                        configActivities: _configActivities,
+                        onChanged: (groups) => setState(() {
+                          _activities = groups;
+                          _autoSaveDraft();
+                        }),
+                      ),
+                  ],
                 ),
               ),
             ),

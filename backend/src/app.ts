@@ -82,6 +82,8 @@ app.use(cors({
     'X-Requested-With',
     'X-CRM-Scope',
     'x-crm-scope',
+    'X-Hub-Bridge-Key',
+    'x-hub-bridge-key',
   ],
   exposedHeaders: ['X-NB-Enc', 'x-nb-enc', 'Content-Disposition', 'X-CRM-Scope', 'x-crm-scope'],
 }));

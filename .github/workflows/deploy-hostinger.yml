@@ -46,7 +46,7 @@ permissions:
 jobs:
   test-backend:
     name: Backend checks
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     defaults:
       run:
         working-directory: backend
@@ -83,7 +83,7 @@ jobs:
 
   test-flutter:
     name: Flutter checks
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     defaults:
       run:
         working-directory: nb_crm_flutter
@@ -106,7 +106,7 @@ jobs:
 
   migration-safety:
     name: Migration safety
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -134,7 +134,7 @@ jobs:
   build-flutter-web:
     name: Flutter web
     needs: [test-flutter]
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -181,7 +181,7 @@ jobs:
       needs.build-flutter-web.result == 'success' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     # Docker build + npm ci on a small VPS often exceeds default idle SSH timeouts.
     timeout-minutes: 90
     concurrency:
@@ -434,3 +434,7 @@ jobs:
           done
           echo "ERROR: remote apply timed out"
           exit 1
+
+      - name: Remove deploy key from runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

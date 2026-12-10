@@ -336,25 +336,16 @@ class _AdminRoleDetailScreenState extends State<AdminRoleDetailScreen> {
               authState,
             );
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _RoleHeader(role: role),
-                  const SizedBox(height: 16),
-                  PermissionMatrixPanel.role(
-                    catalog: catalog,
-                    roleFlags: detailState.permissionsByKey,
-                    readOnly: isSuperAdminRole,
-                    readOnlyMessage: isSuperAdminRole
-                        ? 'Superadmin holds permanent full access across all modules.'
-                        : null,
-                    onRolePatch: (moduleKey, patch) =>
-                        _patchRole(moduleKey, patch, role.name),
-                  ),
-                ],
-              ),
+            return PermissionMatrixPanel.role(
+              leading: _RoleHeader(role: role),
+              catalog: catalog,
+              roleFlags: detailState.permissionsByKey,
+              readOnly: isSuperAdminRole,
+              readOnlyMessage: isSuperAdminRole
+                  ? 'Superadmin holds permanent full access across all modules.'
+                  : null,
+              onRolePatch: (moduleKey, patch) =>
+                  _patchRole(moduleKey, patch, role.name),
             );
           },
         ),

@@ -228,30 +228,21 @@ class _AdminEmployeePermissionScreenState
                     ],
                   ),
                 )
-              : SingleChildScrollView(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _EmployeeHeader(
+              : (_catalog != null && _matrix != null)
+                  ? PermissionMatrixPanel.employee(
+                      leading: _EmployeeHeader(
                         name: titleName,
                         roleName: _matrix?.roleName,
                         overrideCount: _matrix?.overrides.length ?? 0,
                       ),
-                      const SizedBox(height: 16),
-                      if (_catalog != null && _matrix != null)
-                        PermissionMatrixPanel.employee(
-                          catalog: _catalog!,
-                          roleBaseline: _matrix!.rolePermissions,
-                          overridesByKey: _matrix!.overridesByKey,
-                          employeeViewScope: _matrix!.employeeViewScope,
-                          roleScope: _matrix!.roleScope,
-                          onEmployeePatch: _patch,
-                        ),
-                    ],
-                  ),
-                ),
+                      catalog: _catalog!,
+                      roleBaseline: _matrix!.rolePermissions,
+                      overridesByKey: _matrix!.overridesByKey,
+                      employeeViewScope: _matrix!.employeeViewScope,
+                      roleScope: _matrix!.roleScope,
+                      onEmployeePatch: _patch,
+                    )
+                  : const SizedBox.shrink(),
     );
   }
 }

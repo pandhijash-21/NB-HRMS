@@ -11,6 +11,8 @@ class PermissionMatrixPanel extends StatefulWidget {
     required this.catalog,
     required this.roleFlags,
     required this.onRolePatch,
+    this.leading,
+    this.padding = const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
     this.readOnly = false,
     this.readOnlyMessage,
     this.showScopeDropdown = true,
@@ -27,6 +29,8 @@ class PermissionMatrixPanel extends StatefulWidget {
     required this.roleBaseline,
     required this.overridesByKey,
     required this.onEmployeePatch,
+    this.leading,
+    this.padding = const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
     this.employeeViewScope,
     this.roleScope,
     this.readOnly = false,
@@ -41,6 +45,12 @@ class PermissionMatrixPanel extends StatefulWidget {
   final bool readOnly;
   final String? readOnlyMessage;
   final bool showScopeDropdown;
+
+  /// Optional content above suite tabs (role/employee summary card).
+  final Widget? leading;
+
+  /// Outer padding when this panel owns the [CustomScrollView].
+  final EdgeInsets padding;
 
   /// Role mode: current bool flags keyed by module.
   final Map<String, ModulePermission>? roleFlags;
@@ -68,14 +78,41 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
   final Set<String> _expanded = {};
   final Set<String> _busy = {};
 
+  /// Synced horizontal controllers for sticky header + body on narrow widths.
+  final _headerHScroll = ScrollController();
+  final _bodyHScroll = ScrollController();
+  bool _hSyncing = false;
+
   static const _gold = Color(0xFFC5A059);
   static const _bgDark = Color(0xFF1E1B18);
   static const _denyRed = Color(0xFFEF4444);
+  static const _minMatrixWidth = 720.0;
+  static const _stickyHeaderExtent = 48.0;
 
   @override
   void initState() {
     super.initState();
+    _headerHScroll.addListener(_syncBodyFromHeader);
+    _bodyHScroll.addListener(_syncHeaderFromBody);
     _expandDefaults();
+  }
+
+  void _syncBodyFromHeader() {
+    if (_hSyncing || !_bodyHScroll.hasClients) return;
+    _hSyncing = true;
+    _bodyHScroll.jumpTo(
+      _headerHScroll.offset.clamp(0.0, _bodyHScroll.position.maxScrollExtent),
+    );
+    _hSyncing = false;
+  }
+
+  void _syncHeaderFromBody() {
+    if (_hSyncing || !_headerHScroll.hasClients) return;
+    _hSyncing = true;
+    _headerHScroll.jumpTo(
+      _bodyHScroll.offset.clamp(0.0, _headerHScroll.position.maxScrollExtent),
+    );
+    _hSyncing = false;
   }
 
   @override
@@ -104,6 +141,10 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
 
   @override
   void dispose() {
+    _headerHScroll.removeListener(_syncBodyFromHeader);
+    _bodyHScroll.removeListener(_syncHeaderFromBody);
+    _headerHScroll.dispose();
+    _bodyHScroll.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -298,9 +339,14 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
       });
     }
 
-    return Column(
+    final pad = widget.padding;
+    final chrome = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.leading != null) ...[
+          widget.leading!,
+          const SizedBox(height: 16),
+        ],
         _buildSuiteTabs(isDark, availableSuites),
         const SizedBox(height: 12),
         _buildToolbar(isDark),
@@ -311,49 +357,89 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
         if (widget.showScopeDropdown &&
             _suite == 'HRMS' &&
             _filteredRoots.any((n) => n.key == 'PERSONAL_INFO')) ...[
+          const SizedBox(height: 12),
           _buildWorkforceVisibilityCard(isDark),
           const SizedBox(height: 12),
         ],
         const SizedBox(height: 4),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final matrix = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeaderRow(isDark),
-                const SizedBox(height: 4),
-                ..._filteredRoots.map((root) => _buildParentBlock(root, isDark)),
-                if (_filteredRoots.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 40),
-                    child: Center(
-                      child: Text(
-                        _search.isEmpty
-                            ? 'No modules in $_suite'
-                            : 'No modules match "$_search"',
-                        style: TextStyle(
-                          color: isDark ? Colors.white38 : const Color(0xFF607D8B),
-                          fontWeight: FontWeight.w600,
+      ],
+    );
+
+    final roots = _filteredRoots;
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 0),
+          sliver: SliverToBoxAdapter(child: chrome),
+        ),
+        // Sticky Module / Feature + action columns while scrolling the list.
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, 0),
+          sliver: SliverPersistentHeader(
+            pinned: true,
+            delegate: _StickyMatrixHeaderDelegate(
+              extent: _stickyHeaderExtent,
+              backgroundColor: isDark ? _bgDark : const Color(0xFFF0F4F8),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final needsHScroll = constraints.maxWidth < _minMatrixWidth;
+                  final header = _buildHeaderRow(isDark);
+                  if (!needsHScroll) return header;
+                  return SingleChildScrollView(
+                    controller: _headerHScroll,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: _minMatrixWidth,
+                      child: header,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(pad.left, 4, pad.right, pad.bottom),
+          sliver: SliverToBoxAdapter(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final needsHScroll = constraints.maxWidth < _minMatrixWidth;
+                final body = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...roots.map((root) => _buildParentBlock(root, isDark)),
+                    if (roots.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: Center(
+                          child: Text(
+                            _search.isEmpty
+                                ? 'No modules in $_suite'
+                                : 'No modules match "$_search"',
+                            style: TextStyle(
+                              color: isDark
+                                  ? Colors.white38
+                                  : const Color(0xFF607D8B),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                  ],
+                );
+                if (!needsHScroll) return body;
+                return SingleChildScrollView(
+                  controller: _bodyHScroll,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: _minMatrixWidth,
+                    child: body,
                   ),
-              ],
-            );
-
-            // Action columns need ~400px + module name; scroll on narrow screens.
-            const minMatrixWidth = 720.0;
-            if (constraints.maxWidth >= minMatrixWidth) {
-              return matrix;
-            }
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: minMatrixWidth,
-                child: matrix,
-              ),
-            );
-          },
+                );
+              },
+            ),
+          ),
         ),
       ],
     );
@@ -662,8 +748,11 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
   }
 
   Widget _buildHeaderRow(bool isDark) {
+    // Opaque fill so scrolled rows never bleed through the pinned header.
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      height: _stickyHeaderExtent,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: isDark ? _bgDark : const Color(0xFFF0F4F8),
         borderRadius: BorderRadius.circular(10),
@@ -1159,6 +1248,45 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
         ),
       ),
     );
+  }
+}
+
+class _StickyMatrixHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _StickyMatrixHeaderDelegate({
+    required this.extent,
+    required this.backgroundColor,
+    required this.child,
+  });
+
+  final double extent;
+  final Color backgroundColor;
+  final Widget child;
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Material(
+      elevation: overlapsContent ? 3 : 0,
+      shadowColor: Colors.black54,
+      color: backgroundColor,
+      child: SizedBox(height: extent, child: child),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyMatrixHeaderDelegate oldDelegate) {
+    return extent != oldDelegate.extent ||
+        backgroundColor != oldDelegate.backgroundColor ||
+        child != oldDelegate.child;
   }
 }
 

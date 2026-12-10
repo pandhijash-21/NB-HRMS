@@ -145,7 +145,7 @@ async function wipe() {
       fullName: 'SYSTEM ADMIN',
       organization: 'GANDHINAGAR UNIVERSITY',
       department: 'IT DEPARTMENT',
-      employeeCategory: 'NON_TEACHING',
+      employeeCategory: 'PERMANENT',
       designation: 'SYSTEM ADMINISTRATOR',
       joiningDate: new Date('2020-01-01'),
       originalJoiningDate: new Date('2020-01-01'),

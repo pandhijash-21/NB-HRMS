@@ -1,6 +1,71 @@
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'crypto';
 import { prisma } from '../../config/prisma';
+import { env } from '../../config/env';
 import { emitErpUpdate } from '../collaboration/socket';
 import { hubApiService } from '../hub/hub.service';
+import { crmService } from '../crm/crm.service';
+
+const CP_VISITOR_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP']);
+const ENTRY_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const SCANNER_SESSION_HOURS = 12;
+
+export type ScanVia = 'QR_DESK' | 'QR_LINK';
+
+export class VisitorScanError extends Error {
+  constructor(message: string, public readonly visitor?: any, public readonly status = 400) {
+    super(message);
+  }
+}
+
+function frontendBase() {
+  return (env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+}
+
+function last10(value?: string | null) {
+  const digits = (value || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function nameTokens(value?: string | null) {
+  return (value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length > 1);
+}
+
+function nameSimilarity(a?: string | null, b?: string | null) {
+  const ta = new Set(nameTokens(a));
+  const tb = new Set(nameTokens(b));
+  if (ta.size === 0 || tb.size === 0) return 0;
+  let common = 0;
+  ta.forEach((t) => {
+    if (tb.has(t)) common++;
+  });
+  return common / Math.max(ta.size, tb.size);
+}
+
+function hashPin(pin: string) {
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(pin, salt, 32).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPin(pin: string, stored: string) {
+  const [salt, hash] = stored.split(':');
+  if (!salt || !hash) return false;
+  const candidate = scryptSync(pin, salt, 32);
+  const expected = Buffer.from(hash, 'hex');
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
+
+function normalizeMemberNames(value?: string | null) {
+  const names = (value || '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter(Boolean);
+  return names.length ? names.join(', ') : null;
+}
 
 export interface CheckInVisitorInput {
   visitorName: string;
@@ -27,25 +92,85 @@ export interface CheckInVisitorInput {
   currentlyHandledByName?: string;
   hubPartnerId?: string;
   isNewCp?: boolean;
+  membersCount?: number;
+  memberNames?: string;
+  /** false creates the pass without checking in; the QR is then scanned for both entry and exit */
+  checkInNow?: boolean;
+  expectedAt?: string;
+  referredByCpId?: string;
+  referredByCpName?: string;
+  crmLeadId?: string;
+  cpMatchScore?: number;
 }
 
 export const visitorService = {
-  async generatePassNumber(prefix = 'NB-VIS-'): Promise<string> {
-    const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
-    return `${prefix}${dateStr}-${randomSuffix}`;
+  async generatePassNumber(prefix?: string): Promise<string> {
+    const configured = prefix || (await this.getConfig()).passNumberPrefix || 'NB-VIS-';
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const candidate = `${configured}${dateStr}-${randomInt(1000, 10000)}`;
+      const clash = await (prisma as any).visitorLog.findUnique({ where: { passNumber: candidate } });
+      if (!clash) return candidate;
+    }
+    return `${configured}${dateStr}-${randomBytes(3).toString('hex').toUpperCase()}`;
+  },
+
+  async generateEntryCode(): Promise<string> {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      let code = '';
+      for (let i = 0; i < 6; i++) code += ENTRY_CODE_ALPHABET[randomInt(ENTRY_CODE_ALPHABET.length)];
+      const clash = await (prisma as any).visitorLog.findUnique({ where: { entryCode: code } });
+      if (!clash) return code;
+    }
+    throw new Error('Could not generate a unique entry code, please retry');
+  },
+
+  passLink(qrToken: string) {
+    return `${frontendBase()}/visitor-pass/${qrToken}`;
+  },
+
+  async enrichVisitors(rows: any[]) {
+    const hostIds = Array.from(
+      new Set(rows.map((r) => r.hostEmployeeId).filter((id: any) => typeof id === 'number')),
+    ) as number[];
+    const hosts = hostIds.length
+      ? await prisma.employeeGeneralInfo.findMany({
+          where: { employeeId: { in: hostIds } },
+          select: { employeeId: true, fullName: true, department: true, designation: true },
+        })
+      : [];
+    const byId = new Map(hosts.map((h) => [h.employeeId, h]));
+    return rows.map((r) => {
+      const host = byId.get(r.hostEmployeeId);
+      return {
+        ...r,
+        hostName: host?.fullName ?? null,
+        hostDepartment: host?.department ?? null,
+        hostDesignation: host?.designation ?? null,
+        passLink: r.qrToken ? this.passLink(r.qrToken) : null,
+      };
+    });
+  },
+
+  async enrichVisitor(row: any) {
+    if (!row) return row;
+    const [enriched] = await this.enrichVisitors([row]);
+    return enriched;
   },
 
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
     const passNumber = input.passNumber?.trim() || (await this.generatePassNumber());
-    const isCp = (input.visitorType || '').toUpperCase() === 'CHANNEL_PARTNER';
+    const visitorType = (input.visitorType || 'CLIENT').toUpperCase();
+    const isCp = CP_VISITOR_TYPES.has(visitorType);
+    const isCpCustomer = visitorType === 'CP_CUSTOMER';
+    const checkInNow = input.checkInNow !== false;
+    const expectedAt = input.expectedAt ? new Date(input.expectedAt) : null;
     const effectiveHostId =
       input.currentlyHandledById ?? input.assignedToEmployeeId ?? input.hostEmployeeId;
     const assignedToId = isCp ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
     const handledById = isCp ? (input.currentlyHandledById ?? assignedToId ?? effectiveHostId) : null;
 
-    let isNewCp = Boolean(input.isNewCp);
+    let isNewCp = Boolean(input.isNewCp) || visitorType === 'VISITOR_CP';
     if (isCp && !input.hubPartnerId) {
       const existingCp = await hubApiService.lookupChannelPartnerByPhone(input.phoneNumber).catch(() => null);
       if (!existingCp) {
@@ -53,9 +178,27 @@ export const visitorService = {
       }
     }
 
+    const membersCount = Math.max(1, Math.min(500, Math.floor(Number(input.membersCount) || 1)));
+    const [qrToken, entryCode] = await Promise.all([
+      Promise.resolve(randomBytes(16).toString('hex')),
+      this.generateEntryCode(),
+    ]);
+
     const row = await (prisma as any).visitorLog.create({
       data: {
         passNumber,
+        qrToken,
+        entryCode,
+        membersCount,
+        memberNames: normalizeMemberNames(input.memberNames),
+        expectedAt: expectedAt && !Number.isNaN(expectedAt.getTime()) ? expectedAt : null,
+        referredByCpId: isCpCustomer ? (input.referredByCpId?.trim() || null) : null,
+        referredByCpName: isCpCustomer ? (input.referredByCpName?.trim() || null) : null,
+        crmLeadId: input.crmLeadId?.trim() || null,
+        cpMatchScore: isCpCustomer && Number.isFinite(Number(input.cpMatchScore))
+          ? Math.round(Number(input.cpMatchScore))
+          : null,
+        checkInVia: checkInNow ? 'DESK' : null,
         visitorName: input.visitorName.trim(),
         phoneNumber: input.phoneNumber.trim(),
         email: input.email?.trim() || null,
@@ -63,15 +206,15 @@ export const visitorService = {
         photoUrl: input.photoUrl || null,
         govIdType: input.govIdType || null,
         govIdNumber: input.govIdNumber?.trim() || null,
-        visitorType: input.visitorType || 'CLIENT',
+        visitorType,
         purpose: input.purpose.trim(),
         meetingLocation: input.meetingLocation?.trim() || null,
         hostEmployeeId: effectiveHostId,
         assetsDeclared: input.assetsDeclared?.trim() || null,
         vehicleNumber: input.vehicleNumber?.trim() || null,
         remarks: input.remarks?.trim() || null,
-        status: 'CHECKED_IN',
-        checkInTime: new Date(),
+        status: checkInNow ? 'CHECKED_IN' : 'EXPECTED',
+        checkInTime: checkInNow ? new Date() : (expectedAt && !Number.isNaN(expectedAt.getTime()) ? expectedAt : new Date()),
         receptionistId: receptionistId || null,
         subOrganization: input.subOrganization || null,
         buildingId: input.buildingId || null,
@@ -103,18 +246,25 @@ export const visitorService = {
     }
 
     try {
-      emitErpUpdate('visitors', 'desk', 'check-in');
+      emitErpUpdate('visitors', 'desk', checkInNow ? 'check-in' : 'pre-register');
     } catch (_) {}
 
-    return row;
+    return this.enrichVisitor(row);
   },
 
-  async checkOut(id: string, remarks?: string) {
+  async checkOut(id: string, remarks?: string, via?: string) {
     const existing = await (prisma as any).visitorLog.findUnique({
       where: { id },
     });
     if (!existing) {
       throw new Error('Visitor log not found');
+    }
+    if (existing.status !== 'CHECKED_IN') {
+      throw new Error(
+        existing.status === 'CHECKED_OUT'
+          ? 'Visitor has already checked out'
+          : 'Visitor has not checked in yet',
+      );
     }
 
     const checkOutTime = new Date();
@@ -127,6 +277,7 @@ export const visitorService = {
         status: 'CHECKED_OUT',
         checkOutTime,
         durationMinutes,
+        checkOutVia: via || 'DESK',
         remarks: remarks?.trim() || existing.remarks,
       },
     });
@@ -135,43 +286,287 @@ export const visitorService = {
       emitErpUpdate('visitors', 'desk', 'check-out');
     } catch (_) {}
 
-    return updated;
+    return this.enrichVisitor(updated);
+  },
+
+  /** Desk check-in of a pre-registered (EXPECTED) visitor without scanning. */
+  async checkInExpected(id: string, via = 'DESK') {
+    const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
+    if (!existing) throw new Error('Visitor log not found');
+    if (existing.status !== 'EXPECTED') {
+      throw new Error(
+        existing.status === 'CHECKED_IN' ? 'Visitor is already checked in' : 'This pass has already been used',
+      );
+    }
+    const updated = await (prisma as any).visitorLog.update({
+      where: { id },
+      data: { status: 'CHECKED_IN', checkInTime: new Date(), checkInVia: via },
+    });
+    try {
+      emitErpUpdate('visitors', 'desk', 'check-in');
+    } catch (_) {}
+    return this.enrichVisitor(updated);
   },
 
   async preRegister(input: CheckInVisitorInput, receptionistId?: string) {
-    const passNumber = input.passNumber?.trim() || (await this.generatePassNumber());
+    return this.checkIn({ ...input, checkInNow: false }, receptionistId);
+  },
 
-    const row = await (prisma as any).visitorLog.create({
-      data: {
-        passNumber,
-        visitorName: input.visitorName.trim(),
-        phoneNumber: input.phoneNumber.trim(),
-        email: input.email?.trim() || null,
-        companyName: input.companyName?.trim() || null,
-        photoUrl: input.photoUrl || null,
-        govIdType: input.govIdType || null,
-        govIdNumber: input.govIdNumber?.trim() || null,
-        visitorType: input.visitorType || 'CLIENT',
-        purpose: input.purpose.trim(),
-        meetingLocation: input.meetingLocation?.trim() || null,
-        hostEmployeeId: input.hostEmployeeId,
-        assetsDeclared: input.assetsDeclared?.trim() || null,
-        vehicleNumber: input.vehicleNumber?.trim() || null,
-        remarks: input.remarks?.trim() || null,
-        status: 'EXPECTED',
-        checkInTime: new Date(),
-        receptionistId: receptionistId || null,
-        subOrganization: input.subOrganization || null,
-        buildingId: input.buildingId || null,
-        buildingName: input.buildingName || null,
-      },
+  async findByScanCode(code: string) {
+    const raw = (code || '').trim();
+    if (!raw) return null;
+    let token = raw;
+    if (raw.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw);
+        token = String(parsed.k || parsed.token || parsed.code || '');
+      } catch {
+        token = raw;
+      }
+    } else {
+      const fromUrl = raw.match(/visitor-pass\/([a-f0-9]{32})/i);
+      if (fromUrl) token = fromUrl[1];
+    }
+    if (/^[a-f0-9]{32}$/i.test(token)) {
+      return (prisma as any).visitorLog.findUnique({ where: { qrToken: token.toLowerCase() } });
+    }
+    const entry = token.replace(/[\s-]/g, '').toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(entry)) {
+      return (prisma as any).visitorLog.findUnique({ where: { entryCode: entry } });
+    }
+    return null;
+  },
+
+  async desksShareLocation(a?: string | null, b?: string | null) {
+    if (!a || !b || a === b) return true;
+    const desks = await (prisma as any).visitorBuilding.findMany({
+      where: { id: { in: [a, b] } },
+      select: { id: true, attendanceLocationId: true },
     });
+    if (desks.length < 2) return true;
+    return Boolean(desks[0].attendanceLocationId) && desks[0].attendanceLocationId === desks[1].attendanceLocationId;
+  },
 
+  /**
+   * Scan a visitor QR or entry code: EXPECTED -> check in, CHECKED_IN -> check out.
+   */
+  async scan(code: string, ctx: { via: ScanVia; buildingId?: string | null }) {
+    const visitor = await this.findByScanCode(code);
+    if (!visitor) throw new VisitorScanError('Invalid or unknown visitor pass', undefined, 404);
+
+    if (ctx.buildingId && visitor.buildingId && !(await this.desksShareLocation(ctx.buildingId, visitor.buildingId))) {
+      throw new VisitorScanError(
+        `This pass belongs to ${visitor.buildingName || 'another building'}`,
+        await this.enrichVisitor(visitor),
+        409,
+      );
+    }
+
+    if (visitor.status === 'EXPECTED') {
+      const updated = await this.checkInExpected(visitor.id, ctx.via);
+      return { action: 'CHECKED_IN' as const, visitor: updated };
+    }
+    if (visitor.status === 'CHECKED_IN') {
+      const updated = await this.checkOut(visitor.id, undefined, ctx.via);
+      return { action: 'CHECKED_OUT' as const, visitor: updated };
+    }
+    throw new VisitorScanError(
+      visitor.status === 'CHECKED_OUT' ? 'This pass has already been used for check-out' : 'This pass is no longer valid',
+      await this.enrichVisitor(visitor),
+      409,
+    );
+  },
+
+  /** Details shown on the visitor's own pass page (secret QR token only). */
+  async publicPass(qrToken: string) {
+    if (!/^[a-f0-9]{32}$/i.test(qrToken || '')) return null;
+    const row = await (prisma as any).visitorLog.findUnique({ where: { qrToken: qrToken.toLowerCase() } });
+    if (!row) return null;
+    const v = await this.enrichVisitor(row);
+    return {
+      qrToken: v.qrToken,
+      entryCode: v.entryCode,
+      passNumber: v.passNumber,
+      visitorName: v.visitorName,
+      companyName: v.companyName,
+      visitorType: v.visitorType,
+      purpose: v.purpose,
+      meetingLocation: v.meetingLocation,
+      hostName: v.hostName,
+      hostDepartment: v.hostDepartment,
+      buildingName: v.buildingName,
+      membersCount: v.membersCount,
+      memberNames: v.memberNames,
+      status: v.status,
+      expectedAt: v.expectedAt,
+      checkInTime: v.status === 'EXPECTED' ? null : v.checkInTime,
+      checkOutTime: v.checkOutTime,
+      referredByCpName: v.referredByCpName,
+    };
+  },
+
+  /**
+   * Guess which existing customer a CP customer visitor is, with a % score and the matching fields.
+   */
+  async matchCpCustomer(input: {
+    phoneNumber?: string;
+    visitorName?: string;
+    email?: string;
+    companyName?: string;
+    cpId?: string;
+  }) {
+    const phone10 = last10(input.phoneNumber);
+    const email = (input.email || '').trim().toLowerCase();
+    const firstName = nameTokens(input.visitorName)[0];
+    const orConds: any[] = [];
+    if (phone10.length >= 10) orConds.push({ phone: { contains: phone10 } });
+    if (firstName && firstName.length >= 3) orConds.push({ name: { contains: firstName, mode: 'insensitive' } });
+    // CrmLead has no email column — email is scored from customFields on phone/name hits.
+    if (orConds.length === 0) return { candidates: [] };
+
+    const [leads, partners] = await Promise.all([
+      prisma.crmLead.findMany({
+        where: { isDeleted: false, OR: orConds },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          status: true,
+          hubPartnerId: true,
+          channelPartnerName: true,
+          customFields: true,
+          updatedAt: true,
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: 40,
+      }),
+      hubApiService.listChannelPartners().catch(() => []),
+    ]);
+    const partnerName = (id?: string | null) => {
+      if (!id) return null;
+      const p = partners.find((x) => x.id === id);
+      return p ? p.contact_person_name || p.company_or_firm_name || null : null;
+    };
+
+    const leadEmail = (cf: any) =>
+      String(cf?.email || cf?.Email || cf?.personalEmail || cf?.personal_email || '')
+        .trim()
+        .toLowerCase();
+
+    const candidates = leads
+      .map((lead) => {
+        const cf = (lead.customFields as any) || {};
+        const matched: { field: string; value: string; weight: number }[] = [];
+        if (phone10.length >= 10 && last10(lead.phone) === phone10) {
+          matched.push({ field: 'Phone', value: lead.phone || '', weight: 45 });
+        }
+        const leadMail = leadEmail(cf);
+        if (email && leadMail && leadMail === email) {
+          matched.push({ field: 'Email', value: leadMail, weight: 20 });
+        }
+        const sim = nameSimilarity(input.visitorName, lead.name);
+        if (sim > 0) {
+          matched.push({
+            field: sim >= 0.99 ? 'Name' : 'Name (partial)',
+            value: lead.name || '',
+            weight: Math.round(25 * sim),
+          });
+        }
+        const company = (input.companyName || '').trim().toLowerCase();
+        const leadCompany = String(cf.companyName || cf.company || '')
+          .trim()
+          .toLowerCase();
+        if (company && leadCompany && (company === leadCompany || leadCompany.includes(company) || company.includes(leadCompany))) {
+          matched.push({ field: 'Company', value: leadCompany, weight: 10 });
+        }
+        const score = Math.min(100, matched.reduce((s, m) => s + m.weight, 0));
+        const currentCpId = lead.hubPartnerId || null;
+        const currentCpName = lead.channelPartnerName || partnerName(currentCpId);
+        const sameCp = Boolean(input.cpId && currentCpId && currentCpId === input.cpId);
+        return {
+          leadId: lead.id,
+          name: lead.name,
+          phone: lead.phone,
+          email: leadMail || null,
+          status: lead.status,
+          currentCpId,
+          currentCpName,
+          score,
+          matchedFields: matched.map(({ field, value }) => ({ field, value })),
+          sameCp,
+          canTransfer: Boolean(input.cpId) && !sameCp && score >= 40,
+        };
+      })
+      .filter((c) => c.score >= 20)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5);
+
+    return { candidates };
+  },
+
+  async transferCustomerToCp(
+    leadId: string,
+    dto: { toCpId: string; toCpName?: string; remarks?: string },
+    userContext?: { userId?: string; employeeId?: number; role?: string },
+  ) {
+    const result = await crmService.transferLeadToCp(
+      leadId,
+      { ...dto, source: 'FRONT_DESK' },
+      userContext,
+    );
     try {
-      emitErpUpdate('visitors', 'desk', 'pre-register');
+      emitErpUpdate('visitors', 'desk', 'cp-transfer');
     } catch (_) {}
+    return result;
+  },
 
-    return row;
+  /** Unregistered CPs seen at the desk (VISITOR_CP), newest first, one per phone. */
+  async listVisitorCps(search?: string) {
+    const where: any = {
+      OR: [{ visitorType: 'VISITOR_CP' }, { visitorType: 'CHANNEL_PARTNER', isNewCp: true }],
+    };
+    if (search?.trim()) {
+      const q = search.trim();
+      where.AND = [
+        {
+          OR: [
+            { visitorName: { contains: q, mode: 'insensitive' } },
+            { phoneNumber: { contains: q } },
+            { companyName: { contains: q, mode: 'insensitive' } },
+            { email: { contains: q, mode: 'insensitive' } },
+          ],
+        },
+      ];
+    }
+    const rows = await (prisma as any).visitorLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+    });
+    const partners = await hubApiService.listChannelPartners().catch(() => []);
+    const registered = new Set(partners.map((p) => last10(p.phone)).filter((p) => p.length >= 10));
+    const byPhone = new Map<string, any>();
+    for (const r of rows) {
+      const key = last10(r.phoneNumber);
+      if (!key || registered.has(key)) continue;
+      const entry = byPhone.get(key);
+      if (entry) {
+        entry.visitCount++;
+        continue;
+      }
+      byPhone.set(key, {
+        phoneNumber: r.phoneNumber,
+        visitorName: r.visitorName,
+        email: r.email,
+        companyName: r.companyName,
+        lastVisitAt: r.checkInTime,
+        lastBuildingName: r.buildingName,
+        assignedToEmployeeId: r.assignedToEmployeeId,
+        assignedToName: r.assignedToName,
+        visitCount: 1,
+      });
+    }
+    return Array.from(byPhone.values());
   },
 
   async lookupByPhone(phoneNumber: string) {
@@ -252,10 +647,13 @@ export const visitorService = {
       lastVisitDate: recent?.checkInTime ?? crmLead?.visitedAt ?? null,
       lastHostId: recent?.hostEmployeeId ?? crmLead?.assignedToId ?? null,
       isChannelPartner: recent?.visitorType === 'CHANNEL_PARTNER',
+      isVisitorCp: recent?.visitorType === 'VISITOR_CP',
       hubPartnerId: recent?.hubPartnerId ?? null,
       assignedToEmployeeId: recent?.assignedToEmployeeId ?? null,
       assignedToName: recent?.assignedToName ?? null,
       isNewCp: recent?.isNewCp === true,
+      referredByCpId: recent?.referredByCpId ?? null,
+      referredByCpName: recent?.referredByCpName ?? null,
       ...crmLeadFields,
     };
   },
@@ -289,21 +687,25 @@ export const visitorService = {
         { phoneNumber: { contains: q, mode: 'insensitive' } },
         { companyName: { contains: q, mode: 'insensitive' } },
         { passNumber: { contains: q, mode: 'insensitive' } },
+        { entryCode: { contains: q, mode: 'insensitive' } },
         { purpose: { contains: q, mode: 'insensitive' } },
+        { referredByCpName: { contains: q, mode: 'insensitive' } },
       ];
     }
 
-    return (prisma as any).visitorLog.findMany({
+    const rows = await (prisma as any).visitorLog.findMany({
       where,
       orderBy: { checkInTime: 'desc' },
       take: query?.limit || 100,
       skip: query?.offset || 0,
     });
+    return this.enrichVisitors(rows);
   },
 
   async getStats(subOrganization?: string, buildingId?: string) {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
 
     const whereBase: any = {};
     if (subOrganization) whereBase.subOrganization = subOrganization;
@@ -317,7 +719,7 @@ export const visitorService = {
         where: {
           ...whereBase,
           status: 'EXPECTED',
-          checkInTime: { gte: todayStart },
+          checkInTime: { gte: todayStart, lt: tomorrowStart },
         },
       }),
       (prisma as any).visitorLog.count({
@@ -330,7 +732,8 @@ export const visitorService = {
       (prisma as any).visitorLog.count({
         where: {
           ...whereBase,
-          checkInTime: { gte: todayStart },
+          status: { in: ['CHECKED_IN', 'CHECKED_OUT'] },
+          checkInTime: { gte: todayStart, lt: tomorrowStart },
         },
       }),
       (prisma as any).courierLog.count({
@@ -440,6 +843,16 @@ export const visitorService = {
     });
   },
 
+  async assertAttendanceLocationActive(attendanceLocationId?: string | null) {
+    if (!attendanceLocationId) return null;
+    const loc = await prisma.attendanceLocation.findFirst({
+      where: { id: attendanceLocationId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!loc) throw new Error('Attendance location not found or has been deleted');
+    return loc;
+  },
+
   async createBuilding(data: {
     name: string;
     code?: string;
@@ -449,7 +862,9 @@ export const visitorService = {
     operatorUserId?: string;
     operatorName?: string;
     subOrganization?: string;
+    attendanceLocationId?: string | null;
   }) {
+    const loc = await this.assertAttendanceLocationActive(data.attendanceLocationId);
     const row = await (prisma as any).visitorBuilding.create({
       data: {
         name: data.name.trim(),
@@ -460,6 +875,7 @@ export const visitorService = {
         operatorUserId: data.operatorUserId || null,
         operatorName: data.operatorName?.trim() || null,
         subOrganization: data.subOrganization || null,
+        attendanceLocationId: loc?.id || null,
         isActive: true,
       },
     });
@@ -482,8 +898,19 @@ export const visitorService = {
       operatorUserId?: string | null;
       operatorName?: string | null;
       isActive?: boolean;
+      attendanceLocationId?: string | null;
     }
   ) {
+    let attendanceLocationId: string | null | undefined = undefined;
+    if (data.attendanceLocationId !== undefined) {
+      if (data.attendanceLocationId === null || data.attendanceLocationId === '') {
+        attendanceLocationId = null;
+      } else {
+        const loc = await this.assertAttendanceLocationActive(data.attendanceLocationId);
+        attendanceLocationId = loc?.id || null;
+      }
+    }
+
     const row = await (prisma as any).visitorBuilding.update({
       where: { id },
       data: {
@@ -495,6 +922,7 @@ export const visitorService = {
         ...(data.operatorUserId !== undefined ? { operatorUserId: data.operatorUserId } : {}),
         ...(data.operatorName !== undefined ? { operatorName: data.operatorName } : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+        ...(attendanceLocationId !== undefined ? { attendanceLocationId } : {}),
       },
     });
 
@@ -531,6 +959,154 @@ export const visitorService = {
         OR: orConditions,
       },
     });
+  },
+
+  // ── Scanner Links (QR desk on another device) ────────────────────────────
+
+  scannerUrl(token: string) {
+    return `${frontendBase()}/visitor-scanner/${token}`;
+  },
+
+  sanitizeScannerLink(row: any) {
+    if (!row) return row;
+    const { pinHash: _pinHash, ...rest } = row;
+    return {
+      ...rest,
+      urlPath: `/visitor-scanner/${row.token}`,
+      url: this.scannerUrl(row.token),
+    };
+  },
+
+  async createScannerLink(input: {
+    pin: string;
+    label?: string;
+    buildingId?: string | null;
+    createdBy?: string;
+  }) {
+    const pin = String(input.pin || '').trim();
+    if (!/^\d{4,8}$/.test(pin)) throw new Error('PIN must be 4–8 digits');
+
+    if (input.buildingId) {
+      const building = await (prisma as any).visitorBuilding.findFirst({
+        where: { id: input.buildingId, isActive: true },
+        select: { id: true },
+      });
+      if (!building) throw new Error('Building not found or inactive');
+    }
+
+    const token = randomBytes(24).toString('hex');
+    const row = await (prisma as any).visitorScannerLink.create({
+      data: {
+        token,
+        pinHash: hashPin(pin),
+        label: input.label?.trim() || null,
+        buildingId: input.buildingId || null,
+        createdBy: input.createdBy || null,
+        isActive: true,
+      },
+    });
+    return this.sanitizeScannerLink(row);
+  },
+
+  async listScannerLinks(query?: { buildingId?: string; includeRevoked?: boolean }) {
+    const where: any = {};
+    if (!query?.includeRevoked) {
+      where.isActive = true;
+      where.revokedAt = null;
+    }
+    if (query?.buildingId) where.buildingId = query.buildingId;
+
+    const rows = await (prisma as any).visitorScannerLink.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((r: any) => this.sanitizeScannerLink(r));
+  },
+
+  async revokeScannerLink(id: string) {
+    const existing = await (prisma as any).visitorScannerLink.findUnique({ where: { id } });
+    if (!existing) throw new Error('Scanner link not found');
+    const row = await (prisma as any).visitorScannerLink.update({
+      where: { id },
+      data: { isActive: false, revokedAt: new Date() },
+    });
+    // Drop outstanding sessions for this link
+    await (prisma as any).visitorScannerSession.deleteMany({ where: { linkId: id } });
+    return this.sanitizeScannerLink(row);
+  },
+
+  async getScannerLinkPublic(token: string) {
+    const link = await (prisma as any).visitorScannerLink.findFirst({
+      where: { token: String(token || '').trim(), isActive: true, revokedAt: null },
+    });
+    if (!link) return null;
+    let buildingName: string | null = null;
+    if (link.buildingId) {
+      const building = await (prisma as any).visitorBuilding.findUnique({
+        where: { id: link.buildingId },
+        select: { name: true, isActive: true },
+      });
+      buildingName = building?.isActive ? building.name : null;
+    }
+    return {
+      token: link.token,
+      label: link.label,
+      buildingId: link.buildingId,
+      buildingName,
+      requiresPin: true,
+      urlPath: `/visitor-scanner/${link.token}`,
+    };
+  },
+
+  async unlockScannerSession(linkToken: string, pin: string) {
+    const link = await (prisma as any).visitorScannerLink.findFirst({
+      where: { token: String(linkToken || '').trim(), isActive: true, revokedAt: null },
+    });
+    if (!link) throw new VisitorScanError('Scanner link not found or revoked', undefined, 404);
+    if (!verifyPin(String(pin || '').trim(), link.pinHash)) {
+      throw new VisitorScanError('Incorrect PIN', undefined, 401);
+    }
+
+    const sessionToken = randomBytes(24).toString('hex');
+    const expiresAt = new Date(Date.now() + SCANNER_SESSION_HOURS * 60 * 60 * 1000);
+    const [session] = await Promise.all([
+      (prisma as any).visitorScannerSession.create({
+        data: { linkId: link.id, token: sessionToken, expiresAt },
+      }),
+      (prisma as any).visitorScannerLink.update({
+        where: { id: link.id },
+        data: { lastUsedAt: new Date() },
+      }),
+    ]);
+
+    return {
+      sessionToken: session.token,
+      expiresAt: session.expiresAt,
+      buildingId: link.buildingId,
+      label: link.label,
+      hoursValid: SCANNER_SESSION_HOURS,
+    };
+  },
+
+  async resolveScannerSession(sessionToken: string) {
+    const session = await (prisma as any).visitorScannerSession.findUnique({
+      where: { token: String(sessionToken || '').trim() },
+      include: { link: true },
+    });
+    if (!session) throw new VisitorScanError('Scanner session not found', undefined, 401);
+    if (new Date(session.expiresAt).getTime() < Date.now()) {
+      await (prisma as any).visitorScannerSession.delete({ where: { id: session.id } }).catch(() => {});
+      throw new VisitorScanError('Scanner session expired — unlock with PIN again', undefined, 401);
+    }
+    if (!session.link?.isActive || session.link.revokedAt) {
+      throw new VisitorScanError('Scanner link has been revoked', undefined, 403);
+    }
+    return session;
+  },
+
+  async scanWithSession(sessionToken: string, code: string) {
+    const session = await this.resolveScannerSession(sessionToken);
+    return this.scan(code, { via: 'QR_LINK', buildingId: session.link.buildingId });
   },
 
   // ── Desk Configuration ───────────────────────────────────────────────────

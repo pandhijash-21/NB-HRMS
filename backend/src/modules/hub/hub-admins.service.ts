@@ -2,6 +2,10 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/prisma';
 import { hubApiService } from './hub.service';
 
+const HUB_PROFILES = ['CP', 'CA', 'MEMBER'] as const;
+export type HubAdminProfile = (typeof HUB_PROFILES)[number];
+const DEFAULT_PROFILES: HubAdminProfile[] = ['CP', 'CA', 'MEMBER'];
+
 /**
  * Parse employee codes for Hub admins (employee_general_info.employee_code).
  * Preserves leading zeros — never coerce with Number()/parseInt ("035" must stay "035").
@@ -42,6 +46,61 @@ function parseEmployeeCodeList(raw: unknown): string[] {
   return [];
 }
 
+function normalizeProfiles(raw: unknown, fallback: HubAdminProfile[] = DEFAULT_PROFILES): HubAdminProfile[] {
+  const source = Array.isArray(raw) ? raw : typeof raw === 'string' && raw.trim() ? raw.split(/[,;\s]+/) : null;
+  if (!source) return [...fallback];
+  const cleaned = [
+    ...new Set(
+      source
+        .map((p) => String(p || '').trim().toUpperCase())
+        .filter((p): p is HubAdminProfile => (HUB_PROFILES as readonly string[]).includes(p)),
+    ),
+  ];
+  return cleaned.length ? cleaned : [...fallback];
+}
+
+type AdminSelection = { employeeCode: string; profiles: HubAdminProfile[] };
+
+/**
+ * Accept either:
+ * - { employeeCodes: string[], profiles?: string[] }  // global profiles for all
+ * - { admins: [{ employeeCode, profiles? }, ...] }    // per-admin profiles
+ * - raw employeeCodes array (legacy)
+ */
+function parseAdminSelection(
+  employeeCodesRaw: unknown,
+  opts?: { profiles?: unknown; admins?: unknown },
+): AdminSelection[] {
+  const globalProfiles = normalizeProfiles(opts?.profiles);
+
+  if (Array.isArray(opts?.admins) && opts!.admins!.length) {
+    const selections: AdminSelection[] = [];
+    for (const item of opts!.admins as any[]) {
+      if (item == null) continue;
+      if (typeof item === 'string' || typeof item === 'number') {
+        const codes = parseEmployeeCodeList([item]);
+        if (codes[0]) selections.push({ employeeCode: codes[0], profiles: [...globalProfiles] });
+        continue;
+      }
+      const codeRaw =
+        item.employeeCode ?? item.employee_code ?? item.code ?? item.id ?? item.employeeId;
+      const codes = parseEmployeeCodeList([codeRaw]);
+      if (!codes[0]) continue;
+      selections.push({
+        employeeCode: codes[0],
+        profiles: normalizeProfiles(item.profiles ?? item.profile, globalProfiles),
+      });
+    }
+    // Dedupe by code (last wins)
+    const byCode = new Map<string, AdminSelection>();
+    for (const s of selections) byCode.set(s.employeeCode, s);
+    return [...byCode.values()];
+  }
+
+  const codes = parseEmployeeCodeList(employeeCodesRaw);
+  return codes.map((employeeCode) => ({ employeeCode, profiles: [...globalProfiles] }));
+}
+
 function toAdminDto(row: {
   id: string;
   employeeCode: string;
@@ -49,11 +108,13 @@ function toAdminDto(row: {
   email: string;
   fullName: string | null;
   username: string | null;
+  profiles?: string[] | null;
   isActive: boolean;
   grantedBy: string | null;
   updatedAt: Date;
 }) {
   // Canonical identity for Hub = employee_code (never app2_hub_admins UUID / employees.id).
+  const profiles = normalizeProfiles(row.profiles);
   return {
     id: row.employeeCode,
     employeeCode: row.employeeCode,
@@ -62,6 +123,7 @@ function toAdminDto(row: {
     email: row.email,
     fullName: row.fullName,
     username: row.username,
+    profiles,
     isActive: row.isActive,
     grantedBy: row.grantedBy,
     updatedAt: row.updatedAt,
@@ -108,8 +170,14 @@ export const hubAdminsService = {
     };
   },
 
-  async setAdmins(employeeCodesRaw: unknown, grantedBy?: string) {
-    const employeeCodes = parseEmployeeCodeList(employeeCodesRaw);
+  async setAdmins(
+    employeeCodesRaw: unknown,
+    grantedBy?: string,
+    opts?: { profiles?: unknown; admins?: unknown },
+  ) {
+    const selections = parseAdminSelection(employeeCodesRaw, opts);
+    const employeeCodes = selections.map((s) => s.employeeCode);
+    const profilesByCode = new Map(selections.map((s) => [s.employeeCode, s.profiles]));
 
     const employees = employeeCodes.length
       ? await prisma.employee.findMany({
@@ -156,6 +224,7 @@ export const hubAdminsService = {
         email,
         fullName,
         username,
+        profiles: profilesByCode.get(code) || [...DEFAULT_PROFILES],
       };
     });
 
@@ -189,6 +258,7 @@ export const hubAdminsService = {
               email: row.email,
               fullName: row.fullName,
               username: row.username,
+              profiles: row.profiles,
               isActive: true,
               grantedBy: grantedBy || null,
             },
@@ -202,6 +272,7 @@ export const hubAdminsService = {
               email: row.email,
               fullName: row.fullName,
               username: row.username,
+              profiles: row.profiles,
               isActive: true,
               grantedBy: grantedBy || null,
             },
@@ -241,6 +312,7 @@ export const hubAdminsService = {
           fullName: r.fullName,
           username: r.username,
           userId: r.userId,
+          profiles: r.profiles,
         })),
       );
     } catch (err: any) {

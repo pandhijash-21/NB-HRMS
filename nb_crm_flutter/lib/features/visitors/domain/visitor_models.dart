@@ -1,6 +1,9 @@
 class VisitorLog {
   final String id;
   final String? passNumber;
+  final String? qrToken;
+  final String? entryCode;
+  final String? passLink;
   final String visitorName;
   final String phoneNumber;
   final String? email;
@@ -17,6 +20,7 @@ class VisitorLog {
   final String status;
   final DateTime checkInTime;
   final DateTime? checkOutTime;
+  final DateTime? expectedAt;
   final int? durationMinutes;
   final String? assetsDeclared;
   final String? vehicleNumber;
@@ -31,10 +35,19 @@ class VisitorLog {
   final String? currentlyHandledByName;
   final String? hubPartnerId;
   final bool isNewCp;
+  final int membersCount;
+  final String? memberNames;
+  final String? referredByCpId;
+  final String? referredByCpName;
+  final String? crmLeadId;
+  final String? checkInVia;
 
   const VisitorLog({
     required this.id,
     this.passNumber,
+    this.qrToken,
+    this.entryCode,
+    this.passLink,
     required this.visitorName,
     required this.phoneNumber,
     this.email,
@@ -51,6 +64,7 @@ class VisitorLog {
     required this.status,
     required this.checkInTime,
     this.checkOutTime,
+    this.expectedAt,
     this.durationMinutes,
     this.assetsDeclared,
     this.vehicleNumber,
@@ -65,12 +79,21 @@ class VisitorLog {
     this.currentlyHandledByName,
     this.hubPartnerId,
     this.isNewCp = false,
+    this.membersCount = 1,
+    this.memberNames,
+    this.referredByCpId,
+    this.referredByCpName,
+    this.crmLeadId,
+    this.checkInVia,
   });
 
   factory VisitorLog.fromJson(Map<String, dynamic> json) {
     return VisitorLog(
       id: json['id']?.toString() ?? '',
       passNumber: json['passNumber']?.toString() ?? json['pass_number']?.toString(),
+      qrToken: json['qrToken']?.toString() ?? json['qr_token']?.toString(),
+      entryCode: json['entryCode']?.toString() ?? json['entry_code']?.toString(),
+      passLink: json['passLink']?.toString() ?? json['pass_link']?.toString(),
       visitorName: json['visitorName']?.toString() ?? json['visitor_name']?.toString() ?? 'Visitor',
       phoneNumber: json['phoneNumber']?.toString() ?? json['phone_number']?.toString() ?? '',
       email: json['email']?.toString(),
@@ -82,13 +105,19 @@ class VisitorLog {
       purpose: json['purpose']?.toString() ?? '',
       meetingLocation: json['meetingLocation']?.toString() ?? json['meeting_location']?.toString(),
       hostEmployeeId: (json['hostEmployeeId'] ?? json['host_employee_id'] as num?)?.toInt() ?? 0,
-      hostEmployeeName: json['hostEmployeeName']?.toString() ?? json['host_employee_name']?.toString(),
+      hostEmployeeName: json['hostEmployeeName']?.toString() ??
+          json['host_employee_name']?.toString() ??
+          json['hostName']?.toString() ??
+          json['host_name']?.toString(),
       hostDepartment: json['hostDepartment']?.toString() ?? json['host_department']?.toString(),
       status: json['status']?.toString() ?? 'CHECKED_IN',
       checkInTime: DateTime.tryParse(json['checkInTime']?.toString() ?? json['check_in_time']?.toString() ?? '') ?? DateTime.now(),
       checkOutTime: json['checkOutTime'] != null
           ? DateTime.tryParse(json['checkOutTime'].toString())
           : (json['check_out_time'] != null ? DateTime.tryParse(json['check_out_time'].toString()) : null),
+      expectedAt: json['expectedAt'] != null
+          ? DateTime.tryParse(json['expectedAt'].toString())
+          : (json['expected_at'] != null ? DateTime.tryParse(json['expected_at'].toString()) : null),
       durationMinutes: (json['durationMinutes'] ?? json['duration_minutes'] as num?)?.toInt(),
       assetsDeclared: json['assetsDeclared']?.toString() ?? json['assets_declared']?.toString(),
       vehicleNumber: json['vehicleNumber']?.toString() ?? json['vehicle_number']?.toString(),
@@ -103,12 +132,34 @@ class VisitorLog {
       currentlyHandledByName: json['currentlyHandledByName']?.toString() ?? json['currently_handled_by_name']?.toString(),
       hubPartnerId: json['hubPartnerId']?.toString() ?? json['hub_partner_id']?.toString(),
       isNewCp: json['isNewCp'] == true || json['is_new_cp'] == true,
+      membersCount: (json['membersCount'] ?? json['members_count'] as num?)?.toInt() ?? 1,
+      memberNames: json['memberNames']?.toString() ?? json['member_names']?.toString(),
+      referredByCpId: json['referredByCpId']?.toString() ?? json['referred_by_cp_id']?.toString(),
+      referredByCpName: json['referredByCpName']?.toString() ?? json['referred_by_cp_name']?.toString(),
+      crmLeadId: json['crmLeadId']?.toString() ?? json['crm_lead_id']?.toString(),
+      checkInVia: json['checkInVia']?.toString() ?? json['check_in_via']?.toString(),
     );
   }
 
   bool get isCheckedIn => status == 'CHECKED_IN';
   bool get isExpected => status == 'EXPECTED';
   bool get isCheckedOut => status == 'CHECKED_OUT';
+
+  bool get isCpVisitor {
+    final t = visitorType.toUpperCase();
+    return t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
+  }
+
+  bool get isCpCustomer => visitorType.toUpperCase() == 'CP_CUSTOMER';
+
+  /// Prefer public pass URL; fall back to raw token for QR payload.
+  String get qrPayload {
+    final link = (passLink ?? '').trim();
+    if (link.isNotEmpty) return link;
+    final token = (qrToken ?? '').trim();
+    if (token.isNotEmpty) return token;
+    return passNumber ?? id;
+  }
 
   int get currentStayMinutes {
     if (checkOutTime != null && durationMinutes != null) {
@@ -121,6 +172,155 @@ class VisitorLog {
   bool isOverstay(int thresholdHours) {
     if (!isCheckedIn) return false;
     return currentStayMinutes > (thresholdHours * 60);
+  }
+}
+
+class VisitorScanResult {
+  final String action;
+  final VisitorLog visitor;
+
+  const VisitorScanResult({
+    required this.action,
+    required this.visitor,
+  });
+
+  factory VisitorScanResult.fromJson(Map<String, dynamic> json) {
+    final visitorRaw = json['visitor'];
+    return VisitorScanResult(
+      action: (json['action'] ?? '').toString().toUpperCase(),
+      visitor: visitorRaw is Map
+          ? VisitorLog.fromJson(Map<String, dynamic>.from(visitorRaw))
+          : VisitorLog.fromJson(json),
+    );
+  }
+
+  bool get isCheckedIn => action == 'CHECKED_IN' || action.contains('CHECK_IN') || action.contains('CHECKIN');
+  bool get isCheckedOut => action == 'CHECKED_OUT' || action.contains('CHECK_OUT') || action.contains('CHECKOUT');
+}
+
+class VisitorScannerLink {
+  final String id;
+  final String token;
+  final String? label;
+  final String? buildingId;
+  final String? url;
+  final String? urlPath;
+  final bool isActive;
+  final DateTime? createdAt;
+  final DateTime? revokedAt;
+
+  const VisitorScannerLink({
+    required this.id,
+    required this.token,
+    this.label,
+    this.buildingId,
+    this.url,
+    this.urlPath,
+    this.isActive = true,
+    this.createdAt,
+    this.revokedAt,
+  });
+
+  factory VisitorScannerLink.fromJson(Map<String, dynamic> json) {
+    return VisitorScannerLink(
+      id: json['id']?.toString() ?? '',
+      token: json['token']?.toString() ?? '',
+      label: json['label']?.toString(),
+      buildingId: json['buildingId']?.toString() ?? json['building_id']?.toString(),
+      url: json['url']?.toString(),
+      urlPath: json['urlPath']?.toString() ?? json['url_path']?.toString(),
+      isActive: json['isActive'] ?? json['is_active'] ?? true,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
+      revokedAt: json['revokedAt'] != null ? DateTime.tryParse(json['revokedAt'].toString()) : null,
+    );
+  }
+}
+
+class VisitorCpOption {
+  final String id;
+  final String visitorName;
+  final String phoneNumber;
+  final String? companyName;
+  final String? email;
+  final String visitorType;
+  final bool isNewCp;
+  final String? hubPartnerId;
+  final DateTime? lastVisitDate;
+
+  const VisitorCpOption({
+    required this.id,
+    required this.visitorName,
+    required this.phoneNumber,
+    this.companyName,
+    this.email,
+    this.visitorType = 'VISITOR_CP',
+    this.isNewCp = true,
+    this.hubPartnerId,
+    this.lastVisitDate,
+  });
+
+  String get displayName {
+    final firm = (companyName ?? '').trim();
+    final name = visitorName.trim();
+    if (firm.isNotEmpty && name.isNotEmpty) return '$name ($firm)';
+    if (name.isNotEmpty) return name;
+    if (firm.isNotEmpty) return firm;
+    return phoneNumber;
+  }
+
+  factory VisitorCpOption.fromJson(Map<String, dynamic> json) {
+    return VisitorCpOption(
+      id: json['id']?.toString() ?? '',
+      visitorName: json['visitorName']?.toString() ?? json['visitor_name']?.toString() ?? '',
+      phoneNumber: json['phoneNumber']?.toString() ?? json['phone_number']?.toString() ?? '',
+      companyName: json['companyName']?.toString() ?? json['company_name']?.toString(),
+      email: json['email']?.toString(),
+      visitorType: json['visitorType']?.toString() ?? json['visitor_type']?.toString() ?? 'VISITOR_CP',
+      isNewCp: json['isNewCp'] == true || json['is_new_cp'] == true || true,
+      hubPartnerId: json['hubPartnerId']?.toString() ?? json['hub_partner_id']?.toString(),
+      lastVisitDate: json['lastVisitDate'] != null
+          ? DateTime.tryParse(json['lastVisitDate'].toString())
+          : (json['checkInTime'] != null ? DateTime.tryParse(json['checkInTime'].toString()) : null),
+    );
+  }
+}
+
+class CpCustomerMatch {
+  final String? leadId;
+  final String? leadName;
+  final String? phone;
+  final String? email;
+  final String? companyName;
+  final String? currentCpId;
+  final String? currentCpName;
+  final int score;
+  final List<String> matchedFields;
+
+  const CpCustomerMatch({
+    this.leadId,
+    this.leadName,
+    this.phone,
+    this.email,
+    this.companyName,
+    this.currentCpId,
+    this.currentCpName,
+    this.score = 0,
+    this.matchedFields = const [],
+  });
+
+  factory CpCustomerMatch.fromJson(Map<String, dynamic> json) {
+    final rawFields = json['matchedFields'] ?? json['matched_fields'];
+    return CpCustomerMatch(
+      leadId: (json['leadId'] ?? json['crmLeadId'] ?? json['id'])?.toString(),
+      leadName: (json['leadName'] ?? json['name'] ?? json['visitorName'])?.toString(),
+      phone: (json['phone'] ?? json['phoneNumber'])?.toString(),
+      email: json['email']?.toString(),
+      companyName: (json['companyName'] ?? json['company'])?.toString(),
+      currentCpId: (json['currentCpId'] ?? json['hubPartnerId'] ?? json['cpId'])?.toString(),
+      currentCpName: (json['currentCpName'] ?? json['cpName'] ?? json['referredByCpName'])?.toString(),
+      score: (json['score'] ?? json['cpMatchScore'] as num?)?.toInt() ?? 0,
+      matchedFields: rawFields is List ? rawFields.map((e) => e.toString()).toList() : const [],
+    );
   }
 }
 
@@ -166,6 +366,7 @@ class ReturningVisitorProfile {
   final DateTime? lastVisitDate;
   final int? lastHostId;
   final bool isChannelPartner;
+  final bool isVisitorCp;
   final String? hubPartnerId;
   final int? assignedToEmployeeId;
   final String? assignedToName;
@@ -190,6 +391,7 @@ class ReturningVisitorProfile {
     this.lastVisitDate,
     this.lastHostId,
     this.isChannelPartner = false,
+    this.isVisitorCp = false,
     this.hubPartnerId,
     this.assignedToEmployeeId,
     this.assignedToName,
@@ -201,6 +403,15 @@ class ReturningVisitorProfile {
     this.crmLeadHubPartnerId,
     this.crmLeadCpTransfers = const [],
   });
+
+  bool get isCpSelf {
+    final t = visitorType.toUpperCase();
+    return isChannelPartner || isVisitorCp || t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
+  }
+
+  /// Transfer UI is only for CP customers (leads referred by a CP), not the CP themselves.
+  bool get canTransferCustomerToCp =>
+      crmLeadId != null && crmLeadId!.isNotEmpty && !isCpSelf;
 
   factory ReturningVisitorProfile.fromJson(Map<String, dynamic> json) {
     final rawTransfers = json['crmLeadCpTransfers'];
@@ -217,6 +428,7 @@ class ReturningVisitorProfile {
       lastVisitDate: json['lastVisitDate'] != null ? DateTime.tryParse(json['lastVisitDate'].toString()) : null,
       lastHostId: (json['lastHostId'] as num?)?.toInt(),
       isChannelPartner: json['isChannelPartner'] == true,
+      isVisitorCp: json['isVisitorCp'] == true || json['is_visitor_cp'] == true,
       hubPartnerId: json['hubPartnerId']?.toString(),
       assignedToEmployeeId: (json['assignedToEmployeeId'] as num?)?.toInt(),
       assignedToName: json['assignedToName']?.toString(),
@@ -368,6 +580,8 @@ class VisitorBuilding {
   final String? operatorUserId;
   final String? operatorName;
   final String? subOrganization;
+  final String? attendanceLocationId;
+  final String? attendanceLocationName;
   final bool isActive;
   final DateTime? createdAt;
 
@@ -381,11 +595,18 @@ class VisitorBuilding {
     this.operatorUserId,
     this.operatorName,
     this.subOrganization,
+    this.attendanceLocationId,
+    this.attendanceLocationName,
     this.isActive = true,
     this.createdAt,
   });
 
   factory VisitorBuilding.fromJson(Map<String, dynamic> json) {
+    final loc = json['attendanceLocation'];
+    String? locName;
+    if (loc is Map) {
+      locName = loc['name']?.toString();
+    }
     return VisitorBuilding(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Building',
@@ -396,6 +617,10 @@ class VisitorBuilding {
       operatorUserId: json['operatorUserId']?.toString() ?? json['operator_user_id']?.toString(),
       operatorName: json['operatorName']?.toString() ?? json['operator_name']?.toString(),
       subOrganization: json['subOrganization']?.toString() ?? json['sub_organization']?.toString(),
+      attendanceLocationId: json['attendanceLocationId']?.toString() ?? json['attendance_location_id']?.toString(),
+      attendanceLocationName: json['attendanceLocationName']?.toString() ??
+          json['attendance_location_name']?.toString() ??
+          locName,
       isActive: json['isActive'] ?? json['is_active'] ?? true,
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
     );
@@ -411,6 +636,7 @@ class VisitorBuilding {
       if (operatorUserId != null) 'operatorUserId': operatorUserId,
       if (operatorName != null) 'operatorName': operatorName,
       if (subOrganization != null) 'subOrganization': subOrganization,
+      if (attendanceLocationId != null) 'attendanceLocationId': attendanceLocationId,
       'isActive': isActive,
     };
   }

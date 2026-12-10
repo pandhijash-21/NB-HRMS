@@ -1624,19 +1624,31 @@ class CrmRepository {
   }
 
   Future<({List<String> employeeCodes, List<Map<String, dynamic>> admins})> setHubAdmins(
-    List<String> employeeCodes,
-  ) async {
+    List<String> employeeCodes, {
+    List<String>? profiles,
+    List<Map<String, dynamic>>? admins,
+  }) async {
+    final normalizedProfiles = (profiles ?? const <String>[])
+        .map((p) => p.trim().toUpperCase())
+        .where((p) => p == 'CP' || p == 'CA' || p == 'MEMBER')
+        .toSet()
+        .toList();
     return _dio.putEnvelope(
       'crm/partners/admins',
       // employee_code only — never employees.id / Hub admin UUID row ids
-      data: {'employeeCodes': employeeCodes, 'employee_codes': employeeCodes},
+      data: {
+        'employeeCodes': employeeCodes,
+        'employee_codes': employeeCodes,
+        if (normalizedProfiles.isNotEmpty) 'profiles': normalizedProfiles,
+        if (admins != null && admins.isNotEmpty) 'admins': admins,
+      },
       parse: (raw) {
         final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
         final codes = _parseEmployeeCodes(m['employeeCodes'] ?? m['employee_codes']);
-        final admins = (m['admins'] is List)
+        final adminRows = (m['admins'] is List)
             ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
             : <Map<String, dynamic>>[];
-        return (employeeCodes: codes, admins: admins);
+        return (employeeCodes: codes, admins: adminRows);
       },
     );
   }

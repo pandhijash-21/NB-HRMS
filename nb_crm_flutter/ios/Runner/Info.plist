@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>NB CRM uses the camera for video meetings.</string>
+	<string>NB CRM uses the camera for video meetings and visitor QR scanning.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>NB CRM uses the microphone for voice and video meetings.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

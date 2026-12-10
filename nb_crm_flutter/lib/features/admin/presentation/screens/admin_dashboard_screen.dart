@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
@@ -12,6 +13,7 @@ import '../../../../core/widgets/zoomable_photo.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../leave/data/leave_repository.dart';
+import '../../../lookups/presentation/lookup_providers.dart';
 import '../../../profile/domain/profile_models.dart';
 import '../../data/admin_repository.dart';
 import '../bloc/admin_dashboard_bloc.dart';
@@ -117,14 +119,9 @@ class _AdminDashboardView extends StatelessWidget {
           final activeCount = state.activeEmployees;
           
           final deptDistribution = _getDeptDistribution(items);
-          final catDistribution = _getCategoryDistribution(items);
           final timelineData = _getHiringTimeline(items);
 
           final deptChartData = deptDistribution.entries
-              .map((e) => _ChartData(e.key, e.value.toDouble()))
-              .toList();
-
-          final catChartData = catDistribution.entries
               .map((e) => _ChartData(e.key, e.value.toDouble()))
               .toList();
 
@@ -278,30 +275,46 @@ class _AdminDashboardView extends StatelessWidget {
                   _buildChartCard(
                     title: 'Category Split',
                     isDark: isDark,
-                    child: SfCartesianChart(
-                      key: const ValueKey('admin-category-split-chart'),
-                      primaryXAxis: CategoryAxis(
-                        labelStyle: TextStyle(color: isDark ? Colors.white60 : const Color(0xFF607D8B)),
-                        majorGridLines: const MajorGridLines(width: 0),
-                      ),
-                      primaryYAxis: NumericAxis(
-                        labelStyle: TextStyle(color: isDark ? Colors.white60 : const Color(0xFF607D8B)),
-                        majorGridLines: MajorGridLines(
-                          color: isDark ? Colors.white12 : Colors.black12,
-                        ),
-                      ),
-                      tooltipBehavior: TooltipBehavior(enable: true),
-                      series: <CartesianSeries<_ChartData, String>>[
-                        ColumnSeries<_ChartData, String>(
-                          dataSource: catChartData,
-                          xValueMapper: (_ChartData data, _) => data.x,
-                          yValueMapper: (_ChartData data, _) => data.y,
-                          name: 'Headcount',
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-                          color: isDark ? const Color(0xFFC5A059) : const Color(0xFF9333ea),
-                          dataLabelSettings: const DataLabelSettings(isVisible: true),
-                        ),
-                      ],
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final lookups = ref
+                                .watch(activeLookupsByCategoryProvider('EMPLOYEE_CATEGORY'))
+                                .asData
+                                ?.value ??
+                            const [];
+                        final labels = {
+                          for (final o in lookups) o.code.toUpperCase(): o.label,
+                        };
+                        final catChartData = _getCategoryDistribution(items, labels)
+                            .entries
+                            .map((e) => _ChartData(e.key, e.value.toDouble()))
+                            .toList();
+                        return SfCartesianChart(
+                          key: const ValueKey('admin-category-split-chart'),
+                          primaryXAxis: CategoryAxis(
+                            labelStyle: TextStyle(color: isDark ? Colors.white60 : const Color(0xFF607D8B)),
+                            majorGridLines: const MajorGridLines(width: 0),
+                          ),
+                          primaryYAxis: NumericAxis(
+                            labelStyle: TextStyle(color: isDark ? Colors.white60 : const Color(0xFF607D8B)),
+                            majorGridLines: MajorGridLines(
+                              color: isDark ? Colors.white12 : Colors.black12,
+                            ),
+                          ),
+                          tooltipBehavior: TooltipBehavior(enable: true),
+                          series: <CartesianSeries<_ChartData, String>>[
+                            ColumnSeries<_ChartData, String>(
+                              dataSource: catChartData,
+                              xValueMapper: (_ChartData data, _) => data.x,
+                              yValueMapper: (_ChartData data, _) => data.y,
+                              name: 'Headcount',
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+                              color: isDark ? const Color(0xFFC5A059) : const Color(0xFF9333ea),
+                              dataLabelSettings: const DataLabelSettings(isVisible: true),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   // Recent Employees Card with unified styling
@@ -478,14 +491,24 @@ class _AdminDashboardView extends StatelessWidget {
     return distribution;
   }
 
-  Map<String, int> _getCategoryDistribution(List<EmployeeProfile> employees) {
+  static const _exitedStatuses = {'RESIGNED', 'RETIRED', 'TERMINATED'};
+
+  Map<String, int> _getCategoryDistribution(
+    List<EmployeeProfile> employees,
+    Map<String, String> labelsByCode,
+  ) {
     final Map<String, int> distribution = {};
     for (var emp in employees) {
-      final cat = emp.generalInfo?.employeeCategory ?? 'OTHER';
-      final cleanCat = cat.replaceAll('_', ' ').toUpperCase();
-      distribution[cleanCat] = (distribution[cleanCat] ?? 0) + 1;
+      if (_exitedStatuses.contains(emp.status.toUpperCase())) continue;
+      final code = (emp.generalInfo?.employeeCategory ?? '').trim().toUpperCase();
+      final label = code.isEmpty
+          ? 'Not set'
+          : labelsByCode[code] ?? code.replaceAll('_', ' ');
+      distribution[label] = (distribution[label] ?? 0) + 1;
     }
-    return distribution;
+    final sorted = distribution.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return Map.fromEntries(sorted);
   }
 
   List<_ChartData> _getHiringTimeline(List<EmployeeProfile> employees) {

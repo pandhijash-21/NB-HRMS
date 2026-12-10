@@ -94,6 +94,7 @@ class DioClient {
           final isAuthPublic = path.contains('auth/login') ||
               path.contains('auth/forgot-password') ||
               path.contains('auth/release-session');
+          final isVisitorPublic = path.contains('visitors/public/');
           final isGuestMeet = options.extra['isGuest'] == true ||
               (path.contains('meet') && options.extra['bearer'] != null);
 
@@ -102,10 +103,13 @@ class DioClient {
               ? extraToken
               : await readToken();
           if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
+            // Public scanner/pass pages must work without a CRM login.
+            if (!isVisitorPublic) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
 
             // Proactively detect expired JWT on authenticated calls
-            if (!isAuthPublic && !isGuestMeet && isJwtExpired(token)) {
+            if (!isAuthPublic && !isVisitorPublic && !isGuestMeet && isJwtExpired(token)) {
               AppLogger.network.w('Intercepted expired token for $path');
               unawaited(unauthorizedGate.notify(
                 reason: 'Session expired. Please log in again.',
@@ -183,10 +187,11 @@ class DioClient {
           final isAuthPublic = path.contains('auth/login') ||
               path.contains('auth/forgot-password') ||
               path.contains('auth/release-session');
+          final isVisitorPublic = path.contains('visitors/public/');
           final isGuestMeet = error.requestOptions.extra['isGuest'] == true ||
               (path.contains('meet') && error.requestOptions.extra['bearer'] != null);
 
-          if (status == 401 && !isAuthPublic && !isGuestMeet) {
+          if (status == 401 && !isAuthPublic && !isVisitorPublic && !isGuestMeet) {
             String? serverMessage;
             final resData = error.response?.data;
             if (resData is Map) {

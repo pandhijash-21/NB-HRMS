@@ -760,7 +760,7 @@ export const recruitmentService = {
         designation: candidate.requirement.designation.name,
         department: candidate.requirement.department,
         joiningDate: joining,
-        employeeCategory: 'NON_TEACHING',
+        employeeCategory: 'PERMANENT',
         employeeCode,
         birthDate,
         // Job designation comes from the requirement; do not pass it as positionDesignationId

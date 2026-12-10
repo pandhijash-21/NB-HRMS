@@ -38,10 +38,11 @@ export function startLeaveCreditWorker() {
       });
 
       const employees = await prisma.employeeGeneralInfo.findMany({
-        select: { employeeId: true, employeeCategory: true },
+        select: { employeeId: true },
       });
 
       for (const lt of leaveTypes) {
+        if (lt.applicableTo === 'TEACHING') continue;
         const credits = parseCreditSchedule(lt.creditSchedule);
         const credit = credits.find((c) => matchesCredit(c, month, day));
         if (!credit) continue;
@@ -49,9 +50,6 @@ export function startLeaveCreditWorker() {
         const ctx = creditAuditContext(lt.code, year, month, day);
 
         for (const e of employees) {
-          const cat = e.employeeCategory === 'TEACHING' ? 'TEACHING' : 'NON_TEACHING';
-          if (lt.applicableTo !== 'BOTH' && lt.applicableTo !== cat) continue;
-
           const already = await prisma.leaveAuditLog.findFirst({
             where: { employeeId: e.employeeId, context: ctx },
           });

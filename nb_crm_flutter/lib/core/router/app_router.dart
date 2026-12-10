@@ -93,6 +93,8 @@ import '../../features/rbac/presentation/screens/admin_roles_screen.dart';
 import '../../features/rbac/presentation/screens/admin_role_detail_screen.dart';
 import '../../features/org_tree/presentation/screens/employee_tree_screen.dart';
 import '../../features/visitors/presentation/screens/visitor_desk_screen.dart';
+import '../../features/visitors/presentation/screens/public_visitor_pass_screen.dart';
+import '../../features/visitors/presentation/screens/public_visitor_scanner_screen.dart';
 import '../../features/erp/presentation/screens/erp_home_screen.dart';
 import '../../features/erp/presentation/screens/erp_configurations_screen.dart';
 import '../../features/erp/presentation/screens/payment_terms_config_screen.dart';
@@ -166,7 +168,7 @@ GoRouter createAppRouter(AuthBloc authBloc) {
   final shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shellNav');
 
   // Bump when route table changes so hot-restart rebuilds GoRouter cleanly.
-  const routerRevision = 23;
+  const routerRevision = 24;
 
   String resolveInitialLocation() {
     if (kIsWeb) {
@@ -217,6 +219,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       final isPrivacyPolicy = loc == '/privacypolicy' || state.uri.path == '/privacypolicy';
       final isTermsOfService = loc == '/termsofservice' || state.uri.path == '/termsofservice' || loc == '/terms' || state.uri.path == '/terms';
       final isContactUs = loc == '/contactus' || state.uri.path == '/contactus';
+      final isVisitorPublic = loc.startsWith('/visitor-scanner') ||
+          loc.startsWith('/visitor-pass') ||
+          state.uri.path.startsWith('/visitor-scanner') ||
+          state.uri.path.startsWith('/visitor-pass');
       final authenticated = auth.isAuthenticated;
       final isSuperAdmin = Permissions.isSuperAdmin(auth.user?.role);
       final isPlatformPath = loc.startsWith('/platform');
@@ -252,7 +258,8 @@ GoRouter createAppRouter(AuthBloc authBloc) {
                   isVendorQuotePortal ||
                   isPrivacyPolicy ||
                   isTermsOfService ||
-                  isContactUs)
+                  isContactUs ||
+                  isVisitorPublic)
               ? null
               : '/login';
         }
@@ -284,6 +291,7 @@ GoRouter createAppRouter(AuthBloc authBloc) {
             isTermsOfService ||
             isContactUs ||
             isVendorQuotePortal ||
+            isVisitorPublic ||
             loc.startsWith('/access-denied')) {
           next = null; // allow full-screen tracking setup, public pages, vendor quote portal, access denied
         } else {
@@ -497,6 +505,18 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       GoRoute(
         path: '/contactus',
         builder: (context, state) => const ContactUsScreen(),
+      ),
+      GoRoute(
+        path: '/visitor-scanner/:token',
+        builder: (context, state) => PublicVisitorScannerScreen(
+          token: state.pathParameters['token'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: '/visitor-pass/:qrToken',
+        builder: (context, state) => PublicVisitorPassScreen(
+          qrToken: state.pathParameters['qrToken'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/support/:id/remote',

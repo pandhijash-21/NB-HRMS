@@ -1475,8 +1475,11 @@ export const attendanceService = {
 
   // --- Attendance Location Management ---
 
-  async getLocations() {
-    return prisma.attendanceLocation.findMany({ orderBy: { createdAt: 'desc' } });
+  async getLocations(opts?: { includeDeleted?: boolean }) {
+    return prisma.attendanceLocation.findMany({
+      where: opts?.includeDeleted ? undefined : { deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
   },
 
   async createLocation(params: { name: string; latitude: number; longitude: number; radiusKm: number; isUnique?: boolean; isActive: boolean }) {
@@ -1484,17 +1487,85 @@ export const attendanceService = {
   },
 
   async updateLocation(id: string, params: { name?: string; latitude?: number; longitude?: number; radiusKm?: number; isUnique?: boolean; isActive?: boolean }) {
+    const existing = await prisma.attendanceLocation.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!existing) throw new Error('Attendance location not found');
     return prisma.attendanceLocation.update({ where: { id }, data: params });
   },
 
-  async deleteLocation(id: string) {
-    return prisma.attendanceLocation.delete({ where: { id } });
+  /**
+   * Soft-delete a geofenced location.
+   * If active VisitorBuilding rows reference it, client must re-call with confirmCount
+   * incremented until confirmCount >= 3.
+   */
+  async deleteLocation(
+    id: string,
+    opts?: { confirmCount?: number; deletedBy?: string | null },
+  ): Promise<
+    | { deleted: true; location: any }
+    | {
+        deleted: false;
+        code: 'CONFIRM_REQUIRED';
+        confirmCount: number;
+        requiredConfirmCount: number;
+        message: string;
+        linkedBuildings: Array<{ id: string; name: string; gateName: string | null }>;
+      }
+  > {
+    const existing = await prisma.attendanceLocation.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) throw new Error('Attendance location not found');
+
+    const confirmCount = Math.max(0, Math.floor(Number(opts?.confirmCount) || 0));
+    const linkedBuildings = await (prisma as any).visitorBuilding.findMany({
+      where: { attendanceLocationId: id, isActive: true },
+      select: { id: true, name: true, gateName: true },
+      orderBy: { name: 'asc' },
+    });
+
+    if (linkedBuildings.length > 0 && confirmCount < 3) {
+      return {
+        deleted: false,
+        code: 'CONFIRM_REQUIRED',
+        confirmCount,
+        requiredConfirmCount: 3,
+        message:
+          `This location is linked to ${linkedBuildings.length} active visitor desk(s). ` +
+          `Call again with confirmCount=${confirmCount + 1} (need 3 confirmations) to archive it.`,
+        linkedBuildings,
+      };
+    }
+
+    const location = await prisma.attendanceLocation.update({
+      where: { id },
+      data: {
+        deletedAt: new Date(),
+        deletedBy: opts?.deletedBy || null,
+        isActive: false,
+      },
+    });
+    return { deleted: true, location };
+  },
+
+  async restoreLocation(id: string) {
+    const existing = await prisma.attendanceLocation.findUnique({ where: { id } });
+    if (!existing) throw new Error('Attendance location not found');
+    if (!existing.deletedAt) throw new Error('Attendance location is not deleted');
+    return prisma.attendanceLocation.update({
+      where: { id },
+      data: { deletedAt: null, deletedBy: null, isActive: true },
+    });
   },
 
   // --- Geofenced App Punch ---
 
   async verifyLocation(latitude: number, longitude: number) {
-    const locations = await prisma.attendanceLocation.findMany({ where: { isActive: true } });
+    const locations = await prisma.attendanceLocation.findMany({
+      where: { isActive: true, deletedAt: null },
+    });
     if (locations.length === 0) {
       throw new Error('No attendance zones configured by Admin. Cannot punch in via app.');
     }
@@ -1562,7 +1633,9 @@ export const attendanceService = {
       throw new Error('Fingerprint is not set. Please register your fingerprint in the app settings first.');
     }
 
-    const locations = await prisma.attendanceLocation.findMany({ where: { isActive: true } });
+    const locations = await prisma.attendanceLocation.findMany({
+      where: { isActive: true, deletedAt: null },
+    });
     
     if (locations.length === 0) {
       throw new Error('No attendance zones configured by Admin. Cannot punch in via app.');

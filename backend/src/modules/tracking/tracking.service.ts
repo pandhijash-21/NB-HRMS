@@ -375,7 +375,7 @@ export const trackingService = {
     }
 
     const activeLocs = await prisma.attendanceLocation.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
     });
 
     const wasInside = empInfo.geofenceInside === true;
@@ -717,7 +717,7 @@ export const trackingService = {
     await connectRedis();
     const redis = getRedisClient();
     const locations = await prisma.attendanceLocation.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
     });
     if (locations.length === 0) return;
 

@@ -304,6 +304,7 @@ export class HubApiService {
       fullName?: string | null;
       username?: string | null;
       userId?: string | null;
+      profiles?: string[] | null;
     }>,
   ): Promise<{ ok: boolean; skipped?: boolean; message?: string } | null> {
     const candidates = ['/admin/crm-admins', '/admin/admins', '/crm/admins'];
@@ -320,6 +321,9 @@ export class HubApiService {
               id: a.employeeCode,
               employeeCode: a.employeeCode,
               employee_code: a.employeeCode,
+              profiles: Array.isArray(a.profiles) && a.profiles.length
+                ? a.profiles
+                : ['CP', 'CA', 'MEMBER'],
             })),
             employeeCodes,
             employee_codes: employeeCodes,

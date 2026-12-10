@@ -460,11 +460,9 @@ export const leaveBalanceService = {
 
     const general = await prisma.employeeGeneralInfo.findUnique({
       where: { employeeId },
-      select: { employeeCategory: true },
+      select: { employeeId: true },
     });
     if (!general) return;
-
-    const cat = general.employeeCategory === 'TEACHING' ? 'TEACHING' : 'NON_TEACHING';
 
     const leaveTypes = await prisma.leaveType.findMany({
       where: { isActive: true },
@@ -478,7 +476,7 @@ export const leaveBalanceService = {
     });
 
     for (const lt of leaveTypes) {
-      if (lt.applicableTo !== 'BOTH' && lt.applicableTo !== cat) continue;
+      if (lt.applicableTo === 'TEACHING') continue;
 
       const schedule = parseCreditSchedule(lt.creditSchedule);
       if (schedule.length === 0) continue;

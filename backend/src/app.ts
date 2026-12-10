@@ -51,7 +51,7 @@ import { earthRouter } from './modules/earth';
 import { opsRouter } from './modules/ops/ops.routes';
 import { opsRequestLogMiddleware } from './modules/ops/ops-request-log.middleware';
 import { userActivityTrackerMiddleware } from './modules/audit/activity.middleware';
-import { visitorRouter } from './modules/visitors/visitor.routes';
+import { visitorRouter, visitorPublicRouter } from './modules/visitors/visitor.routes';
 
 configureCloudinary();
 
@@ -234,6 +234,7 @@ app.use('/api/v1/support', supportRouter);
 app.use('/api/events', sseEventsRouter);
 app.use('/api/chat', chatRouter);
 app.use('/api/meetings', meetingsRouter);
+app.use('/api/visitors/public', visitorPublicRouter);
 app.use('/api/visitors', visitorRouter);
 app.use(
   '/uploads/collab',

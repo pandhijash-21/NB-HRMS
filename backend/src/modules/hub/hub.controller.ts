@@ -265,8 +265,10 @@ export const hubController = {
 
   /**
    * PUT /api/crm/partners/admins — replace Hub admin set from CRM multi-select.
-   * Body: { employeeCodes: string[] } — employee_general_info.employee_code
-   * (preserve leading zeros; not employees.id / Hub admin row UUIDs).
+   * Body options:
+   *   { employeeCodes: string[], profiles?: ('CP'|'CA'|'MEMBER')[] }  // global profiles
+   *   { admins: [{ employeeCode, profiles? }, ...] }                 // per-admin profiles
+   * employee_general_info.employee_code (preserve leading zeros; not employees.id / row UUIDs).
    */
   async setHubAdmins(req: Request, res: Response) {
     try {
@@ -281,7 +283,10 @@ export const hubController = {
         (req as any).user?.id ||
         (req as any).auth?.userId ||
         null;
-      const result = await hubAdminsService.setAdmins(employeeCodes, grantedBy);
+      const result = await hubAdminsService.setAdmins(employeeCodes, grantedBy, {
+        profiles: req.body?.profiles ?? req.body?.profile,
+        admins: req.body?.admins,
+      });
       res.json(ok(result));
     } catch (err: any) {
       console.error('[HubController.setHubAdmins]', err);

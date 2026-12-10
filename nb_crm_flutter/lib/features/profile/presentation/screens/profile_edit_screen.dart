@@ -402,7 +402,7 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
     _joiningDate = normalizeCalendarDate(info?.joiningDate ?? DateTime.now());
     _originalJoiningDate =
         normalizeCalendarDate(info?.originalJoiningDate ?? _joiningDate);
-    _employeeCategory = info?.employeeCategory ?? 'NON_TEACHING';
+    _employeeCategory = info?.employeeCategory ?? 'PERMANENT';
     _appointmentType = info?.appointmentType;
     _instituteId = info?.instituteId;
     _positionDesignationId = widget.profile.position?.id;

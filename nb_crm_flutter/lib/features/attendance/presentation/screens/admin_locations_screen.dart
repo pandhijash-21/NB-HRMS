@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../../../core/network/api_envelope.dart';
 import '../../../auth/presentation/auth_providers.dart';
 
 // ---------------------------------------------------------
@@ -22,6 +23,7 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
   final ScrollController _scrollController = ScrollController();
   List<dynamic> _locations = [];
   bool _isLoading = true;
+  bool _showArchived = false;
   String? _selectedLocationId;
 
   @override
@@ -30,6 +32,8 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
     _fetchLocations();
     _centerToCurrentLocation();
   }
+
+  bool _isDeleted(dynamic loc) => loc is Map && loc['deletedAt'] != null;
 
   Future<void> _centerToCurrentLocation() async {
     try {
@@ -50,7 +54,13 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
   Future<void> _fetchLocations() async {
     try {
       final dio = ref.read(dioClientProvider);
-      final res = await dio.getEnvelope<List<dynamic>>('attendance/admin/locations', parse: (r) => r as List<dynamic>);
+      final res = await dio.getEnvelope<List<dynamic>>(
+        'attendance/admin/locations',
+        queryParameters: {
+          if (_showArchived) 'includeDeleted': 'true',
+        },
+        parse: (r) => r as List<dynamic>,
+      );
       setState(() {
         _locations = res;
         _isLoading = false;
@@ -194,13 +204,121 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
     );
   }
 
-  Future<void> _deleteLocation(String id) async {
+  Future<bool> _confirmStep({
+    required int step,
+    required String locationName,
+    String? detail,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text('Archive geofence — confirmation $step of 3'),
+        content: Text(
+          detail?.isNotEmpty == true
+              ? detail!
+              : 'This geofence "$locationName" is linked to active visitor desk(s). '
+                  'Confirm $step of 3 to soft-delete (archive) it.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(step < 3 ? 'Continue ($step/3)' : 'Archive permanently soft-delete'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _deleteLocation(String id, {String? name}) async {
+    final dio = ref.read(dioClientProvider);
+    final locationName = name ?? 'this location';
+
+    Future<void> callDelete(int confirmCount) async {
+      await dio.deleteEnvelope(
+        'attendance/admin/locations/$id',
+        queryParameters: {'confirmCount': confirmCount},
+        parse: (r) => r,
+      );
+    }
+
+    try {
+      // Succeeds immediately when no visitor desks are linked.
+      await callDelete(0);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Geofence archived (soft-deleted)')),
+        );
+      }
+      await _fetchLocations();
+      return;
+    } on ApiException catch (e) {
+      if (e.statusCode != 409) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+        return;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+      return;
+    }
+
+    // Linked desks — three sequential warning dialogs; call with confirmCount 1, 2, then 3.
+    for (var step = 1; step <= 3; step++) {
+      final ok = await _confirmStep(
+        step: step,
+        locationName: locationName,
+        detail: step == 1
+            ? 'Visitor desks are linked to "$locationName". Soft-delete requires 3 confirmations. Continue?'
+            : step == 2
+                ? 'Second confirmation: desks linked to "$locationName" will lose their geofence link. Continue?'
+                : 'Final confirmation: archive "$locationName"? You can restore it later from archived zones.',
+      );
+      if (!ok) return;
+      try {
+        await callDelete(step);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Geofence archived (soft-deleted)')),
+          );
+        }
+        await _fetchLocations();
+        return;
+      } on ApiException catch (e) {
+        if (e.statusCode == 409 && step < 3) continue;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+        return;
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+        return;
+      }
+    }
+  }
+
+  Future<void> _restoreLocation(String id) async {
     try {
       final dio = ref.read(dioClientProvider);
-      await dio.deleteEnvelope('attendance/admin/locations/$id', parse: (r) => r);
-      _fetchLocations();
+      await dio.postEnvelope('attendance/admin/locations/$id/restore', data: const {}, parse: (r) => r);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Geofence restored')),
+        );
+      }
+      await _fetchLocations();
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
     }
   }
 
@@ -213,6 +331,17 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
       appBar: AppBar(
         title: const Text('Admin: Geofenced Zones'),
         actions: [
+          IconButton(
+            tooltip: _showArchived ? 'Hide archived' : 'Show archived',
+            icon: Icon(_showArchived ? Icons.inventory_2_rounded : Icons.inventory_2_outlined),
+            onPressed: () {
+              setState(() {
+                _showArchived = !_showArchived;
+                _isLoading = true;
+              });
+              _fetchLocations();
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.add_location_alt_rounded),
             onPressed: () => _showAddLocationDialog(),
@@ -250,7 +379,7 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
                         userAgentPackageName: 'com.nb.hrms',
                       ),
                       CircleLayer(
-                        circles: _locations.map((loc) {
+                        circles: _locations.where((loc) => !_isDeleted(loc)).map((loc) {
                           final isSelected = loc['id'] == _selectedLocationId;
                           final isUnique = loc['isUnique'] == true;
                           final baseColor = isUnique ? Colors.blue.shade900 : Colors.blue;
@@ -265,7 +394,7 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
                         }).toList(),
                       ),
                       MarkerLayer(
-                        markers: _locations.asMap().entries.map((entry) {
+                        markers: _locations.asMap().entries.where((e) => !_isDeleted(e.value)).map((entry) {
                           final index = entry.key;
                           final loc = entry.value;
                           final isSelected = loc['id'] == _selectedLocationId;
@@ -319,25 +448,45 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
                     itemCount: _locations.length,
                     itemBuilder: (context, index) {
                       final loc = _locations[index];
+                      final archived = _isDeleted(loc);
                       return ListTile(
-                        leading: const Icon(Icons.location_city_rounded),
-                        title: Text(loc['name']),
+                        leading: Icon(
+                          archived ? Icons.inventory_2_outlined : Icons.location_city_rounded,
+                          color: archived ? Colors.grey : null,
+                        ),
+                        title: Text(
+                          '${loc['name']}${archived ? ' (Archived)' : ''}',
+                          style: TextStyle(
+                            decoration: archived ? TextDecoration.lineThrough : null,
+                            color: archived ? Colors.grey : null,
+                          ),
+                        ),
                         subtitle: Text('Radius: ${loc['radiusKm']} km\nLat: ${loc['latitude']}, Lng: ${loc['longitude']}'),
                         isThreeLine: true,
                         selected: loc['id'] == _selectedLocationId,
                         selectedTileColor: isDark ? Colors.white10 : Colors.blue.shade50,
-                        onTap: () => _onLocationSelected(loc['id'], loc['latitude'], loc['longitude'], index),
+                        onTap: archived
+                            ? null
+                            : () => _onLocationSelected(loc['id'], loc['latitude'], loc['longitude'], index),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_rounded, color: Colors.blue),
-                              onPressed: () => _showAddLocationDialog(loc),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_rounded, color: Colors.red),
-                              onPressed: () => _deleteLocation(loc['id']),
-                            ),
+                            if (archived)
+                              IconButton(
+                                tooltip: 'Restore geofence',
+                                icon: const Icon(Icons.restore_from_trash_rounded, color: Colors.green),
+                                onPressed: () => _restoreLocation(loc['id']),
+                              )
+                            else ...[
+                              IconButton(
+                                icon: const Icon(Icons.edit_rounded, color: Colors.blue),
+                                onPressed: () => _showAddLocationDialog(Map<String, dynamic>.from(loc as Map)),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_rounded, color: Colors.red),
+                                onPressed: () => _deleteLocation(loc['id'], name: loc['name']?.toString()),
+                              ),
+                            ],
                           ],
                         ),
                       );

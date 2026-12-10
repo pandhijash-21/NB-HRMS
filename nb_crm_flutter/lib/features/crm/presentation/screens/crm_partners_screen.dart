@@ -156,10 +156,16 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     }
   }
 
-  Future<void> _saveHubAdmins(List<String> codes) async {
+  Future<void> _saveHubAdmins(
+    List<String> codes, {
+    List<String> profiles = const ['CP', 'CA', 'MEMBER'],
+  }) async {
     setState(() => _savingHubAdmins = true);
     try {
-      final res = await context.read<CrmRepository>().setHubAdmins(codes);
+      final res = await context.read<CrmRepository>().setHubAdmins(
+            codes,
+            profiles: profiles,
+          );
       if (!mounted) return;
       setState(() {
         _hubAdminCodes = res.employeeCodes;
@@ -190,6 +196,16 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         .toList();
     var temp = List<String>.from(_hubAdminCodes);
     var query = '';
+    // Global Hub profiles applied to all selected admins (CP / CA / MEMBER).
+    final profiles = <String>{'CP', 'CA', 'MEMBER'};
+    if (_hubAdmins.isNotEmpty) {
+      final existing = _hubAdmins.first['profiles'] ?? _hubAdmins.first['profile'];
+      if (existing is List && existing.isNotEmpty) {
+        profiles
+          ..clear()
+          ..addAll(existing.map((e) => e.toString().toUpperCase()).where((p) => p == 'CP' || p == 'CA' || p == 'MEMBER'));
+      }
+    }
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -204,11 +220,28 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 code.contains(q) ||
                 'code $code'.contains(q);
           }).toList();
+          Widget profileChip(String code, String label) {
+            final selected = profiles.contains(code);
+            return FilterChip(
+              label: Text(label),
+              selected: selected,
+              onSelected: (v) {
+                setLocal(() {
+                  if (v) {
+                    profiles.add(code);
+                  } else if (profiles.length > 1) {
+                    profiles.remove(code);
+                  }
+                });
+              },
+            );
+          }
+
           return AlertDialog(
             title: const Text('Select NB Hub admins'),
             content: SizedBox(
               width: 480,
-              height: 460,
+              height: 520,
               child: Column(
                 children: [
                   TextField(
@@ -219,6 +252,24 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                       isDense: true,
                     ),
                     onChanged: (v) => setLocal(() => query = v.trim()),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Hub profiles (multi-select)',
+                      style: Theme.of(ctx).textTheme.labelLarge,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      profileChip('CP', 'CP'),
+                      profileChip('CA', 'CA'),
+                      profileChip('MEMBER', 'MEMBER'),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Align(
@@ -271,7 +322,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               FilledButton(
                 onPressed: () {
                   Navigator.pop(ctx);
-                  _saveHubAdmins(temp);
+                  _saveHubAdmins(temp, profiles: profiles.toList());
                 },
                 child: const Text('Save Hub admins'),
               ),

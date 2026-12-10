@@ -1,10 +1,16 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nb_crm_flutter/core/network/app_config.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
 import 'package:nb_crm_flutter/features/admin/domain/admin_models.dart';
@@ -14,6 +20,7 @@ import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_lookup_keys.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 import 'package:nb_crm_flutter/features/visitors/presentation/widgets/manage_buildings_sheet.dart';
+import 'package:nb_crm_flutter/features/visitors/presentation/widgets/visitor_desk_scanner_sheet.dart';
 
 /// Adaptive gold/bronze + dark/light palette matching NB-HRMS standard design language.
 class _VmsPalette {
@@ -147,6 +154,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   final _idNumberCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
   final _remarksCtrl = TextEditingController();
+  final _membersCountCtrl = TextEditingController(text: '1');
+  final _memberNamesCtrl = TextEditingController();
 
   String _selectedVisitorType = 'CLIENT';
   String _selectedPurpose = 'MEETING';
@@ -154,17 +163,30 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   String _selectedIdType = 'AADHAAR';
   EmployeeNameOption? _selectedHost;
   List<ChannelPartnerOption> _channelPartners = [];
+  List<VisitorCpOption> _visitorCps = [];
   ChannelPartnerOption? _selectedChannelPartner;
+  ChannelPartnerOption? _referredByCp;
+  CpCustomerMatch? _cpCustomerMatch;
   EmployeeNameOption? _assignedToEmployee;
   EmployeeNameOption? _currentlyHandledByEmployee;
   bool _isNewCp = false;
+  bool _checkInNow = true;
+  bool _showKpis = true;
+  double _leftPaneWidth = 440;
   final Set<String> _declaredAssets = {};
   ReturningVisitorProfile? _returningProfile;
   bool _submittingCheckIn = false;
   Timer? _phoneLookupDebounce;
 
-  bool get _isChannelPartner =>
-      _selectedVisitorType.toUpperCase() == 'CHANNEL_PARTNER';
+  static const _prefsKpiKey = 'visitor_desk_show_kpis';
+  static const _prefsLeftWidthKey = 'visitor_desk_left_pane_width';
+
+  bool get _isChannelPartner {
+    final t = _selectedVisitorType.toUpperCase();
+    return t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
+  }
+
+  bool get _isCpCustomerType => _selectedVisitorType.toUpperCase() == 'CP_CUSTOMER';
 
   // Mobile navigation tab (0: Check-In Terminal, 1: Live Ledger)
   int _mobileTab = 0;
@@ -175,6 +197,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _visitorRepo = context.read<VisitorRepository>();
     _adminRepo = context.read<AdminRepository>();
 
+    _loadUiPrefs();
     _startClock();
     _loadInitialData();
 
@@ -186,6 +209,34 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _searchCtrl.addListener(() {
       setState(() => _searchQuery = _searchCtrl.text.trim().toLowerCase());
     });
+  }
+
+  Future<void> _loadUiPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _showKpis = prefs.getBool(_prefsKpiKey) ?? true;
+        _leftPaneWidth = (prefs.getDouble(_prefsLeftWidthKey) ?? 440).clamp(320, 640);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _persistKpiPref(bool value) async {
+    setState(() => _showKpis = value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefsKpiKey, value);
+    } catch (_) {}
+  }
+
+  Future<void> _persistLeftWidth(double value) async {
+    final clamped = value.clamp(320.0, 640.0);
+    setState(() => _leftPaneWidth = clamped);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefsLeftWidthKey, clamped);
+    } catch (_) {}
   }
 
   @override
@@ -201,6 +252,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _idNumberCtrl.dispose();
     _vehicleCtrl.dispose();
     _remarksCtrl.dispose();
+    _membersCountCtrl.dispose();
+    _memberNamesCtrl.dispose();
     super.dispose();
   }
 
@@ -221,11 +274,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         _visitorRepo.getConfig(),
         _adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
         _visitorRepo.listChannelPartners().catchError((_) => <ChannelPartnerOption>[]),
+        _visitorRepo.listVisitorCps().catchError((_) => <VisitorCpOption>[]),
       ]);
 
       final deskScope = results[0] as DeskScopeInfo;
       final buildings = results[1] as List<VisitorBuilding>;
       final channelPartners = results[4] as List<ChannelPartnerOption>;
+      final visitorCps = results[5] as List<VisitorCpOption>;
       VisitorBuilding? selectedB;
 
       if (deskScope.isOperator && !deskScope.isAdmin) {
@@ -251,6 +306,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 (e.employeeCode?.toLowerCase() != 'superadmin'))
             .toList();
         _channelPartners = channelPartners;
+        _visitorCps = visitorCps;
         _stats = dataResults[0] as VisitorStats;
         _visitors = dataResults[1] as List<VisitorLog>;
         _couriers = dataResults[2] as List<CourierLog>;
@@ -304,15 +360,114 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     if (clean.length == 10) {
       _phoneLookupDebounce = Timer(const Duration(milliseconds: 300), () async {
         final profile = await _visitorRepo.lookupPhone(clean);
-        if (!mounted || profile == null) return;
+        if (!mounted) return;
+
+        // Autofill unregistered Visitor CP from Hub / visitor-cps when phone matches.
+        final visitorCpMatch = _visitorCps.where((c) {
+          final p = (c.phoneNumber).replaceAll(RegExp(r'\D'), '');
+          final last10 = p.length > 10 ? p.substring(p.length - 10) : p;
+          return last10 == clean;
+        });
+        if (profile == null && visitorCpMatch.isNotEmpty) {
+          final cp = visitorCpMatch.first;
+          setState(() {
+            _returningProfile = ReturningVisitorProfile(
+              visitorName: cp.visitorName,
+              phoneNumber: clean,
+              companyName: cp.companyName,
+              email: cp.email,
+              visitorType: 'VISITOR_CP',
+              isVisitorCp: true,
+              isNewCp: true,
+              hubPartnerId: cp.hubPartnerId,
+            );
+          });
+          _autofillFromProfile(_returningProfile!);
+          return;
+        }
+
+        if (profile == null) {
+          setState(() => _returningProfile = null);
+          return;
+        }
         setState(() => _returningProfile = profile);
-        if (profile.isChannelPartner) {
+        if (profile.isCpSelf) {
           _autofillFromProfile(profile);
+        } else if (_isCpCustomerType || profile.crmLeadId != null) {
+          _maybeMatchCpCustomer();
         }
       });
     } else {
       if (_returningProfile != null) {
         setState(() => _returningProfile = null);
+      }
+    }
+  }
+
+  Future<void> _maybeMatchCpCustomer() async {
+    final match = await _visitorRepo.matchCpCustomer(
+      phoneNumber: _phoneCtrl.text.trim(),
+      visitorName: _nameCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      companyName: _companyCtrl.text.trim(),
+      cpId: _referredByCp?.id,
+    );
+    if (!mounted || match == null) return;
+    setState(() => _cpCustomerMatch = match);
+    if (match.leadName != null && _nameCtrl.text.trim().isEmpty) {
+      _nameCtrl.text = match.leadName!;
+    }
+    if (match.companyName != null && _companyCtrl.text.trim().isEmpty) {
+      _companyCtrl.text = match.companyName!;
+    }
+    if (match.currentCpId != null) {
+      final cp = _channelPartners.where((c) => c.id == match.currentCpId);
+      if (cp.isNotEmpty) {
+        setState(() => _referredByCp = cp.first);
+      }
+    }
+  }
+
+  Future<void> _promptOwningCpForCustomer(ChannelPartnerOption? suggested) async {
+    ChannelPartnerOption? selected = suggested ?? _referredByCp;
+    final confirmed = await showDialog<ChannelPartnerOption>(
+      context: context,
+      builder: (ctx) {
+        final p = _VmsPalette.of(ctx);
+        return StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            backgroundColor: p.card,
+            title: Text('Which CP owns this customer?', style: GoogleFonts.inter(color: p.textPrimary, fontWeight: FontWeight.bold)),
+            content: SizedBox(
+              width: 420,
+              child: NbSearchableDropdown<ChannelPartnerOption>(
+                items: _channelPartners,
+                value: selected,
+                hint: 'Select referring Channel Partner',
+                itemLabel: (c) => c.displayName,
+                itemSubtitle: (c) => c.phone ?? c.email,
+                onChanged: (v) => setDlg(() => selected = v),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Skip', style: TextStyle(color: p.textMuted))),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+                onPressed: selected == null ? null : () => Navigator.pop(ctx, selected),
+                child: const Text('Confirm CP'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (confirmed != null && mounted) {
+      setState(() => _referredByCp = confirmed);
+      final profile = _returningProfile;
+      if (profile?.crmLeadId != null &&
+          profile!.crmLeadHubPartnerId != null &&
+          profile.crmLeadHubPartnerId != confirmed.id) {
+        await _openTransferLeadToCpDialog(profile, _VmsPalette.of(context), preselected: confirmed);
       }
     }
   }
@@ -350,8 +505,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Future<void> _openTransferLeadToCpDialog(ReturningVisitorProfile profile, _VmsPalette p) async {
-    if (profile.crmLeadId == null) return;
+  Future<void> _openTransferLeadToCpDialog(
+    ReturningVisitorProfile profile,
+    _VmsPalette p, {
+    ChannelPartnerOption? preselected,
+  }) async {
+    if (profile.crmLeadId == null || profile.isCpSelf) return;
     final currentCpId = profile.crmLeadHubPartnerId;
     final currentCpName = profile.crmLeadCpName;
     final candidates = _channelPartners
@@ -365,7 +524,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       return;
     }
 
-    ChannelPartnerOption? selectedTarget;
+    ChannelPartnerOption? selectedTarget = preselected;
     final remarksCtrl = TextEditingController();
     bool submitting = false;
 
@@ -384,7 +543,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Transfer Customer Lead to Registered CP',
+                  'Transfer customer to another CP',
                   style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: p.textPrimary),
                 ),
               ),
@@ -452,14 +611,24 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ? null
                   : () async {
                       setDlgState(() => submitting = true);
+                      final crmRepo = context.read<CrmRepository>();
                       try {
-                        await context.read<CrmRepository>().transferLeadToCp(
-                              profile.crmLeadId!,
-                              toCpId: selectedTarget!.id,
-                              toCpName: selectedTarget!.displayName,
-                              remarks: remarksCtrl.text.trim().isNotEmpty ? remarksCtrl.text.trim() : null,
-                              source: 'FRONT_DESK',
-                            );
+                        try {
+                          await _visitorRepo.transferCustomerToCp(
+                            leadId: profile.crmLeadId!,
+                            toCpId: selectedTarget!.id,
+                            toCpName: selectedTarget!.displayName,
+                            remarks: remarksCtrl.text.trim().isNotEmpty ? remarksCtrl.text.trim() : null,
+                          );
+                        } catch (_) {
+                          await crmRepo.transferLeadToCp(
+                            profile.crmLeadId!,
+                            toCpId: selectedTarget!.id,
+                            toCpName: selectedTarget!.displayName,
+                            remarks: remarksCtrl.text.trim().isNotEmpty ? remarksCtrl.text.trim() : null,
+                            source: 'FRONT_DESK',
+                          );
+                        }
                         if (ctx.mounted) Navigator.pop(ctx, true);
                       } catch (e) {
                         setDlgState(() => submitting = false);
@@ -469,7 +638,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               icon: submitting
                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.check_rounded, size: 16),
-              label: Text(submitting ? 'Transferring...' : 'Confirm CP Transfer'),
+              label: Text(submitting ? 'Transferring...' : 'Transfer customer'),
             ),
           ],
         ),
@@ -478,10 +647,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     remarksCtrl.dispose();
 
     if (confirmed == true && mounted) {
-      _showToast('Customer lead transferred to ${selectedTarget?.displayName ?? "new CP"} & history recorded');
+      _showToast('Customer transferred to ${selectedTarget?.displayName ?? "new CP"}');
       final updated = await context.read<VisitorRepository>().lookupPhone(profile.phoneNumber);
       if (mounted && updated != null) {
-        setState(() => _returningProfile = updated);
+        setState(() {
+          _returningProfile = updated;
+          _referredByCp = selectedTarget;
+        });
       }
     }
   }
@@ -492,10 +664,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     if (p.email != null) _emailCtrl.text = p.email!;
     if (p.govIdNumber != null) _idNumberCtrl.text = p.govIdNumber!;
     setState(() {
-      _selectedVisitorType = p.visitorType;
+      final type = p.isVisitorCp
+          ? 'VISITOR_CP'
+          : (p.isChannelPartner ? 'CHANNEL_PARTNER' : p.visitorType);
+      _selectedVisitorType = type;
       if (p.govIdType != null) _selectedIdType = p.govIdType!;
-      if (p.isChannelPartner || p.visitorType == 'CHANNEL_PARTNER') {
-        _isNewCp = p.isNewCp;
+      if (p.isCpSelf) {
+        _isNewCp = p.isNewCp || p.isVisitorCp;
         if (p.hubPartnerId != null) {
           final cpMatch = _channelPartners.where((c) => c.id == p.hubPartnerId);
           if (cpMatch.isNotEmpty) _selectedChannelPartner = cpMatch.first;
@@ -510,9 +685,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           _selectedHost = match.first;
         }
       }
+      if (p.crmLeadHubPartnerId != null) {
+        final ref = _channelPartners.where((c) => c.id == p.crmLeadHubPartnerId);
+        if (ref.isNotEmpty) _referredByCp = ref.first;
+      }
     });
     _showToast(
-      p.isChannelPartner
+      p.isCpSelf
           ? 'Channel Partner matched & autofilled (${p.assignedToName ?? "Unassigned"})'
           : 'Autofilled visitor profile (${p.totalVisits} prior visits)',
     );
@@ -532,10 +711,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       return;
     }
 
+    final membersCount = int.tryParse(_membersCountCtrl.text.trim()) ?? 1;
+    if (membersCount < 1) {
+      _showToast('Members count must be at least 1', isError: true);
+      return;
+    }
+
     setState(() => _submittingCheckIn = true);
 
     try {
-      final isNewCpWalkIn = _isChannelPartner && _selectedChannelPartner == null && (_returningProfile?.hubPartnerId == null);
+      final isNewCpWalkIn = _isChannelPartner &&
+          _selectedChannelPartner == null &&
+          (_returningProfile?.hubPartnerId == null);
       final payload = {
         'visitorName': _nameCtrl.text.trim(),
         'phoneNumber': _phoneCtrl.text.trim(),
@@ -552,24 +739,36 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'remarks': _remarksCtrl.text.trim().isNotEmpty ? _remarksCtrl.text.trim() : null,
         'buildingId': _selectedBuilding?.id,
         'buildingName': _selectedBuilding?.name,
+        'checkInNow': _checkInNow,
+        'membersCount': membersCount,
+        if (_memberNamesCtrl.text.trim().isNotEmpty) 'memberNames': _memberNamesCtrl.text.trim(),
         if (_isChannelPartner) ...{
           'assignedToEmployeeId': _assignedToEmployee?.employeeId,
           'assignedToName': _assignedToEmployee?.fullName,
           'currentlyHandledById': _currentlyHandledByEmployee?.employeeId,
           'currentlyHandledByName': _currentlyHandledByEmployee?.fullName,
           'hubPartnerId': _selectedChannelPartner?.id ?? _returningProfile?.hubPartnerId,
-          'isNewCp': _isNewCp || isNewCpWalkIn,
+          'isNewCp': _isNewCp || isNewCpWalkIn || _selectedVisitorType.toUpperCase() == 'VISITOR_CP',
+        },
+        if (_isCpCustomerType) ...{
+          'referredByCpId': _referredByCp?.id,
+          'referredByCpName': _referredByCp?.displayName,
+          'crmLeadId': _cpCustomerMatch?.leadId ?? _returningProfile?.crmLeadId,
+          if (_cpCustomerMatch != null) 'cpMatchScore': _cpCustomerMatch!.score,
         },
       };
 
       final checkedInVisitor = await _visitorRepo.checkIn(payload);
 
       if (!mounted) return;
-      _showToast('Visitor ${checkedInVisitor.visitorName} checked in successfully!');
+      _showToast(
+        _checkInNow
+            ? 'Visitor ${checkedInVisitor.visitorName} checked in successfully!'
+            : 'Visitor ${checkedInVisitor.visitorName} pre-registered — QR ready for later in/out',
+      );
       _resetForm();
       await _refreshData(silent: true);
 
-      // Automatically show printable digital badge
       if (mounted) {
         _showBadgeDialog(checkedInVisitor);
       }
@@ -590,15 +789,134 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _idNumberCtrl.clear();
     _vehicleCtrl.clear();
     _remarksCtrl.clear();
+    _membersCountCtrl.text = '1';
+    _memberNamesCtrl.clear();
     setState(() {
       _returningProfile = null;
       _declaredAssets.clear();
       _selectedHost = null;
       _selectedChannelPartner = null;
+      _referredByCp = null;
+      _cpCustomerMatch = null;
       _assignedToEmployee = null;
       _currentlyHandledByEmployee = null;
       _isNewCp = false;
+      _checkInNow = true;
     });
+  }
+
+  void _openInAppScanner() {
+    VisitorDeskScannerSheet.show(
+      context,
+      visitorRepo: _visitorRepo,
+      buildingId: _selectedBuilding?.id,
+      onScanned: (_) => _refreshData(silent: true),
+    );
+  }
+
+  Future<void> _openScannerLinkDialog() async {
+    final p = _VmsPalette.of(context);
+    final pinCtrl = TextEditingController();
+    final labelCtrl = TextEditingController(text: _selectedBuilding?.displayName ?? 'Front Desk Scanner');
+    bool creating = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
+          title: Text('Open scanner link', style: GoogleFonts.inter(color: p.textPrimary, fontWeight: FontWeight.bold)),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: labelCtrl,
+                  style: TextStyle(color: p.textPrimary),
+                  decoration: _inputDecoration(p, hint: 'Label', prefixIcon: Icons.label_outline_rounded),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pinCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 8,
+                  style: TextStyle(color: p.textPrimary, letterSpacing: 3),
+                  decoration: _inputDecoration(p, hint: '4–8 digit PIN', prefixIcon: Icons.lock_outline_rounded)
+                      .copyWith(counterText: ''),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Creates a PIN-protected public scanner page for another device.',
+                  style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: creating ? null : () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: p.textMuted))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+              onPressed: creating
+                  ? null
+                  : () async {
+                      final pin = pinCtrl.text.trim();
+                      if (!RegExp(r'^\d{4,8}$').hasMatch(pin)) {
+                        _showToast('PIN must be 4–8 digits', isError: true);
+                        return;
+                      }
+                      setDlg(() => creating = true);
+                      try {
+                        final link = await _visitorRepo.createScannerLink(
+                          pin: pin,
+                          label: labelCtrl.text.trim(),
+                          buildingId: _selectedBuilding?.id,
+                        );
+                        final origin = Uri.base.origin;
+                        final path = link.urlPath ?? '/visitor-scanner/${link.token}';
+                        final url = link.url?.isNotEmpty == true
+                            ? link.url!
+                            : (kIsWeb ? '$origin$path' : '${AppConfig.apiBaseUrl.replaceAll(RegExp(r"/api/?$"), "")}$path');
+                        await Clipboard.setData(ClipboardData(text: url));
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (!mounted) return;
+                        _showToast('Scanner link copied');
+                        if (kIsWeb && mounted) {
+                          final open = await showDialog<bool>(
+                            context: context,
+                            builder: (d) => AlertDialog(
+                              backgroundColor: p.card,
+                              title: Text('Open scanner page?', style: GoogleFonts.inter(color: p.textPrimary)),
+                              content: Text(url, style: GoogleFonts.inter(color: p.textMuted, fontSize: 12)),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Later')),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+                                  onPressed: () => Navigator.pop(d, true),
+                                  child: const Text('Open'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (open == true && mounted) {
+                            context.push('/visitor-scanner/${link.token}');
+                          }
+                        }
+                      } catch (e) {
+                        setDlg(() => creating = false);
+                        _showToast('$e', isError: true);
+                      }
+                    },
+              child: Text(creating ? 'Creating…' : 'Create & Copy URL'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+    labelCtrl.dispose();
   }
 
   Future<void> _handleCheckOut(VisitorLog visitor) async {
@@ -700,7 +1018,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   @override
   Widget build(BuildContext context) {
     final p = _VmsPalette.of(context);
-    final isDesktop = MediaQuery.of(context).size.width >= 1050;
+    final width = MediaQuery.of(context).size.width;
+    final isDesktop = width >= 1000;
+    final isCompact = width < 720;
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -710,7 +1030,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             builder: (ctx) => SafeArea(
               child: Column(
                 children: [
-                  _buildTopAppBar(p),
+                  _buildTopAppBar(p, compact: isCompact),
                   Expanded(
                     child: _loading
                         ? Center(child: CircularProgressIndicator(color: p.gold))
@@ -729,11 +1049,142 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildTopAppBar(_VmsPalette p) {
-    final timeStr = '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}:${_now.second.toString().padLeft(2, '0')}';
+  Widget _buildTopAppBar(_VmsPalette p, {bool compact = false}) {
+    final timeStr = DateFormat('hh:mm:ss a').format(_now);
+
+    final actions = <Widget>[
+      IconButton(
+        tooltip: _showKpis ? 'Hide KPI row' : 'Show KPI row',
+        icon: Icon(_showKpis ? Icons.insights_rounded : Icons.insights_outlined, color: p.gold),
+        onPressed: () => _persistKpiPref(!_showKpis),
+      ),
+      IconButton(
+        tooltip: 'Open in-app scanner',
+        icon: Icon(Icons.qr_code_scanner_rounded, color: p.gold),
+        onPressed: _openInAppScanner,
+      ),
+      if (_deskScope.isAdmin)
+        IconButton(
+          tooltip: 'Open scanner link',
+          icon: Icon(Icons.link_rounded, color: p.gold),
+          onPressed: _openScannerLinkDialog,
+        ),
+      if (_deskScope.isAdmin && !compact)
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: p.gold.withValues(alpha: 0.15),
+              foregroundColor: p.gold,
+              side: BorderSide(color: p.gold, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () {
+              ManageBuildingsSheet.show(
+                context,
+                visitorRepo: _visitorRepo,
+                employees: _employees,
+                buildings: _buildings,
+                onBuildingsChanged: (updated) {
+                  setState(() {
+                    _buildings = updated;
+                    if (_selectedBuilding != null && !updated.any((b) => b.id == _selectedBuilding!.id)) {
+                      _selectedBuilding = null;
+                    }
+                  });
+                  _refreshData();
+                },
+              );
+            },
+            icon: const Icon(Icons.apartment_rounded, size: 18),
+            label: Text('Buildings', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13)),
+          ),
+        ),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: p.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.access_time_filled_rounded, size: 16, color: p.gold),
+            const SizedBox(width: 8),
+            Text(
+              timeStr,
+              style: GoogleFonts.spaceMono(fontSize: 13, fontWeight: FontWeight.w700, color: p.gold),
+            ),
+          ],
+        ),
+      ),
+      if (!compact) ...[
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.red,
+            side: BorderSide(color: p.red, width: 1.2),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onPressed: _showEmergencyRollCallDialog,
+          icon: const Icon(Icons.warning_amber_rounded, size: 18),
+          label: Text('Evacuation', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13)),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.gold,
+            side: BorderSide(color: p.gold, width: 1.2),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onPressed: _showPreRegisterDialog,
+          icon: const Icon(Icons.schedule_send_rounded, size: 18),
+          label: Text('Pre-Register', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+        ),
+      ],
+      IconButton(
+        tooltip: 'Refresh Desk Data',
+        icon: Icon(Icons.refresh_rounded, color: p.textMuted),
+        onPressed: () => _refreshData(),
+      ),
+      if (compact)
+        PopupMenuButton<String>(
+          icon: Icon(Icons.more_vert_rounded, color: p.textMuted),
+          onSelected: (v) {
+            if (v == 'buildings' && _deskScope.isAdmin) {
+              ManageBuildingsSheet.show(
+                context,
+                visitorRepo: _visitorRepo,
+                employees: _employees,
+                buildings: _buildings,
+                onBuildingsChanged: (updated) {
+                  setState(() => _buildings = updated);
+                  _refreshData();
+                },
+              );
+            } else if (v == 'evac') {
+              _showEmergencyRollCallDialog();
+            } else if (v == 'prereg') {
+              _showPreRegisterDialog();
+            } else if (v == 'scanner-link') {
+              _openScannerLinkDialog();
+            }
+          },
+          itemBuilder: (_) => [
+            if (_deskScope.isAdmin) const PopupMenuItem(value: 'buildings', child: Text('Buildings & Operators')),
+            if (_deskScope.isAdmin) const PopupMenuItem(value: 'scanner-link', child: Text('Open scanner link')),
+            const PopupMenuItem(value: 'prereg', child: Text('Pre-Register')),
+            const PopupMenuItem(value: 'evac', child: Text('Evacuation Roll Call')),
+          ],
+        ),
+    ];
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 20, vertical: 12),
       decoration: BoxDecoration(
         color: p.card,
         border: Border(bottom: BorderSide(color: p.border)),
@@ -747,209 +1198,75 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: p.gold.withValues(alpha: 0.3)),
             ),
-            child: Icon(Icons.badge_rounded, color: p.gold, size: 24),
+            child: Icon(Icons.badge_rounded, color: p.gold, size: 22),
           ),
-          const SizedBox(width: 14),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    'Front Desk Visitor Terminal',
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: p.textPrimary,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      compact ? 'Visitor Terminal' : 'Front Desk Visitor Terminal',
+                      style: GoogleFonts.inter(fontSize: compact ? 15 : 18, fontWeight: FontWeight.bold, color: p.textPrimary),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: p.green.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: p.green.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                      ),
+                      child: Text('LIVE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.green)),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: p.green,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          'LIVE',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: p.green,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (_deskScope.isAdmin)
-                Container(
-                  height: 28,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: DropdownButtonHideUnderline(
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (_deskScope.isAdmin)
+                  DropdownButtonHideUnderline(
                     child: DropdownButton<String?>(
                       value: _selectedBuilding?.id,
-                      hint: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.w600)),
+                      isDense: true,
+                      hint: Text('All Buildings', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.w600)),
                       icon: Icon(Icons.arrow_drop_down_rounded, color: p.gold, size: 18),
                       dropdownColor: p.card,
                       style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary),
                       items: [
                         DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('🏢 All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.bold)),
+                          child: Text('All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.bold)),
                         ),
                         ..._buildings.map((b) => DropdownMenuItem<String?>(
                               value: b.id,
-                              child: Text('🏢 ${b.displayName}', style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary)),
+                              child: Text(b.displayName, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary)),
                             )),
                       ],
                       onChanged: (val) {
                         setState(() {
-                          if (val == null) {
-                            _selectedBuilding = null;
-                          } else {
-                            _selectedBuilding = _buildings.firstWhere((b) => b.id == val);
-                          }
+                          _selectedBuilding = val == null ? null : _buildings.firstWhere((b) => b.id == val);
                         });
                         _refreshData();
                       },
                     ),
+                  )
+                else
+                  Text(
+                    'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
+                    style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.gold),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: p.gold.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: p.gold.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.location_on_rounded, size: 13, color: p.gold),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
-                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.gold),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const Spacer(),
-          if (_deskScope.isAdmin) ...[
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: p.gold.withValues(alpha: 0.15),
-                foregroundColor: p.gold,
-                side: BorderSide(color: p.gold, width: 1.2),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: () {
-                ManageBuildingsSheet.show(
-                  context,
-                  visitorRepo: _visitorRepo,
-                  employees: _employees,
-                  buildings: _buildings,
-                  onBuildingsChanged: (updated) {
-                    setState(() {
-                      _buildings = updated;
-                      if (_selectedBuilding != null && !updated.any((b) => b.id == _selectedBuilding!.id)) {
-                        _selectedBuilding = null;
-                      }
-                    });
-                    _refreshData();
-                  },
-                );
-              },
-              icon: const Icon(Icons.apartment_rounded, size: 18),
-              label: Text(
-                'Buildings & Operators',
-                style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: p.border),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.access_time_filled_rounded, size: 16, color: p.gold),
-                const SizedBox(width: 8),
-                Text(
-                  timeStr,
-                  style: GoogleFonts.spaceMono(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: p.gold,
-                  ),
-                ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.red,
-              side: BorderSide(color: p.red, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(children: actions),
             ),
-            onPressed: _showEmergencyRollCallDialog,
-            icon: const Icon(Icons.warning_amber_rounded, size: 18),
-            label: Text(
-              'Evacuation Roll Call',
-              style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.gold,
-              side: BorderSide(color: p.gold, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: _showPreRegisterDialog,
-            icon: const Icon(Icons.schedule_send_rounded, size: 18),
-            label: Text(
-              'Pre-Register',
-              style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: 'Refresh Desk Data',
-            icon: Icon(Icons.refresh_rounded, color: p.textMuted),
-            onPressed: () => _refreshData(),
           ),
         ],
       ),
@@ -985,21 +1302,51 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       padding: const EdgeInsets.all(18),
       child: Column(
         children: [
-          _buildKpiMetricsRow(p),
-          const SizedBox(height: 18),
+          if (_showKpis) ...[
+            _buildKpiMetricsRow(p),
+            const SizedBox(height: 18),
+          ],
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 440,
-                  child: _buildCheckInTerminalCard(p),
-                ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: _buildLedgerWorkspace(p),
-                ),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxLeft = math.min(640.0, constraints.maxWidth * 0.55);
+                final minLeft = math.min(320.0, maxLeft);
+                final left = _leftPaneWidth.clamp(minLeft, maxLeft);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: left,
+                      child: _buildCheckInTerminalCard(p),
+                    ),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.resizeColumn,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragUpdate: (details) {
+                          _persistLeftWidth(left + details.delta.dx);
+                        },
+                        child: SizedBox(
+                          width: 14,
+                          child: Center(
+                            child: Container(
+                              width: 4,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: p.gold.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: _buildLedgerWorkspace(p),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -1011,7 +1358,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   Widget _buildMobileLayout(_VmsPalette p) {
     return Column(
       children: [
-        _buildKpiMetricsRow(p),
+        if (_showKpis) _buildKpiMetricsRow(p),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           padding: const EdgeInsets.all(4),
@@ -1368,7 +1715,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                 icon: const Icon(Icons.flash_on_rounded, size: 14),
                                 label: const Text('Autofill Visitor Profile', style: TextStyle(fontSize: 12)),
                               ),
-                              if (_returningProfile!.crmLeadId != null)
+                              if (_returningProfile!.canTransferCustomerToCp)
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: p.purple,
@@ -1381,8 +1728,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                   label: Text(
                                     _returningProfile!.crmLeadCpName != null &&
                                             _returningProfile!.crmLeadCpName!.isNotEmpty
-                                        ? 'Transfer CP (${_returningProfile!.crmLeadCpName})'
-                                        : 'Assign / Transfer to CP',
+                                        ? 'Transfer customer (${_returningProfile!.crmLeadCpName})'
+                                        : 'Transfer customer to another CP',
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                                   ),
                                 ),
@@ -1487,16 +1834,58 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     onChanged: (v) {
                       setState(() {
                         _selectedVisitorType = v;
-                        if (v.toUpperCase() != 'CHANNEL_PARTNER') {
+                        final upper = v.toUpperCase();
+                        if (upper != 'CHANNEL_PARTNER' && upper != 'VISITOR_CP') {
                           _selectedChannelPartner = null;
                           _assignedToEmployee = null;
                           _currentlyHandledByEmployee = null;
                           _isNewCp = false;
                         }
+                        if (upper != 'CP_CUSTOMER') {
+                          _referredByCp = null;
+                          _cpCustomerMatch = null;
+                        }
                       });
                     },
                   ),
                   const SizedBox(height: 14),
+
+                  if (_isCpCustomerType) ...[
+                    Text(
+                      'CP CUSTOMER — REFERRING CHANNEL PARTNER',
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                    ),
+                    const SizedBox(height: 6),
+                    NbSearchableDropdown<ChannelPartnerOption>(
+                      items: _channelPartners,
+                      value: _referredByCp,
+                      hint: 'Select which CP owns this customer…',
+                      prefixIcon: Icons.handshake_outlined,
+                      dropdownColor: p.card,
+                      itemLabel: (cp) => cp.displayName,
+                      itemSubtitle: (cp) => cp.phone ?? cp.email,
+                      onChanged: (val) async {
+                        setState(() => _referredByCp = val);
+                        if (val != null) {
+                          await _promptOwningCpForCustomer(val);
+                        }
+                      },
+                      decoration: _inputDecoration(
+                        p,
+                        hint: 'Select referring CP…',
+                        prefixIcon: Icons.handshake_outlined,
+                      ),
+                    ),
+                    if (_cpCustomerMatch != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Match ${_cpCustomerMatch!.score}% • ${_cpCustomerMatch!.leadName ?? "Lead"}'
+                        '${_cpCustomerMatch!.currentCpName != null ? " • Current CP: ${_cpCustomerMatch!.currentCpName}" : ""}',
+                        style: GoogleFonts.inter(fontSize: 11, color: p.purple),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                  ],
 
                   if (_isChannelPartner) ...[
                     if (_channelPartners.isNotEmpty) ...[
@@ -1752,7 +2141,69 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     textCapitalization: TextCapitalization.characters,
                     decoration: _inputDecoration(p, hint: 'e.g. MH 12 AB 1234', prefixIcon: Icons.directions_car_rounded),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 14),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('MEMBERS COUNT *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              controller: _membersCountCtrl,
+                              keyboardType: TextInputType.number,
+                              style: GoogleFonts.inter(color: p.textPrimary),
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              validator: (v) {
+                                final n = int.tryParse((v ?? '').trim());
+                                if (n == null || n < 1) return 'Min 1';
+                                return null;
+                              },
+                              decoration: _inputDecoration(p, hint: '1', prefixIcon: Icons.groups_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('MEMBER NAMES (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              controller: _memberNamesCtrl,
+                              style: GoogleFonts.inter(color: p.textPrimary),
+                              decoration: _inputDecoration(p, hint: 'e.g. Riya, Amit', prefixIcon: Icons.badge_outlined),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: p.gold,
+                    title: Text(
+                      'Check in now & generate QR',
+                      style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: p.textPrimary),
+                    ),
+                    subtitle: Text(
+                      _checkInNow
+                          ? 'Desk check-in now; QR is for checkout only'
+                          : 'Pre-register only — QR used later for both check-in and checkout',
+                      style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
+                    ),
+                    value: _checkInNow,
+                    onChanged: (v) => setState(() => _checkInNow = v),
+                  ),
+                  const SizedBox(height: 12),
 
                   // Large Check-In Action Button
                   SizedBox(
@@ -1770,7 +2221,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
                           : const Icon(Icons.qr_code_2_rounded, size: 20),
                       label: Text(
-                        _submittingCheckIn ? 'Processing Check-In...' : 'Issue Badge & Check In',
+                        _submittingCheckIn
+                            ? 'Processing…'
+                            : (_checkInNow ? 'Issue Badge & Check In' : 'Pre-Register & Generate QR'),
                         style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                     ),
@@ -2049,7 +2502,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     if (visitor.assignedToName != null || visitor.currentlyHandledByName != null) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Assigned: ${visitor.assignedToName ?? "Unassigned"} • Handled by: ${visitor.currentlyHandledByName ?? visitor.assignedToName ?? "Staff"}',
+                        'Members: ${visitor.membersCount} • Assigned: ${visitor.assignedToName ?? "Unassigned"} • Handled by: ${visitor.currentlyHandledByName ?? visitor.assignedToName ?? "Staff"}',
                         style: GoogleFonts.inter(color: p.gold, fontSize: 11, fontWeight: FontWeight.w600),
                       ),
                     ],
@@ -2511,15 +2964,28 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
   // ── Dialog: Printable Digital Visitor Pass ────────────────────────────────
   void _showBadgeDialog(VisitorLog visitor) {
+    final qrData = () {
+      final link = (visitor.passLink ?? '').trim();
+      if (link.isNotEmpty) return link;
+      final token = (visitor.qrToken ?? '').trim();
+      if (token.isNotEmpty) {
+        final origin = kIsWeb ? Uri.base.origin : AppConfig.apiBaseUrl.replaceAll(RegExp(r'/api/?$'), '');
+        return '$origin/visitor-pass/$token';
+      }
+      return visitor.qrPayload;
+    }();
+
     showDialog(
       context: context,
       builder: (ctx) {
         final p = _VmsPalette.of(ctx);
+        final timeFmt = DateFormat('hh:mm a');
         return AlertDialog(
           backgroundColor: Colors.transparent,
           contentPadding: EdgeInsets.zero,
           content: Container(
-            width: 380,
+            width: 400,
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
               color: p.card,
@@ -2533,136 +2999,168 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 )
               ],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: p.gold,
-                        borderRadius: BorderRadius.circular(6),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: p.gold,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          'NB GROUP',
+                          style: GoogleFonts.cinzel(
+                            color: p.onGold,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
                       ),
-                      child: Text(
-                        'NB GROUP',
-                        style: GoogleFonts.cinzel(
-                          color: p.onGold,
-                          fontWeight: FontWeight.w900,
+                      const Spacer(),
+                      Text(
+                        visitor.isExpected ? 'EXPECTED PASS' : 'VISITOR PASS',
+                        style: GoogleFonts.spaceMono(
+                          color: p.gold,
+                          fontWeight: FontWeight.bold,
                           fontSize: 12,
                           letterSpacing: 1.2,
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      'VISITOR PASS',
-                      style: GoogleFonts.spaceMono(
-                        color: p.gold,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  width: 140,
-                  height: 140,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: CustomPaint(
-                    painter: _QrPatternPainter(data: visitor.passNumber ?? visitor.id),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  visitor.passNumber ?? 'NB-VIS-0000',
-                  style: GoogleFonts.spaceMono(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    color: p.gold,
-                    letterSpacing: 2,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Divider(color: p.border, thickness: 1),
-                const SizedBox(height: 10),
-                Text(
-                  visitor.visitorName,
-                  style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: p.textPrimary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                Text(
-                  visitor.companyName ?? 'Independent Visitor',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: p.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Column(
-                    children: [
-                      _badgeInfoRow(p, 'Host', visitor.hostEmployeeName ?? 'Staff'),
-                      const SizedBox(height: 6),
-                      _badgeInfoRow(p, 'Location', visitor.meetingLocation ?? 'Reception'),
-                      const SizedBox(height: 6),
-                      _badgeInfoRow(p, 'Time In', '${visitor.checkInTime.hour.toString().padLeft(2, '0')}:${visitor.checkInTime.minute.toString().padLeft(2, '0')}'),
-                      if (visitor.vehicleNumber != null) ...[
-                        const SizedBox(height: 6),
-                        _badgeInfoRow(p, 'Vehicle', visitor.vehicleNumber!),
-                      ],
                     ],
                   ),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: p.textPrimary,
-                          side: BorderSide(color: p.border),
-                        ),
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: const Icon(Icons.close_rounded, size: 16),
-                        label: const Text('Close'),
+                  const SizedBox(height: 16),
+                  Container(
+                    width: 168,
+                    height: 168,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: QrImageView(
+                      data: qrData,
+                      version: QrVersions.auto,
+                      backgroundColor: Colors.white,
+                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: Colors.black,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: p.gold,
-                          foregroundColor: p.onGold,
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _showToast('Badge sent to front desk label printer');
-                        },
-                        icon: const Icon(Icons.print_rounded, size: 16),
-                        label: const Text('Print Badge', style: TextStyle(fontWeight: FontWeight.bold)),
-                      ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    visitor.passNumber ?? 'NB-VIS-0000',
+                    style: GoogleFonts.spaceMono(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: p.gold,
+                      letterSpacing: 1.5,
+                    ),
+                  ),
+                  if (visitor.entryCode != null && visitor.entryCode!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Entry code: ${visitor.entryCode}',
+                      style: GoogleFonts.spaceMono(fontSize: 13, color: p.textPrimary, fontWeight: FontWeight.w700),
                     ),
                   ],
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  Divider(color: p.border, thickness: 1),
+                  const SizedBox(height: 10),
+                  Text(
+                    visitor.visitorName,
+                    style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: p.textPrimary),
+                    textAlign: TextAlign.center,
+                  ),
+                  Text(
+                    visitor.companyName ?? 'Independent Visitor',
+                    style: GoogleFonts.inter(fontSize: 13, color: p.textMuted),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Column(
+                      children: [
+                        _badgeInfoRow(p, 'Type', visitor.visitorType),
+                        const SizedBox(height: 6),
+                        _badgeInfoRow(p, 'Host', visitor.hostEmployeeName ?? 'Staff'),
+                        const SizedBox(height: 6),
+                        _badgeInfoRow(p, 'Building', visitor.buildingName ?? '—'),
+                        const SizedBox(height: 6),
+                        _badgeInfoRow(p, 'Location', visitor.meetingLocation ?? 'Reception'),
+                        const SizedBox(height: 6),
+                        _badgeInfoRow(
+                          p,
+                          'Members',
+                          '${visitor.membersCount}${visitor.memberNames != null && visitor.memberNames!.isNotEmpty ? ' • ${visitor.memberNames}' : ''}',
+                        ),
+                        const SizedBox(height: 6),
+                        _badgeInfoRow(
+                          p,
+                          visitor.isExpected ? 'Expected' : 'Time In',
+                          timeFmt.format(visitor.checkInTime.toLocal()),
+                        ),
+                        if (visitor.checkOutTime != null) ...[
+                          const SizedBox(height: 6),
+                          _badgeInfoRow(p, 'Time Out', timeFmt.format(visitor.checkOutTime!.toLocal())),
+                        ],
+                        if (visitor.referredByCpName != null) ...[
+                          const SizedBox(height: 6),
+                          _badgeInfoRow(p, 'CP', visitor.referredByCpName!),
+                        ],
+                        if (visitor.vehicleNumber != null) ...[
+                          const SizedBox(height: 6),
+                          _badgeInfoRow(p, 'Vehicle', visitor.vehicleNumber!),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: p.textPrimary,
+                            side: BorderSide(color: p.border),
+                          ),
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          label: const Text('Close'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: p.gold,
+                            foregroundColor: p.onGold,
+                          ),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: qrData));
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _showToast('Pass QR link copied');
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('Copy QR Link', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -2672,10 +3170,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
   Widget _badgeInfoRow(_VmsPalette p, String label, String value) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: GoogleFonts.inter(fontSize: 12, color: p.textMuted)),
-        Text(value, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary)),
+        SizedBox(width: 78, child: Text(label, style: GoogleFonts.inter(fontSize: 12, color: p.textMuted))),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary),
+          ),
+        ),
       ],
     );
   }
@@ -2771,50 +3275,4 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.red)),
     );
   }
-}
-
-/// Custom painter for generating a crisp QR code pattern with finder patterns.
-class _QrPatternPainter extends CustomPainter {
-  final String data;
-  const _QrPatternPainter({required this.data});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.black
-      ..style = PaintingStyle.fill;
-
-    const int matrixSize = 21;
-    final double cellSize = size.width / matrixSize;
-
-    final seed = data.hashCode.abs();
-    final rng = math.Random(seed);
-
-    for (int r = 0; r < matrixSize; r++) {
-      for (int c = 0; c < matrixSize; c++) {
-        final inTopLeft = r < 7 && c < 7;
-        final inTopRight = r < 7 && c >= matrixSize - 7;
-        final inBottomLeft = r >= matrixSize - 7 && c < 7;
-
-        if (inTopLeft || inTopRight || inBottomLeft) {
-          final lr = inBottomLeft ? r - (matrixSize - 7) : r;
-          final lc = inTopRight ? c - (matrixSize - 7) : c;
-          if (lr == 0 || lr == 6 || lc == 0 || lc == 6) {
-            canvas.drawRect(Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize), paint);
-          } else if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) {
-            canvas.drawRect(Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize), paint);
-          }
-        } else {
-          if ((r == 6 || c == 6) && (r + c) % 2 == 0) {
-            canvas.drawRect(Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize), paint);
-          } else if (rng.nextDouble() > 0.5) {
-            canvas.drawRect(Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize), paint);
-          }
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _QrPatternPainter oldDelegate) => oldDelegate.data != data;
 }

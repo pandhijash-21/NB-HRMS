@@ -3,8 +3,76 @@ import { requireAuth } from '../../middleware/auth';
 import { requirePermission } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
-import { visitorService } from './visitor.service';
+import { visitorService, VisitorScanError } from './visitor.service';
 import { hubApiService } from '../hub/hub.service';
+
+function paramId(req: Request, key = 'id'): string {
+  const raw = req.params[key];
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+function scanErrorStatus(e: unknown): number {
+  return e instanceof VisitorScanError ? e.status : 400;
+}
+
+function scanErrorPayload(e: unknown) {
+  if (e instanceof VisitorScanError) {
+    return { success: false as const, error: e.message, visitor: e.visitor ?? undefined };
+  }
+  return fail(e instanceof Error ? e.message : 'Request failed');
+}
+
+// ── Public (no auth): visitor pass page + open scanner device ──────────────
+
+export const visitorPublicRouter = Router();
+
+visitorPublicRouter.get('/pass/:qrToken', async (req: Request, res: Response) => {
+  try {
+    const qrToken = paramId(req, 'qrToken');
+    const pass = await visitorService.publicPass(qrToken);
+    if (!pass) return res.status(404).json(fail('Visitor pass not found'));
+    return res.json(ok(pass));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to load visitor pass'));
+  }
+});
+
+visitorPublicRouter.get('/scanner/:token', async (req: Request, res: Response) => {
+  try {
+    const meta = await visitorService.getScannerLinkPublic(paramId(req, 'token'));
+    if (!meta) return res.status(404).json(fail('Scanner link not found or revoked'));
+    return res.json(ok(meta));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to load scanner link'));
+  }
+});
+
+visitorPublicRouter.post('/scanner/:token/unlock', async (req: Request, res: Response) => {
+  try {
+    const session = await visitorService.unlockScannerSession(paramId(req, 'token'), req.body?.pin);
+    return res.json(ok(session));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Response) => {
+  try {
+    const sessionToken =
+      req.body?.sessionToken ||
+      req.body?.session ||
+      (typeof req.headers['x-scanner-session'] === 'string' ? req.headers['x-scanner-session'] : '');
+    const code = req.body?.code || req.body?.token || req.body?.entryCode || '';
+    if (!sessionToken) return res.status(400).json(fail('sessionToken is required'));
+    if (!code) return res.status(400).json(fail('Scan code is required'));
+    const result = await visitorService.scanWithSession(sessionToken, code);
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+// ── Authenticated visitor desk ─────────────────────────────────────────────
 
 export const visitorRouter = Router();
 visitorRouter.use(requireAuth);
@@ -29,9 +97,18 @@ async function resolveBuildingScope(req: Request) {
   return { isAdmin, isOperator, assignment, effectiveBuildingId };
 }
 
+function requireAdmin(req: Request, res: Response): boolean {
+  const user = (req as any).user;
+  const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
+  if (!isAdmin) {
+    res.status(403).json(fail('Only administrators or HR managers can perform this action'));
+    return false;
+  }
+  return true;
+}
+
 // ── Building & Desk Operator Management ────────────────────────────────────
 
-// Check current user's operator assignment and admin status
 visitorRouter.get('/my-desk', async (req: Request, res: Response) => {
   try {
     const scope = await resolveBuildingScope(req);
@@ -46,25 +123,24 @@ visitorRouter.get('/my-desk', async (req: Request, res: Response) => {
   }
 });
 
-// List all buildings for front desk
 visitorRouter.get('/buildings', async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
-    const buildings = await visitorService.listBuildings({ subOrganization: subOrg });
+    const includeInactive = String(req.query.includeInactive || '') === 'true';
+    const buildings = await visitorService.listBuildings({
+      subOrganization: subOrg,
+      includeInactive,
+    });
     return res.json(ok(buildings));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to list buildings'));
   }
 });
 
-// Create building (Admin/HR only)
 visitorRouter.post('/buildings', async (req: Request, res: Response) => {
   try {
+    if (!requireAdmin(req, res)) return;
     const user = (req as any).user;
-    const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
-    if (!isAdmin) {
-      return res.status(403).json(fail('Only administrators or HR managers can add buildings'));
-    }
     const subOrg = req.body.subOrganization || user?.subOrganization;
     const building = await visitorService.createBuilding({ ...req.body, subOrganization: subOrg });
     return res.json(ok(building));
@@ -73,41 +149,68 @@ visitorRouter.post('/buildings', async (req: Request, res: Response) => {
   }
 });
 
-// Update building & operator assignment (Admin/HR only)
 visitorRouter.patch('/buildings/:id', async (req: Request, res: Response) => {
   try {
-    const user = (req as any).user;
-    const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
-    if (!isAdmin) {
-      return res.status(403).json(fail('Only administrators or HR managers can edit buildings'));
-    }
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const building = await visitorService.updateBuilding(id, req.body);
+    if (!requireAdmin(req, res)) return;
+    const building = await visitorService.updateBuilding(paramId(req), req.body);
     return res.json(ok(building));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to update building'));
   }
 });
 
-// Soft-delete building (Admin/HR only)
 visitorRouter.delete('/buildings/:id', async (req: Request, res: Response) => {
   try {
-    const user = (req as any).user;
-    const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
-    if (!isAdmin) {
-      return res.status(403).json(fail('Only administrators or HR managers can remove buildings'));
-    }
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const building = await visitorService.deleteBuilding(id);
+    if (!requireAdmin(req, res)) return;
+    const building = await visitorService.deleteBuilding(paramId(req));
     return res.json(ok(building));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to delete building'));
   }
 });
 
+// ── Scanner links (admin / desk) ───────────────────────────────────────────
+
+visitorRouter.get('/scanner-links', async (req: Request, res: Response) => {
+  try {
+    if (!requireAdmin(req, res)) return;
+    const buildingId = req.query.buildingId as string | undefined;
+    const includeRevoked = String(req.query.includeRevoked || '') === 'true';
+    const links = await visitorService.listScannerLinks({ buildingId, includeRevoked });
+    return res.json(ok(links));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to list scanner links'));
+  }
+});
+
+visitorRouter.post('/scanner-links', async (req: Request, res: Response) => {
+  try {
+    if (!requireAdmin(req, res)) return;
+    const user = (req as any).user;
+    const link = await visitorService.createScannerLink({
+      pin: req.body?.pin,
+      label: req.body?.label,
+      buildingId: req.body?.buildingId,
+      createdBy: user?.id || user?.username,
+    });
+    return res.status(201).json(ok(link));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to create scanner link'));
+  }
+});
+
+visitorRouter.delete('/scanner-links/:id', async (req: Request, res: Response) => {
+  try {
+    if (!requireAdmin(req, res)) return;
+    const link = await visitorService.revokeScannerLink(paramId(req));
+    return res.json(ok(link));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to revoke scanner link'));
+  }
+});
+
 // ── Visitor Logs ───────────────────────────────────────────────────────────
 
-// List visitors with optional status, search, and building scoping
 visitorRouter.get('/', async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
@@ -126,7 +229,6 @@ visitorRouter.get('/', async (req: Request, res: Response) => {
   }
 });
 
-// Front desk stats (in-building, expected, today, checked out, overstay)
 visitorRouter.get('/stats', async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
@@ -138,8 +240,7 @@ visitorRouter.get('/stats', async (req: Request, res: Response) => {
   }
 });
 
-// List active Channel Partners from NB Hub for Visitor Desk dropdown
-visitorRouter.get('/channel-partners', requireAuth, async (_req: Request, res: Response) => {
+visitorRouter.get('/channel-partners', async (_req: Request, res: Response) => {
   try {
     const partners = await hubApiService.listChannelPartners();
     return res.json(ok(partners));
@@ -148,10 +249,60 @@ visitorRouter.get('/channel-partners', requireAuth, async (_req: Request, res: R
   }
 });
 
-// Quick phone lookup for returning visitors & Channel Partners
-visitorRouter.get('/lookup/:phone', requireAuth, async (req: Request, res: Response) => {
+visitorRouter.get('/visitor-cps', async (req: Request, res: Response) => {
   try {
-    const phone = Array.isArray(req.params.phone) ? req.params.phone[0] : req.params.phone;
+    const search = req.query.search as string | undefined;
+    const list = await visitorService.listVisitorCps(search);
+    return res.json(ok(list));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to list visitor CPs'));
+  }
+});
+
+visitorRouter.post('/cp-match', async (req: Request, res: Response) => {
+  try {
+    const result = await visitorService.matchCpCustomer({
+      phoneNumber: req.body?.phoneNumber || req.body?.phone,
+      visitorName: req.body?.visitorName || req.body?.name,
+      email: req.body?.email,
+      companyName: req.body?.companyName || req.body?.company,
+      cpId: req.body?.cpId || req.body?.referredByCpId || req.body?.hubPartnerId,
+    });
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to match CP customer'));
+  }
+});
+
+visitorRouter.post('/cp-transfer', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.body?.leadId || req.body?.crmLeadId || '').trim();
+    const toCpId = String(req.body?.toCpId || req.body?.hubPartnerId || '').trim();
+    if (!leadId) return res.status(400).json(fail('leadId is required'));
+    if (!toCpId) return res.status(400).json(fail('toCpId is required'));
+    const user = (req as any).user;
+    const result = await visitorService.transferCustomerToCp(
+      leadId,
+      {
+        toCpId,
+        toCpName: req.body?.toCpName,
+        remarks: req.body?.remarks,
+      },
+      {
+        userId: user?.id,
+        employeeId: user?.employeeId != null ? Number(user.employeeId) : undefined,
+        role: user?.roleName || user?.role,
+      },
+    );
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to transfer customer to CP'));
+  }
+});
+
+visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
+  try {
+    const phone = paramId(req, 'phone');
     const profile = await visitorService.lookupByPhone(phone);
     return res.json(ok(profile));
   } catch (e: any) {
@@ -159,7 +310,30 @@ visitorRouter.get('/lookup/:phone', requireAuth, async (req: Request, res: Respo
   }
 });
 
-// Check-in new visitor
+/** Desk / authenticated QR scan: EXPECTED → check-in, CHECKED_IN → check-out */
+visitorRouter.post('/scan', async (req: Request, res: Response) => {
+  try {
+    const code = req.body?.code || req.body?.token || req.body?.entryCode || req.body?.qrToken || '';
+    if (!code) return res.status(400).json(fail('Scan code is required'));
+    const scope = await resolveBuildingScope(req);
+    const buildingId = req.body?.buildingId || scope.effectiveBuildingId;
+    const result = await visitorService.scan(code, { via: 'QR_DESK', buildingId });
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorRouter.get('/pass/:qrToken', async (req: Request, res: Response) => {
+  try {
+    const pass = await visitorService.publicPass(paramId(req, 'qrToken'));
+    if (!pass) return res.status(404).json(fail('Visitor pass not found'));
+    return res.json(ok(pass));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to load visitor pass'));
+  }
+});
+
 visitorRouter.post('/check-in', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
@@ -183,18 +357,25 @@ visitorRouter.post('/check-in', async (req: Request, res: Response) => {
   }
 });
 
-// Check-out visitor
 visitorRouter.patch('/:id/check-out', async (req: Request, res: Response) => {
   try {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const visitor = await visitorService.checkOut(id, req.body.remarks);
+    const visitor = await visitorService.checkOut(paramId(req), req.body.remarks);
     return res.json(ok(visitor));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to check out visitor'));
   }
 });
 
-// Pre-register expected visitor
+/** Desk check-in of a pre-registered EXPECTED visitor (no QR scan). */
+visitorRouter.patch('/:id/check-in', async (req: Request, res: Response) => {
+  try {
+    const visitor = await visitorService.checkInExpected(paramId(req), req.body?.via || 'DESK');
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to check in visitor'));
+  }
+});
+
 visitorRouter.post('/pre-register', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
@@ -257,8 +438,7 @@ visitorRouter.post('/couriers', async (req: Request, res: Response) => {
 
 visitorRouter.patch('/couriers/:id/collect', async (req: Request, res: Response) => {
   try {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const courier = await visitorService.collectCourier(id, req.body.remarks);
+    const courier = await visitorService.collectCourier(paramId(req), req.body.remarks);
     return res.json(ok(courier));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to collect courier'));
@@ -279,13 +459,8 @@ visitorRouter.get('/config', async (req: Request, res: Response) => {
 
 visitorRouter.patch('/config', async (req: Request, res: Response) => {
   try {
+    if (!requireAdmin(req, res)) return;
     const user = (req as any).user;
-    const isAdmin =
-      hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) ||
-      isAdminRole(user?.roleName);
-    if (!isAdmin) {
-      return res.status(403).json(fail('Only administrators can update front-desk config'));
-    }
     const subOrg = (req.query.subOrganization as string | undefined) || user?.subOrganization;
     const config = await visitorService.updateConfig(subOrg, req.body);
     return res.json(ok(config));

@@ -97,12 +97,29 @@ class _SheetPalette {
 
 class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
   late List<VisitorBuilding> _buildingList;
+  List<Map<String, dynamic>> _attendanceLocations = [];
   bool _isSaving = false;
+  bool _loadingLocations = true;
 
   @override
   void initState() {
     super.initState();
     _buildingList = List.from(widget.buildings);
+    _loadAttendanceLocations();
+  }
+
+  Future<void> _loadAttendanceLocations() async {
+    try {
+      final locs = await widget.visitorRepo.listAttendanceLocations();
+      if (!mounted) return;
+      setState(() {
+        _attendanceLocations = locs.where((l) => l['deletedAt'] == null).toList();
+        _loadingLocations = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingLocations = false);
+    }
   }
 
   void _showAddOrEditDialog([VisitorBuilding? existing]) {
@@ -110,6 +127,7 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final gateCtrl = TextEditingController(text: existing?.gateName ?? '');
     final addrCtrl = TextEditingController(text: existing?.address ?? '');
+    String? selectedLocId = existing?.attendanceLocationId;
 
     EmployeeNameOption? selectedOp;
     if (existing?.operatorUserId != null) {
@@ -145,9 +163,11 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
               children: [
                 Icon(Icons.business_rounded, color: p.gold),
                 const SizedBox(width: 8),
-                Text(
-                  isEdit ? 'Edit Building & Operator' : 'Add New Building / Desk',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary, fontSize: 16),
+                Flexible(
+                  child: Text(
+                    isEdit ? 'Edit Building & Operator' : 'Add New Building / Desk',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary, fontSize: 16),
+                  ),
                 ),
               ],
             ),
@@ -198,6 +218,39 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('GEOFENCED ATTENDANCE LOCATION', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String?>(
+                      // ignore: deprecated_member_use — controlled field inside StatefulBuilder
+                      value: selectedLocId,
+                      isExpanded: true,
+                      dropdownColor: p.surface,
+                      style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13),
+                      decoration: _dialogInputDeco(p, hint: 'Link to geofenced zone (optional)', prefixIcon: Icons.location_on_outlined),
+                      items: [
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('None / Not linked', style: GoogleFonts.inter(color: p.textMuted, fontSize: 13)),
+                        ),
+                        ..._attendanceLocations.map((loc) {
+                          final id = loc['id']?.toString() ?? '';
+                          final name = loc['name']?.toString() ?? 'Location';
+                          return DropdownMenuItem<String?>(
+                            value: id,
+                            child: Text(name, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13)),
+                          );
+                        }),
+                      ],
+                      onChanged: (v) => setDlgState(() => selectedLocId = v),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _loadingLocations
+                          ? 'Loading geofenced zones…'
+                          : 'Links this desk to an attendance geofence for scanner / location checks.',
+                      style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
                     ),
                     const SizedBox(height: 12),
                     Text('ASSIGNED DESK OPERATOR', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
@@ -260,6 +313,7 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                       'operatorEmployeeId': selectedOp?.employeeId,
                       'operatorUserId': selectedOp?.userId,
                       'operatorName': selectedOp?.fullName,
+                      'attendanceLocationId': selectedLocId,
                     };
 
                     VisitorBuilding updated;
@@ -509,6 +563,13 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                                               ],
                                             ],
                                           ),
+                                          if (b.attendanceLocationId != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Geofence: ${b.attendanceLocationName ?? b.attendanceLocationId}',
+                                              style: GoogleFonts.inter(fontSize: 11, color: p.gold),
+                                            ),
+                                          ],
                                           if (b.address != null && b.address!.isNotEmpty) ...[
                                             const SizedBox(height: 2),
                                             Text(b.address!, style: GoogleFonts.inter(fontSize: 11, color: p.textMuted)),

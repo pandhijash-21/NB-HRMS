@@ -528,7 +528,10 @@ attendanceRouter.post('/admin/device/backfill', requireAuth, requirePermission('
 attendanceRouter.get('/admin/locations', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req, res) => {
   try {
     if (!requireAttendanceAdmin(req, res)) return;
-    const data = await attendanceService.getLocations();
+    const includeDeleted =
+      String(req.query.includeDeleted || '') === 'true' ||
+      String(req.query.include_deleted || '') === 'true';
+    const data = await attendanceService.getLocations({ includeDeleted });
     return res.json(ok(data));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));
@@ -574,8 +577,37 @@ attendanceRouter.patch('/admin/locations/:id', requireAuth, requirePermission('A
 attendanceRouter.delete('/admin/locations/:id', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req, res) => {
   try {
     if (!requireAttendanceAdmin(req, res)) return;
-    await attendanceService.deleteLocation(req.params.id as string);
-    return res.json(ok({ deleted: true }));
+    const confirmRaw = req.query.confirmCount ?? req.body?.confirmCount ?? req.query.confirm_count ?? req.body?.confirm_count;
+    const confirmCount = confirmRaw != null && confirmRaw !== '' ? Number(confirmRaw) : 0;
+    const deletedBy =
+      (req as any).user?.username ||
+      (req as any).user?.id ||
+      null;
+    const result = await attendanceService.deleteLocation(req.params.id as string, {
+      confirmCount,
+      deletedBy,
+    });
+    if (!result.deleted) {
+      return res.status(409).json({
+        success: false,
+        error: result.message,
+        code: result.code,
+        confirmCount: result.confirmCount,
+        requiredConfirmCount: result.requiredConfirmCount,
+        linkedBuildings: result.linkedBuildings,
+      });
+    }
+    return res.json(ok({ deleted: true, location: result.location }));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message));
+  }
+});
+
+attendanceRouter.post('/admin/locations/:id/restore', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req, res) => {
+  try {
+    if (!requireAttendanceAdmin(req, res)) return;
+    const data = await attendanceService.restoreLocation(req.params.id as string);
+    return res.json(ok(data));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));
   }

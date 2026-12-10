@@ -878,6 +878,8 @@ model AttendanceLocation {
   radiusKm  Float
   isUnique  Boolean  @default(false)
   isActive  Boolean  @default(true) @map("is_active")
+  deletedAt DateTime? @map("deleted_at")
+  deletedBy String?   @map("deleted_by")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -4208,6 +4210,8 @@ model App2HubAdmin {
   email        String
   fullName     String?  @map("full_name")
   username     String?
+  /// Hub partner profiles this admin may see: CP, CA, MEMBER.
+  profiles     String[] @default(["CP", "CA", "MEMBER"])
   isActive     Boolean  @default(true) @map("is_active")
   grantedBy    String?  @map("granted_by")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -4413,6 +4417,18 @@ model VisitorLog {
   currentlyHandledByName String?   @map("currently_handled_by_name")
   hubPartnerId           String?   @map("hub_partner_id")
   isNewCp                Boolean   @default(false) @map("is_new_cp")
+  qrToken                String?   @unique @map("qr_token")
+  entryCode              String?   @unique @map("entry_code")
+  membersCount           Int       @default(1) @map("members_count")
+  memberNames            String?   @map("member_names")
+  expectedAt             DateTime? @map("expected_at")
+  /// CP who brought this customer (visitor type CP_CUSTOMER)
+  referredByCpId         String?   @map("referred_by_cp_id")
+  referredByCpName       String?   @map("referred_by_cp_name")
+  crmLeadId              String?   @map("crm_lead_id")
+  cpMatchScore           Int?      @map("cp_match_score")
+  checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK
+  checkOutVia            String?   @map("check_out_via")
   createdAt              DateTime  @default(now()) @map("created_at")
   updatedAt              DateTime  @updatedAt @map("updated_at")
 
@@ -4420,7 +4436,41 @@ model VisitorLog {
   @@index([status])
   @@index([hostEmployeeId])
   @@index([checkInTime])
+  @@index([referredByCpId])
   @@map("visitor_logs")
+}
+
+/// Secure link that lets another reception device scan visitor QR codes.
+model VisitorScannerLink {
+  id         String    @id @default(uuid())
+  token      String    @unique
+  pinHash    String    @map("pin_hash")
+  label      String?
+  buildingId String?   @map("building_id")
+  isActive   Boolean   @default(true) @map("is_active")
+  createdBy  String?   @map("created_by")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  sessions VisitorScannerSession[]
+
+  @@index([buildingId])
+  @@map("visitor_scanner_links")
+}
+
+model VisitorScannerSession {
+  id        String   @id @default(uuid())
+  linkId    String   @map("link_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  link VisitorScannerLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([linkId])
+  @@map("visitor_scanner_sessions")
 }
 
 model CourierLog {
@@ -4469,6 +4519,8 @@ model VisitorBuilding {
   operatorUserId     String?  @map("operator_user_id")
   operatorName       String?  @map("operator_name")
   subOrganization    String?  @map("sub_organization")
+  /// Geofenced attendance location this desk belongs to; `name` keeps a snapshot of its name.
+  attendanceLocationId String? @map("attendance_location_id")
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
@@ -4476,6 +4528,7 @@ model VisitorBuilding {
   @@index([operatorEmployeeId])
   @@index([operatorUserId])
   @@index([subOrganization])
+  @@index([attendanceLocationId])
   @@map("visitor_buildings")
 }
 

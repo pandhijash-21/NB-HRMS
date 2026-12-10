@@ -58,15 +58,13 @@ export const leaveApplicationService = {
       throw new Error('Supporting document is required for this leave type');
     }
 
-    // Check employee category eligibility
     const gi = await prisma.employeeGeneralInfo.findUnique({
       where: { employeeId: input.employeeId },
-      select: { employeeCategory: true },
+      select: { employeeId: true },
     });
     if (!gi) throw new Error('Employee not found');
-    const cat = gi.employeeCategory === 'TEACHING' ? 'TEACHING' : 'NON_TEACHING';
-    if (lt.applicableTo !== 'BOTH' && lt.applicableTo !== cat) {
-      throw new Error(`This leave type is not applicable to ${cat} employees`);
+    if (lt.applicableTo === 'TEACHING') {
+      throw new Error('This leave type is not applicable to employees');
     }
 
     if (input.isHalfDay && !lt.allowHalfDay) {

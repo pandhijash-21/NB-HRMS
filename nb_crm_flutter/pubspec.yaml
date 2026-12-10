@@ -60,6 +60,8 @@ dependencies:
   # 4.1.x requires Dart ^3.12 / Flutter >=3.44; pin 4.0.0 for current SDK ^3.9.2
   in_app_update_flutter: 4.0.0
   home_widget: ^0.7.0
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

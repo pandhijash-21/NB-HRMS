@@ -46,9 +46,9 @@ const SEED: SeedOpt[] = [
   { category: 'RELIGION', code: 'OTHER', label: 'Other', sortOrder: 6 },
 
   // Employment
-  { category: 'EMPLOYEE_CATEGORY', code: 'TEACHING', label: 'Teaching', sortOrder: 1 },
-  { category: 'EMPLOYEE_CATEGORY', code: 'NON_TEACHING', label: 'Non Teaching', sortOrder: 2 },
-  { category: 'EMPLOYEE_CATEGORY', code: 'CONTRACT', label: 'Contract', sortOrder: 3 },
+  { category: 'EMPLOYEE_CATEGORY', code: 'PERMANENT', label: 'Permanent', sortOrder: 1 },
+  { category: 'EMPLOYEE_CATEGORY', code: 'CONTRACT', label: 'Contract', sortOrder: 2 },
+  { category: 'EMPLOYEE_CATEGORY', code: 'INTERN', label: 'Intern', sortOrder: 3 },
   { category: 'EMPLOYEE_CATEGORY', code: 'VISITING', label: 'Visiting', sortOrder: 4 },
 
   // Department
@@ -318,6 +318,11 @@ export async function seedSystemLookups(prisma: PrismaClient) {
   const legacyVendorTypes = ['CIVIL', 'ELECTRICAL', 'PLUMBING', 'FINISHING', 'GENERAL'];
   await prisma.systemLookup.updateMany({
     where: { category: 'CONTRACTOR_TYPE', code: { in: legacyVendorTypes } },
+    data: { isActive: false },
+  });
+
+  await prisma.systemLookup.updateMany({
+    where: { category: 'EMPLOYEE_CATEGORY', code: { in: ['TEACHING', 'NON_TEACHING'] } },
     data: { isActive: false },
   });
 

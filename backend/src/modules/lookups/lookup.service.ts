@@ -2,7 +2,7 @@ import { prisma } from '../../config/prisma';
 import { emitErpUpdate } from '../collaboration/socket';
 
 export const LOOKUP_CATEGORIES = [
-  { key: 'ORGANIZATION', label: 'Organization', description: 'Employer organizations (e.g. Gandhinagar University)' },
+  { key: 'ORGANIZATION', label: 'Organization', description: 'Employer organizations (e.g. NB INFRA PROJECTS LTD.)' },
   { key: 'BLOOD_GROUP', label: 'Blood Group', description: 'Blood groups on personal info' },
   { key: 'GENDER', label: 'Gender', description: 'Gender options' },
   { key: 'MARITAL_STATUS', label: 'Marital Status', description: 'Marital status options' },

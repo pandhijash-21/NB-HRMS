@@ -3929,6 +3929,7 @@ model CrmLead {
   visitedAt             DateTime?     @map("visited_at")
   leadSource            String?       @map("lead_source")
   channelPartnerName    String?       @map("channel_partner_name")
+  hubPartnerId          String?       @map("hub_partner_id")
   referenceType         String?       @map("reference_type")
   referenceName         String?       @map("reference_name")
   isDeleted             Boolean       @default(false) @map("is_deleted")
@@ -3942,6 +3943,7 @@ model CrmLead {
   followUps  CrmFollowUp[]
   callLogs   CrmCallLog[]
   loanApplication CrmLoanApplication?
+  cpTransfers     CrmCpTransferHistory[]
 
   @@index([scope])
   @@index([campaignId])
@@ -3950,7 +3952,29 @@ model CrmLead {
   @@index([isDeleted])
   @@index([assignedToId])
   @@index([telecallerId])
+  @@index([hubPartnerId])
   @@map("crm_leads")
+}
+
+model CrmCpTransferHistory {
+  id                String   @id @default(uuid())
+  leadId            String   @map("lead_id")
+  fromCpId          String?  @map("from_cp_id")
+  fromCpName        String?  @map("from_cp_name")
+  toCpId            String   @map("to_cp_id")
+  toCpName          String   @map("to_cp_name")
+  transferredById   String?  @map("transferred_by_id")
+  transferredByName String?  @map("transferred_by_name")
+  source            String   @default("VISITOR_DESK")
+  remarks           String?  @db.Text
+  transferredAt     DateTime @default(now()) @map("transferred_at")
+
+  lead CrmLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([fromCpId])
+  @@index([toCpId])
+  @@map("crm_cp_transfer_histories")
 }
 
 // =============================================================================
@@ -4330,12 +4354,18 @@ model VisitorLog {
   vehicleNumber   String?   @map("vehicle_number")
   remarks         String?
   
-  receptionistId  String?   @map("receptionist_id")
-  buildingId      String?   @map("building_id")
-  buildingName    String?   @map("building_name")
-  subOrganization String?   @map("sub_organization")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  receptionistId         String?   @map("receptionist_id")
+  buildingId             String?   @map("building_id")
+  buildingName           String?   @map("building_name")
+  subOrganization        String?   @map("sub_organization")
+  assignedToEmployeeId   Int?      @map("assigned_to_employee_id")
+  assignedToName         String?   @map("assigned_to_name")
+  currentlyHandledById   Int?      @map("currently_handled_by_id")
+  currentlyHandledByName String?   @map("currently_handled_by_name")
+  hubPartnerId           String?   @map("hub_partner_id")
+  isNewCp                Boolean   @default(false) @map("is_new_cp")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
 
   @@index([phoneNumber])
   @@index([status])
@@ -4398,4 +4428,25 @@ model VisitorBuilding {
   @@index([operatorUserId])
   @@index([subOrganization])
   @@map("visitor_buildings")
+}
+
+model HubPartnerAssignment {
+  id                    String   @id @default(uuid())
+  hubPartnerId          String?  @unique @map("hub_partner_id")
+  email                 String?
+  phone                 String?
+  companyOrFirmName     String?  @map("company_or_firm_name")
+  contactPersonName     String?  @map("contact_person_name")
+  assignedToEmployeeId  Int?     @map("assigned_to_employee_id")
+  assignedToName        String?  @map("assigned_to_name")
+  onboardedByEmployeeId Int?     @map("onboarded_by_employee_id")
+  onboardedByName       String?  @map("onboarded_by_name")
+  isNewCp               Boolean  @default(false) @map("is_new_cp")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@index([phone])
+  @@index([email])
+  @@index([assignedToEmployeeId])
+  @@map("hub_partner_assignments")
 }

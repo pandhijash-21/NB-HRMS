@@ -50,7 +50,10 @@ function personNode(emp: EmpRow, kind: OrgTreeNode['kind'] = 'employee'): OrgTre
 
 async function loadEmployees(): Promise<EmpRow[]> {
   const rows = await prisma.employee.findMany({
-    where: { status: 'ACTIVE' },
+    where: {
+      status: 'ACTIVE',
+      OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+    },
     select: {
       id: true,
       photoUrl: true,

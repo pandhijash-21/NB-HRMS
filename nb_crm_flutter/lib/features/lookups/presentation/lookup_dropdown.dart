@@ -40,6 +40,7 @@ class _LookupContextWrapper extends StatefulWidget {
     this.parentCategory,
     this.parentCode,
     this.parentLabel,
+    this.quickCreateIconColor,
   });
 
   final String category;
@@ -52,6 +53,7 @@ class _LookupContextWrapper extends StatefulWidget {
   final String? parentCategory;
   final String? parentCode;
   final String? parentLabel;
+  final Color? quickCreateIconColor;
 
   @override
   State<_LookupContextWrapper> createState() => _LookupContextWrapperState();
@@ -154,7 +156,10 @@ class _LookupContextWrapperState extends State<_LookupContextWrapper> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.add_circle_outline),
+                : Icon(
+                    Icons.add_circle_outline,
+                    color: widget.quickCreateIconColor,
+                  ),
           ),
         ),
       ],
@@ -175,6 +180,11 @@ Widget lookupDropdown({
   String? parentCategory,
   String? parentCode,
   String? parentLabel,
+  InputDecoration? decoration,
+  Color? dropdownColor,
+  TextStyle? textStyle,
+  Color? iconColor,
+  bool showLabel = true,
 }) {
   return _LookupContextWrapper(
     category: category,
@@ -183,15 +193,17 @@ Widget lookupDropdown({
     parentCategory: parentCategory,
     parentCode: parentCode,
     parentLabel: parentLabel,
+    quickCreateIconColor: iconColor,
     builder: (ctx, options, isLoading) {
       if (isLoading && options.isEmpty) {
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: required ? '$label *' : label,
-              border: const OutlineInputBorder(),
-            ),
+            decoration: decoration ??
+                InputDecoration(
+                  labelText: showLabel ? (required ? '$label *' : label) : null,
+                  border: const OutlineInputBorder(),
+                ),
             child: const SizedBox(
               height: 24,
               child: Align(
@@ -213,6 +225,11 @@ Widget lookupDropdown({
         required: required,
         options: List<LookupOption>.from(options),
         onChanged: onChanged,
+        decoration: decoration,
+        dropdownColor: dropdownColor,
+        textStyle: textStyle,
+        iconColor: iconColor,
+        showLabel: showLabel,
       );
     },
   );
@@ -754,6 +771,11 @@ class _LookupCodeDropdown extends StatefulWidget {
   final bool required;
   final List<LookupOption> options;
   final ValueChanged<String> onChanged;
+  final InputDecoration? decoration;
+  final Color? dropdownColor;
+  final TextStyle? textStyle;
+  final Color? iconColor;
+  final bool showLabel;
 
   const _LookupCodeDropdown({
     required this.category,
@@ -762,6 +784,11 @@ class _LookupCodeDropdown extends StatefulWidget {
     required this.required,
     required this.options,
     required this.onChanged,
+    this.decoration,
+    this.dropdownColor,
+    this.textStyle,
+    this.iconColor,
+    this.showLabel = true,
   });
 
   @override
@@ -827,14 +854,19 @@ class _LookupCodeDropdownState extends State<_LookupCodeDropdown> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final options = List<LookupOption>.from(widget.options);
     if (options.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: InputDecorator(
-          decoration: InputDecoration(
-            labelText: widget.label,
-            border: const OutlineInputBorder(),
+          decoration: (widget.decoration ??
+                  InputDecoration(
+                    labelText: widget.showLabel ? widget.label : null,
+                    border: const OutlineInputBorder(),
+                  ))
+              .copyWith(
             errorText:
                 'No options configured. Add some under Configurations → ${widget.category}.',
           ),
@@ -859,21 +891,39 @@ class _LookupCodeDropdownState extends State<_LookupCodeDropdown> {
       selected = options.first.code;
     }
 
+    final effectiveTextStyle = widget.textStyle ??
+        TextStyle(
+          color: isDark ? Colors.white : const Color(0xFF0F172A),
+          fontSize: 14,
+        );
+    final effectiveDropdownColor = widget.dropdownColor ??
+        (isDark ? const Color(0xFF262626) : Colors.white);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 0),
       child: DropdownButtonFormField<String>(
         key: ValueKey('lookup-code-${widget.category}-$selected'),
         isExpanded: true,
         initialValue: selected,
-        decoration: InputDecoration(
-          labelText: widget.required ? '${widget.label} *' : widget.label,
-          border: const OutlineInputBorder(),
-        ),
+        dropdownColor: effectiveDropdownColor,
+        iconEnabledColor: widget.iconColor,
+        style: effectiveTextStyle,
+        decoration: widget.decoration ??
+            InputDecoration(
+              labelText: widget.showLabel
+                  ? (widget.required ? '${widget.label} *' : widget.label)
+                  : null,
+              border: const OutlineInputBorder(),
+            ),
         items: [
           for (final o in options)
             DropdownMenuItem(
               value: o.code,
-              child: Text(o.label, overflow: TextOverflow.ellipsis),
+              child: Text(
+                o.label,
+                overflow: TextOverflow.ellipsis,
+                style: effectiveTextStyle,
+              ),
             ),
         ],
         onChanged: (v) {

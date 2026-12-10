@@ -335,8 +335,13 @@ class Permissions {
         hasPermission(perms, 'CRM_PARTNERS', 'READ');
   }
 
+  static bool isChannelPartnerRole([String? role]) {
+    final r = role?.trim().toUpperCase() ?? '';
+    return r == 'CP' || r == 'PARTNER' || r == 'CHANNEL_PARTNER';
+  }
+
   static bool canReadCrmPartners(PermissionMap? perms, [String? role]) {
-    if (isAdmin(role)) return true;
+    if (isAdmin(role) || isChannelPartnerRole(role)) return true;
     return hasPermission(perms, 'CRM_PARTNERS', 'READ');
   }
 

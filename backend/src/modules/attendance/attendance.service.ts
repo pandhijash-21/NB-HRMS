@@ -1052,7 +1052,10 @@ export const attendanceService = {
     });
 
     const employees = await prisma.employee.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+      },
       include: { generalInfo: { select: { fullName: true, employeeCode: true, designation: true, department: true } } },
       orderBy: { id: 'asc' },
     });
@@ -1800,7 +1803,10 @@ export const attendanceService = {
   /** Catalog of exportable columns + active employees for the report UI. */
   async getAttendanceReportMeta() {
     const employees = await prisma.employee.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+      },
       include: {
         generalInfo: { select: { fullName: true, employeeCode: true, designation: true, department: true } },
       },

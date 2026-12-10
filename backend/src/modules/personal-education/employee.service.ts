@@ -407,7 +407,10 @@ export const employeeService = {
       }
     >();
 
-    const employeeWhere: Record<string, unknown> = { status: 'ACTIVE' };
+    const employeeWhere: Record<string, unknown> = {
+      status: 'ACTIVE',
+      user: { isActive: true, deletedAt: null },
+    };
     if (params?.subOrganization === '__NO_INSTITUTE_SCOPE__') {
       employeeWhere.id = -1;
     } else if (params?.subOrganization) {
@@ -455,13 +458,13 @@ export const employeeService = {
       include: {
         designation: { select: { name: true, isAlias: true } },
         linkedRole: { select: { name: true } },
-        user: { select: { id: true, username: true, isActive: true } },
+        user: { select: { id: true, username: true, isActive: true, deletedAt: true } },
       },
       orderBy: { name: 'asc' },
     });
 
     for (const slot of positionSlots) {
-      if (!slot.userId || !slot.user?.isActive) continue;
+      if (!slot.userId || !slot.user?.isActive || slot.user?.deletedAt) continue;
       byUserId.set(slot.userId, {
         type: 'POSITION',
         id: slot.id,
@@ -476,6 +479,7 @@ export const employeeService = {
       where: {
         employeeId: null,
         isActive: true,
+        deletedAt: null,
         username: { not: null },
         positionSlot: null,
         NOT: {

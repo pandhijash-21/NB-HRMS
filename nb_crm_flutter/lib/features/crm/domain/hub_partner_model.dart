@@ -25,6 +25,11 @@ class HubPartner {
   final bool declarationAccepted;
   final String status;
   final String permissionLevel;
+  final int? assignedToEmployeeId;
+  final String? assignedToName;
+  final int? onboardedByEmployeeId;
+  final String? onboardedByName;
+  final bool isNewCp;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -54,6 +59,11 @@ class HubPartner {
     this.declarationAccepted = false,
     this.status = 'ACTIVE',
     this.permissionLevel = 'L1',
+    this.assignedToEmployeeId,
+    this.assignedToName,
+    this.onboardedByEmployeeId,
+    this.onboardedByName,
+    this.isNewCp = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -107,6 +117,11 @@ class HubPartner {
           json['declaration_accepted'] == 1,
       status: (json['status'] ?? 'ACTIVE').toString().toUpperCase(),
       permissionLevel: (json['permission_level'] ?? json['permissionLevel'] ?? 'READ_ONLY').toString(),
+      assignedToEmployeeId: (json['assigned_to_employee_id'] ?? json['assignedToEmployeeId'] as num?)?.toInt(),
+      assignedToName: (json['assigned_to_name'] ?? json['assignedToName'])?.toString(),
+      onboardedByEmployeeId: (json['onboarded_by_employee_id'] ?? json['onboardedByEmployeeId'] as num?)?.toInt(),
+      onboardedByName: (json['onboarded_by_name'] ?? json['onboardedByName'])?.toString(),
+      isNewCp: json['is_new_cp'] == true || json['isNewCp'] == true,
       createdAt: parseDateTime(json['created_at'] ?? json['createdAt']),
       updatedAt: parseDateTime(json['updated_at'] ?? json['updatedAt']),
     );

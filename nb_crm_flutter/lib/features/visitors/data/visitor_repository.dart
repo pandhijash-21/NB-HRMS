@@ -44,6 +44,23 @@ class VisitorRepository {
     );
   }
 
+  Future<List<ChannelPartnerOption>> listChannelPartners() async {
+    try {
+      return await _dio.getEnvelope<List<ChannelPartnerOption>>(
+        'visitors/channel-partners',
+        parse: (raw) {
+          if (raw is! List) return const <ChannelPartnerOption>[];
+          return raw
+              .map((e) => ChannelPartnerOption.fromJson(Map<String, dynamic>.from(e as Map)))
+              .toList();
+        },
+      );
+    } catch (e) {
+      debugPrint('Channel partners fetch error: $e');
+      return const <ChannelPartnerOption>[];
+    }
+  }
+
   Future<ReturningVisitorProfile?> lookupPhone(String phone) async {
     final cleanPhone = phone.replaceAll(RegExp(r'\D'), '');
     if (cleanPhone.length < 10) return null;

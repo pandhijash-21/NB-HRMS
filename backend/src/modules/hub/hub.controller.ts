@@ -1,6 +1,32 @@
 import { Request, Response } from 'express';
 import { hubApiService } from './hub.service';
 import { ok, fail } from '../../utils/response';
+import { prisma } from '../../config/prisma';
+
+async function resolveStaffActor(req: Request): Promise<{ employeeId: number | null; name: string | null }> {
+  const user = (req as any).user;
+  const employeeId = user?.employeeId != null ? Number(user.employeeId) : null;
+  if (employeeId && Number.isFinite(employeeId)) {
+    const emp = await prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { generalInfo: { select: { fullName: true } } },
+    });
+    return {
+      employeeId,
+      name: emp?.generalInfo?.fullName ?? user?.username ?? null,
+    };
+  }
+  return { employeeId: null, name: user?.username ?? null };
+}
+
+async function resolveEmployeeName(employeeId: number | null): Promise<string | null> {
+  if (!employeeId || !Number.isFinite(employeeId)) return null;
+  const emp = await prisma.employee.findUnique({
+    where: { id: employeeId },
+    select: { generalInfo: { select: { fullName: true } } },
+  });
+  return emp?.generalInfo?.fullName ?? null;
+}
 
 export const hubController = {
   /**
@@ -26,6 +52,7 @@ export const hubController = {
   async getPartners(req: Request, res: Response) {
     try {
       let partners = await hubApiService.getAllPartners();
+      partners = await hubApiService.enrichPartnersWithAssignments(partners);
 
       const roleFilter = typeof req.query.role === 'string' ? req.query.role.trim().toUpperCase() : null;
       const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : null;
@@ -88,7 +115,8 @@ export const hubController = {
         return res.status(404).json(fail('Partner profile not found'));
       }
 
-      res.json(ok(partner));
+      const [enriched] = await hubApiService.enrichPartnersWithAssignments([partner]);
+      res.json(ok(enriched));
     } catch (err: any) {
       console.error('[HubController.getPartnerByIdentifier]', err);
       res.status(500).json(fail(err.message || 'Failed to fetch partner profile from NB Hub'));
@@ -109,8 +137,36 @@ export const hubController = {
         return res.status(400).json(fail('Password is required (min 4 characters) when creating a partner'));
       }
 
+      const actor = await resolveStaffActor(req);
+      const rawAssignedId = req.body?.assigned_to_employee_id ?? req.body?.assignedToEmployeeId;
+      const assignedToEmployeeId =
+        rawAssignedId != null && Number.isFinite(Number(rawAssignedId))
+          ? Number(rawAssignedId)
+          : actor.employeeId;
+      const assignedToName =
+        (req.body?.assigned_to_name ?? req.body?.assignedToName) ||
+        (assignedToEmployeeId === actor.employeeId
+          ? actor.name
+          : await resolveEmployeeName(assignedToEmployeeId));
+
       const created = await hubApiService.createPartner(req.body);
-      res.status(201).json(ok(created));
+
+      await hubApiService.upsertPartnerAssignment({
+        hubPartnerId: created.id,
+        email: created.email,
+        phone: created.phone,
+        companyOrFirmName: created.company_or_firm_name,
+        contactPersonName: created.contact_person_name,
+        assignedToEmployeeId,
+        assignedToName,
+        onboardedByEmployeeId: actor.employeeId,
+        onboardedByName: actor.name,
+        // Self-onboarded without internal staff => New CP; onboarded by staff => assigned to them
+        isNewCp: assignedToEmployeeId == null && actor.employeeId == null,
+      });
+
+      const [enriched] = await hubApiService.enrichPartnersWithAssignments([created]);
+      res.status(201).json(ok(enriched));
     } catch (err: any) {
       console.error('[HubController.createPartner]', err);
       res.status(500).json(fail(err.message || 'Failed to create partner in NB Hub'));
@@ -130,7 +186,30 @@ export const hubController = {
       }
 
       const updated = await hubApiService.updatePartner(id, req.body);
-      res.json(ok(updated));
+
+      const rawAssignedId = req.body?.assigned_to_employee_id ?? req.body?.assignedToEmployeeId;
+      if (rawAssignedId !== undefined || req.body?.is_new_cp !== undefined || req.body?.isNewCp !== undefined) {
+        const assignedToEmployeeId =
+          rawAssignedId != null && Number.isFinite(Number(rawAssignedId)) ? Number(rawAssignedId) : null;
+        const assignedToName =
+          assignedToEmployeeId != null
+            ? (req.body?.assigned_to_name ?? req.body?.assignedToName ?? (await resolveEmployeeName(assignedToEmployeeId)))
+            : null;
+        const explicitNewCp = req.body?.is_new_cp ?? req.body?.isNewCp;
+        await hubApiService.upsertPartnerAssignment({
+          hubPartnerId: updated.id || id,
+          email: updated.email,
+          phone: updated.phone,
+          companyOrFirmName: updated.company_or_firm_name,
+          contactPersonName: updated.contact_person_name,
+          assignedToEmployeeId,
+          assignedToName,
+          isNewCp: typeof explicitNewCp === 'boolean' ? explicitNewCp : assignedToEmployeeId == null,
+        });
+      }
+
+      const [enriched] = await hubApiService.enrichPartnersWithAssignments([updated]);
+      res.json(ok(enriched));
     } catch (err: any) {
       console.error('[HubController.updatePartner]', err);
       res.status(500).json(fail(err.message || 'Failed to update partner in NB Hub'));
@@ -168,6 +247,67 @@ export const hubController = {
     } catch (err: any) {
       console.error('[HubController.getTrash]', err);
       res.status(500).json(fail(err.message || 'Failed to fetch trash records from NB Hub'));
+    }
+  },
+
+  /**
+   * GET /api/crm/partners/hierarchy
+   * Admin overall CP -> Clients -> Status, Follow-ups, Updates & Transfer History.
+   * If called by a CP role user, automatically scopes to their own CP data.
+   */
+  async getHierarchy(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const roleUpper = String(user?.roleName || user?.role || '').toUpperCase();
+      const isCpRole = roleUpper === 'CP' || roleUpper === 'PARTNER' || roleUpper.includes('CHANNEL_PARTNER');
+
+      if (isCpRole) {
+        const dbUser = user?.id
+          ? await prisma.user.findUnique({ where: { id: user.id }, select: { username: true } })
+          : null;
+        const identifier = dbUser?.username || user?.username || user?.id;
+        const data = await hubApiService.getPartnersHierarchy({
+          identifier,
+          scope: typeof req.query.scope === 'string' ? req.query.scope : undefined,
+        });
+        return res.json(ok(data));
+      }
+
+      const data = await hubApiService.getPartnersHierarchy({
+        partnerId: typeof req.query.partnerId === 'string' ? req.query.partnerId : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        scope: typeof req.query.scope === 'string' ? req.query.scope : undefined,
+      });
+      res.json(ok(data));
+    } catch (err: any) {
+      console.error('[HubController.getHierarchy]', err);
+      res.status(500).json(fail(err.message || 'Failed to fetch CP hierarchy'));
+    }
+  },
+
+  /**
+   * GET /api/crm/partners/my-dashboard
+   * CP account self-view: returns only the logged-in CP's own hierarchy & clients.
+   */
+  async getMyDashboard(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const dbUser = user?.id
+        ? await prisma.user.findUnique({ where: { id: user.id }, select: { username: true } })
+        : null;
+      const identifier =
+        (typeof req.query.identifier === 'string' && req.query.identifier.trim()) ||
+        dbUser?.username ||
+        user?.username ||
+        '';
+      if (!identifier) {
+        return res.status(400).json(fail('Unable to resolve Channel Partner identity'));
+      }
+      const data = await hubApiService.getPartnersHierarchy({ identifier });
+      res.json(ok(data));
+    } catch (err: any) {
+      console.error('[HubController.getMyDashboard]', err);
+      res.status(500).json(fail(err.message || 'Failed to fetch CP dashboard'));
     }
   },
 };

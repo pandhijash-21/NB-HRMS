@@ -33,6 +33,7 @@ function initZipArchive(options: any = { zlib: { level: 9 } }): any {
 }
 import { uploadService } from '../personal-education/upload.service';
 import { whatsappService } from './whatsapp.service';
+import { hubApiService } from '../hub/hub.service';
 import { telephonyService } from './telephony.service';
 import { notifyNewOrAllocatedLead } from './crmLeadNotify';
 import { sendFinserveClientOtpEmail } from '../../utils/mailer';
@@ -5333,6 +5334,9 @@ export const crmService = {
           orderBy: { scheduledDate: 'desc' },
           take: 1,
         },
+        cpTransfers: {
+          orderBy: { transferredAt: 'desc' },
+        },
       },
       orderBy: { updatedAt: 'desc' },
     });
@@ -5419,6 +5423,9 @@ export const crmService = {
       assignedToId: number;
       leadSource?: string;
       channelPartnerName?: string;
+      hubPartnerId?: string;
+      transferToCpId?: string;
+      transferToCpName?: string;
       referenceType?: string;
       referenceName?: string;
       remarks?: string;
@@ -5520,6 +5527,7 @@ export const crmService = {
           },
           ...(dto.leadSource && { leadSource: dto.leadSource }),
           ...(dto.channelPartnerName && { channelPartnerName: dto.channelPartnerName }),
+          ...(dto.hubPartnerId && { hubPartnerId: dto.hubPartnerId }),
           ...(dto.referenceType && { referenceType: dto.referenceType }),
           ...(dto.referenceName && { referenceName: dto.referenceName }),
         },
@@ -5542,6 +5550,20 @@ export const crmService = {
           createdById: userContext?.userId,
         },
       });
+
+      // If customer arrived with a different registered Channel Partner, transfer lead & record full history
+      if (dto.transferToCpId && dto.transferToCpId.trim().length > 0) {
+        await this.transferLeadToCp(
+          existing.id,
+          {
+            toCpId: dto.transferToCpId.trim(),
+            toCpName: dto.transferToCpName?.trim(),
+            remarks: dto.remarks?.trim() || 'Customer visited Site Visit Desk with another registered Channel Partner.',
+            source: 'CRM_VISITOR_DESK',
+          },
+          userContext,
+        );
+      }
 
       // WhatsApp Automation: Post Site Visit Follow-up & Feedback
       whatsappService
@@ -5580,6 +5602,7 @@ export const crmService = {
         assignedToId: emp.id,
         leadSource: dto.leadSource || 'Walk IN',
         channelPartnerName: dto.channelPartnerName,
+        hubPartnerId: dto.hubPartnerId || null,
         referenceType: dto.referenceType,
         referenceName: dto.referenceName,
         createdById: userContext?.userId,
@@ -5600,6 +5623,7 @@ export const crmService = {
             },
           ],
           ...(dto.channelPartnerName && { channel_partner: dto.channelPartnerName }),
+          ...(dto.hubPartnerId && { hub_partner_id: dto.hubPartnerId }),
           ...(dto.referenceType && { reference_type: dto.referenceType }),
           ...(dto.referenceName && { reference_name: dto.referenceName }),
         },
@@ -5632,6 +5656,168 @@ export const crmService = {
       .catch((err) => console.error('[CRM WhatsApp Hook Error - Walkin Visitor]:', err));
 
     return newLead;
+  },
+
+  /**
+   * Transfer a customer lead from one Channel Partner to another registered NB Hub Channel Partner.
+   * Validates that the target CP is registered in NB Hub and records full transfer history.
+   */
+  async transferLeadToCp(
+    leadId: string,
+    dto: {
+      toCpId: string;
+      toCpName?: string;
+      remarks?: string;
+      source?: string;
+    },
+    userContext?: { userId?: string; employeeId?: number; role?: string },
+  ) {
+    if (!dto.toCpId || !dto.toCpId.trim()) {
+      throw new Error('Target registered Channel Partner ID is required');
+    }
+
+    const lead = await prisma.crmLead.findUnique({
+      where: { id: leadId },
+      include: {
+        assignedTo: {
+          include: { generalInfo: { select: { fullName: true } } },
+        },
+      },
+    });
+    if (!lead) {
+      throw new Error('Customer lead not found');
+    }
+
+    // Validate target CP is registered in NB Hub
+    const registeredPartners = await hubApiService.listChannelPartners();
+    const targetCp = registeredPartners.find(
+      (p) =>
+        p.id === dto.toCpId.trim() ||
+        (p.phone && p.phone === dto.toCpId.trim()) ||
+        (dto.toCpName && p.fullName?.toLowerCase() === dto.toCpName.trim().toLowerCase()),
+    );
+    if (!targetCp) {
+      throw new Error('Target Channel Partner must be registered in NB Hub before transferring a customer lead.');
+    }
+
+    const targetCpName = targetCp.fullName || targetCp.firmName || dto.toCpName || 'Registered CP';
+    const targetCpFirm = targetCp.firmName || null;
+
+    // Resolve previous CP details (if any)
+    let fromCpId = lead.hubPartnerId || null;
+    const fromCpName = lead.channelPartnerName || null;
+    let fromCpFirm: string | null = null;
+    if (fromCpId || fromCpName) {
+      const prevCp = registeredPartners.find(
+        (p) =>
+          (fromCpId && p.id === fromCpId) ||
+          (fromCpName && p.fullName?.toLowerCase() === fromCpName.trim().toLowerCase()),
+      );
+      if (prevCp) {
+        fromCpId = prevCp.id;
+        fromCpFirm = prevCp.firmName || null;
+      }
+    }
+
+    if (fromCpId && fromCpId === targetCp.id) {
+      throw new Error(`This customer lead is already assigned to ${targetCpName}.`);
+    }
+
+    // Resolve actor name
+    let transferredByName: string | null = null;
+    if (userContext?.employeeId) {
+      const actor = await prisma.employee.findUnique({
+        where: { id: userContext.employeeId },
+        include: { generalInfo: { select: { fullName: true } } },
+      });
+      transferredByName = actor?.generalInfo?.fullName || null;
+    }
+
+    const now = new Date();
+    const historyEntry = await prisma.crmCpTransferHistory.create({
+      data: {
+        leadId: lead.id,
+        fromCpId,
+        fromCpName,
+        toCpId: targetCp.id,
+        toCpName: targetCpName,
+        remarks: dto.remarks?.trim() || null,
+        source: dto.source || 'VISITOR_DESK',
+        transferredById: userContext?.userId || null,
+        transferredByName,
+        transferredAt: now,
+      },
+    });
+
+    const existingCustom = (lead.customFields as Record<string, any>) || {};
+    const existingEvents: any[] = Array.isArray(existingCustom.events) ? [...existingCustom.events] : [];
+    const existingCpHistory: any[] = Array.isArray(existingCustom.cpHistory) ? [...existingCustom.cpHistory] : [];
+
+    existingCpHistory.push({
+      id: historyEntry.id,
+      fromCpId,
+      fromCpName: fromCpName || 'Direct / Unassigned',
+      toCpId: targetCp.id,
+      toCpName: targetCpName,
+      toCpFirm: targetCpFirm,
+      remarks: dto.remarks?.trim() || null,
+      source: dto.source || 'VISITOR_DESK',
+      transferredByName,
+      transferredAt: now.toISOString(),
+    });
+
+    existingEvents.push({
+      type: 'CP_TRANSFERRED',
+      fromCpName: fromCpName || 'Direct / Unassigned',
+      toCpName: targetCpName,
+      remarks: dto.remarks?.trim() || null,
+      by: transferredByName || 'Desk / Admin',
+      timestamp: now.toISOString(),
+    });
+
+    const updatedLead = await prisma.crmLead.update({
+      where: { id: lead.id },
+      data: {
+        hubPartnerId: targetCp.id,
+        channelPartnerName: targetCpName,
+        leadSource: lead.leadSource && lead.leadSource !== 'Walk IN' ? lead.leadSource : 'Channel Partner',
+        customFields: {
+          ...existingCustom,
+          channel_partner: targetCpName,
+          hub_partner_id: targetCp.id,
+          cpHistory: existingCpHistory,
+          events: existingEvents,
+        },
+      },
+      include: {
+        assignedTo: {
+          include: { generalInfo: { select: { fullName: true, designation: true } } },
+        },
+        cpTransfers: {
+          orderBy: { transferredAt: 'desc' },
+        },
+      },
+    });
+
+    const remarkText = `CP Lead Transfer: ${fromCpName || 'Direct'} -> ${targetCpName}${targetCpFirm ? ` (${targetCpFirm})` : ''}.${dto.remarks?.trim() ? ` Reason: ${dto.remarks.trim()}` : ''}`;
+    if (lead.assignedToId) {
+      await prisma.crmFollowUp.create({
+        data: {
+          leadId: lead.id,
+          scheduledDate: now,
+          scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          status: 'COMPLETED',
+          remarks: remarkText,
+          assignedToId: lead.assignedToId,
+          createdById: userContext?.userId,
+        },
+      });
+    }
+
+    return {
+      lead: updatedLead,
+      transfer: historyEntry,
+    };
   },
 
   // ---------------------------------------------------------------------------
@@ -7280,6 +7466,7 @@ export const crmService = {
     const employees = await prisma.employee.findMany({
       where: {
         status: 'ACTIVE',
+        user: { isActive: true, deletedAt: null },
         ...(isTelecallersOnly
           ? {
               OR: [

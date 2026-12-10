@@ -300,7 +300,10 @@ leaveRouter.get('/wfh/admin/config', requireAuth, adminOrHR, async (req: Request
   try {
     const allowedEmployeeIds = await leaveAdminService.getWfhAllowedEmployeeIds();
     const employees = await prisma.employee.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        OR: [{ user: null }, { user: { isActive: true, deletedAt: null } }],
+      },
       include: {
         generalInfo: {
           select: {

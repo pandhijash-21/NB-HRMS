@@ -26,11 +26,15 @@ class PurchaseRepository {
     int? priorityMedWithinDays,
     bool? vendorPortalEnabled,
     bool? vendorPortalAutoEmail,
+    int? fyStartMonth,
+    int? fyStartDay,
+    int? docSequenceStart,
     bool updatePrApprover = false,
     bool updateCsApprover = false,
     bool updateDefaultPoTerms = false,
     bool updatePriorityThresholds = false,
     bool updateVendorPortal = false,
+    bool updateFinancialYear = false,
   }) {
     return _dio.patchEnvelope(
       'erp/purchase/settings',
@@ -45,6 +49,11 @@ class PurchaseRepository {
         if (updateVendorPortal) ...{
           if (vendorPortalEnabled != null) 'vendorPortalEnabled': vendorPortalEnabled,
           if (vendorPortalAutoEmail != null) 'vendorPortalAutoEmail': vendorPortalAutoEmail,
+        },
+        if (updateFinancialYear) ...{
+          'fyStartMonth': fyStartMonth,
+          'fyStartDay': fyStartDay,
+          if (docSequenceStart != null) 'docSequenceStart': docSequenceStart,
         },
       },
       parse: (raw) => ErpPurchaseSettings.fromJson(Map<String, dynamic>.from(raw as Map)),
@@ -111,6 +120,43 @@ class PurchaseRepository {
       'erp/purchase/requests/$id',
       parse: (raw) => ErpPurchaseRequest.fromJson(Map<String, dynamic>.from(raw as Map)),
     );
+  }
+
+  /// Peek next shared PR/PO sequence for a project/date without consuming it.
+  Future<({String prNumber, String poNumber, int? sequence})> previewDocNumbers({
+    required String projectId,
+    required DateTime date,
+  }) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return _dio.getEnvelope(
+      'erp/purchase/requests/preview-number',
+      queryParameters: {
+        'projectId': projectId,
+        'date': '$y-$m-$d',
+      },
+      parse: (raw) {
+        final map = Map<String, dynamic>.from(raw as Map);
+        final pr = map['prNumber']?.toString() ?? '';
+        final po = map['poNumber']?.toString() ??
+            (pr.contains('/PR/') ? pr.replaceFirst('/PR/', '/PO/') : '');
+        return (
+          prNumber: pr,
+          poNumber: po,
+          sequence: int.tryParse('${map['sequence'] ?? ''}'),
+        );
+      },
+    );
+  }
+
+  /// Peek next PR number for a project/date without consuming the sequence.
+  Future<String> previewPrNumber({
+    required String projectId,
+    required DateTime date,
+  }) async {
+    final preview = await previewDocNumbers(projectId: projectId, date: date);
+    return preview.prNumber;
   }
 
   Future<ErpPurchaseRequest> createRequest(Map<String, dynamic> body) async {
@@ -224,10 +270,34 @@ class PurchaseRepository {
     );
   }
 
-  Future<Map<String, dynamic>> selectQuotation(String id) {
+  Future<List<Map<String, dynamic>>> listEmployeesForStoreContact() {
+    return _dio.getEnvelope(
+      'erp/purchase/employees-for-store-contact',
+      parse: (raw) {
+        if (raw is! List) return <Map<String, dynamic>>[];
+        return raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> selectQuotation(
+    String id, {
+    String? storeContactName,
+    String? storeContactPhone,
+    int? storeContactEmployeeId,
+  }) {
     return _dio.postEnvelope(
       'erp/purchase/quotations/$id/select',
-      data: const {},
+      data: {
+        if (storeContactName != null && storeContactName.trim().isNotEmpty)
+          'storeContactName': storeContactName.trim(),
+        if (storeContactPhone != null && storeContactPhone.trim().isNotEmpty)
+          'storeContactPhone': storeContactPhone.trim(),
+        if (storeContactEmployeeId != null) 'storeContactEmployeeId': storeContactEmployeeId,
+      },
       parse: (raw) => Map<String, dynamic>.from(raw as Map),
     );
   }
@@ -242,6 +312,23 @@ class PurchaseRepository {
       options: Options(responseType: ResponseType.bytes),
     );
     return Uint8List.fromList(response.data ?? const []);
+  }
+
+  Future<Uint8List> exportComparisonPdf(String purchaseRequestId) async {
+    final response = await _dio.dio.get<List<int>>(
+      'erp/purchase/requests/$purchaseRequestId/comparison/export.pdf',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
+  }
+
+  /// Approving manager creates an auto-approved PO with full vendor commercial details.
+  Future<Map<String, dynamic>> createDirectPurchaseOrder(Map<String, dynamic> body) {
+    return _dio.postEnvelope(
+      'erp/purchase/orders/direct',
+      data: body,
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
   }
 
   Future<ErpPurchaseOrderDetail> getPurchaseOrder(String id) {

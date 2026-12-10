@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:nb_crm_flutter/core/theme/nb_icon.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/presentation/auth_providers.dart';
 import '../../auth/presentation/bloc/auth_bloc.dart';
@@ -16,6 +17,7 @@ import '../../leave/presentation/widgets/leave_shared_widgets.dart';
 import '../../../core/services/widget_sync_service.dart';
 import '../../../core/tour/models/tour_models.dart';
 import '../../../core/tour/widgets/tour_target.dart';
+import 'widgets/birthday_celebration_overlay.dart';
 
 /// Home palette aligned with login branding (solid colors).
 class _HomeC {
@@ -143,6 +145,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _searchQuery = '';
   List<UpcomingBirthday> _birthdays = const [];
   bool _birthdaysLoading = true;
+  bool _isMyBirthday = false;
+  int? _myTurningAge;
   String? _punchInIso;
   String? _punchOutIso;
   bool _punchLoading = true;
@@ -238,10 +242,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         },
       );
       if (!mounted) return;
+      final items = (data['items'] as List<UpcomingBirthday>?) ?? const [];
+      final myId = context.read<AuthBloc>().state.user?.employeeId;
+      UpcomingBirthday? mineToday;
+      if (myId != null) {
+        for (final b in items) {
+          if (b.employeeId == myId && b.daysUntil == 0) {
+            mineToday = b;
+            break;
+          }
+        }
+      }
       setState(() {
-        _birthdays = (data['items'] as List<UpcomingBirthday>?) ?? const [];
+        _birthdays = items;
         _birthdaysLoading = false;
+        if (mineToday != null) {
+          _isMyBirthday = true;
+          _myTurningAge = mineToday.turningAge;
+        }
       });
+      unawaited(_maybeShowBirthdayCelebration());
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -249,6 +269,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _birthdaysLoading = false;
       });
     }
+  }
+
+  Future<void> _maybeShowBirthdayCelebration() async {
+    final auth = context.read<AuthBloc>().state;
+    final myId = auth.user?.employeeId;
+    if (myId == null) return;
+
+    UpcomingBirthday? mine;
+    try {
+      final dio = ref.read(dioClientProvider);
+      final data = await dio.getEnvelope<Map<String, dynamic>>(
+        'employees/upcoming-birthdays',
+        queryParameters: const {'daysAhead': 1, 'limit': 40},
+        parse: (raw) {
+          if (raw is! Map) return <String, dynamic>{'items': <UpcomingBirthday>[]};
+          final items = (raw['items'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => UpcomingBirthday.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          return {'items': items};
+        },
+      );
+      final items = (data['items'] as List<UpcomingBirthday>?) ?? const [];
+      for (final b in items) {
+        if (b.employeeId == myId && b.daysUntil == 0) {
+          mine = b;
+          break;
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    if (mine == null) {
+      if (_isMyBirthday) {
+        setState(() {
+          _isMyBirthday = false;
+          _myTurningAge = null;
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _isMyBirthday = true;
+      _myTurningAge = mine!.turningAge;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'birthday_celebration_${myId}_${_todayYmdIst()}';
+    if (prefs.getBool(key) == true) return;
+    await prefs.setBool(key, true);
+    if (!mounted) return;
+
+    await BirthdayCelebrationOverlay.show(
+      context,
+      name: auth.user?.name ?? mine.name,
+      turningAge: mine.turningAge,
+    );
   }
 
   @override
@@ -514,6 +593,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final hero = _GreetingsCard(
       name: name,
       role: role,
+      isBirthday: _isMyBirthday,
+      turningAge: _myTurningAge,
       punchLoading: _punchLoading,
       punchInIso: _punchInIso,
       punchOutIso: _punchOutIso,
@@ -747,6 +828,8 @@ class _GreetingsCard extends StatefulWidget {
   const _GreetingsCard({
     required this.name,
     required this.role,
+    this.isBirthday = false,
+    this.turningAge,
     required this.punchLoading,
     required this.punchInIso,
     required this.punchOutIso,
@@ -756,6 +839,8 @@ class _GreetingsCard extends StatefulWidget {
 
   final String name;
   final String role;
+  final bool isBirthday;
+  final int? turningAge;
   final bool punchLoading;
   final String? punchInIso;
   final String? punchOutIso;
@@ -833,7 +918,13 @@ class _GreetingsCardState extends State<_GreetingsCard> {
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _GreetingIdentity(name: widget.name, role: widget.role, phone: true),
+                    _GreetingIdentity(
+                      name: widget.name,
+                      role: widget.role,
+                      phone: true,
+                      isBirthday: widget.isBirthday,
+                      turningAge: widget.turningAge,
+                    ),
                     const SizedBox(height: 14),
                     _DigitalClockBlock(timeStr: timeStr, dateStr: dateStr, compact: true),
                   ],
@@ -846,6 +937,8 @@ class _GreetingsCardState extends State<_GreetingsCard> {
                         name: widget.name,
                         role: widget.role,
                         phone: false,
+                        isBirthday: widget.isBirthday,
+                        turningAge: widget.turningAge,
                       ),
                     ),
                     const SizedBox(width: 20),
@@ -1138,15 +1231,21 @@ class _GreetingIdentity extends StatelessWidget {
     required this.name,
     required this.role,
     required this.phone,
+    this.isBirthday = false,
+    this.turningAge,
   });
 
   final String name;
   final String role;
   final bool phone;
+  final bool isBirthday;
+  final int? turningAge;
 
   @override
   Widget build(BuildContext context) {
     final tone = _HomeTone.of(context);
+    final eyebrow = isBirthday ? 'Happy Birthday' : 'Welcome back';
+    final ageHint = isBirthday && turningAge != null ? ' · Turning $turningAge' : '';
     return Row(
       children: [
         ClipRRect(
@@ -1177,13 +1276,29 @@ class _GreetingIdentity extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Welcome back',
-                style: GoogleFonts.sourceSans3(
-                  color: tone.mute,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                children: [
+                  if (isBirthday) ...[
+                    const Icon(
+                      Icons.celebration_rounded,
+                      size: 15,
+                      color: _HomeC.gold,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      '$eyebrow$ageHint',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.sourceSans3(
+                        color: isBirthday ? _HomeC.gold : tone.mute,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 2),
               Text(
@@ -1199,21 +1314,46 @@ class _GreetingIdentity extends StatelessWidget {
               ),
               if (role.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _HomeC.brand,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    role.toUpperCase(),
-                    style: GoogleFonts.sourceSans3(
-                      color: _HomeC.goldSoft,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 10.5,
-                      letterSpacing: 1.2,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _HomeC.brand,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        role.toUpperCase(),
+                        style: GoogleFonts.sourceSans3(
+                          color: _HomeC.goldSoft,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 10.5,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (isBirthday)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F766E).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFF0F766E).withValues(alpha: 0.35)),
+                        ),
+                        child: Text(
+                          '🎂 HAPPY BIRTHDAY',
+                          style: GoogleFonts.sourceSans3(
+                            color: const Color(0xFF0F766E),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 10.5,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ],

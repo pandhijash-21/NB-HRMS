@@ -9,6 +9,7 @@ import 'package:file_picker/file_picker.dart';
 
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/network/app_config.dart';
+import '../../../../core/utils/open_url.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/domain/permissions.dart';
@@ -1903,6 +1904,14 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
     double maintenanceVal = 0.0;
     double otherChargesVal = 0.0;
 
+    // ERP project → tower → unit lists for dropdowns (editable fields still override values)
+    List<ErpProject> erpProjects = [];
+    List<ErpProjectTower> erpTowers = [];
+    List<ErpProjectUnit> erpUnits = [];
+    String? selectedProjectId = unitShown?['projectId']?.toString();
+    String? selectedTowerId = unitShown?['towerId']?.toString();
+    String? selectedUnitId = unitShown?['unitId']?.toString();
+
     // Attempt to fetch exact ERP unit configuration amounts from repository
     try {
       final repo = ref.read(projectRepositoryProvider);
@@ -1913,37 +1922,40 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
       final tId = unitShown?['towerId']?.toString();
       final tName = towerName.trim();
 
-      final projects = await repo.list();
+      erpProjects = await repo.list();
       ErpProject? matchedProj;
       if (pId != null && pId.isNotEmpty) {
-        matchedProj = projects.where((p) => p.id == pId).firstOrNull;
+        matchedProj = erpProjects.where((p) => p.id == pId).firstOrNull;
       }
       if (matchedProj == null && pName.isNotEmpty) {
-        matchedProj = projects.where((p) => p.name.toLowerCase() == pName.toLowerCase()).firstOrNull;
+        matchedProj = erpProjects.where((p) => p.name.toLowerCase() == pName.toLowerCase()).firstOrNull;
       }
-      matchedProj ??= projects.firstOrNull;
+      matchedProj ??= erpProjects.firstOrNull;
 
       if (matchedProj != null) {
+        selectedProjectId = matchedProj.id;
         projectName = matchedProj.name;
-        final towers = await repo.listTowers(matchedProj.id);
+        erpTowers = await repo.listTowers(matchedProj.id);
         ErpProjectTower? matchedTower;
         if (tId != null && tId.isNotEmpty) {
-          matchedTower = towers.where((t) => t.id == tId).firstOrNull;
+          matchedTower = erpTowers.where((t) => t.id == tId).firstOrNull;
         }
         if (matchedTower == null && tName.isNotEmpty) {
-          matchedTower = towers.where((t) => t.name.toLowerCase() == tName.toLowerCase()).firstOrNull;
+          matchedTower = erpTowers.where((t) => t.name.toLowerCase() == tName.toLowerCase()).firstOrNull;
         }
-        matchedTower ??= towers.firstOrNull;
+        matchedTower ??= erpTowers.firstOrNull;
 
         if (matchedTower != null) {
+          selectedTowerId = matchedTower.id;
           towerName = matchedTower.name;
           final fullTower = await repo.getTower(matchedProj.id, matchedTower.id);
+          erpUnits = fullTower.units;
           ErpProjectUnit? matchedUnit;
           if (uId != null && uId.isNotEmpty) {
-            matchedUnit = fullTower.units.where((u) => u.id == uId).firstOrNull;
+            matchedUnit = erpUnits.where((u) => u.id == uId).firstOrNull;
           }
           if (matchedUnit == null && uNo.isNotEmpty) {
-            matchedUnit = fullTower.units.where((u) => u.unitNo.toLowerCase() == uNo.toLowerCase()).firstOrNull;
+            matchedUnit = erpUnits.where((u) => u.unitNo.toLowerCase() == uNo.toLowerCase()).firstOrNull;
           }
 
           if (matchedUnit != null) {
@@ -1960,6 +1972,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
               if (completed == null) return;
               matchedUnit = completed;
             }
+            selectedUnitId = matchedUnit.id;
             unitNo = matchedUnit.unitNo;
             unitType = matchedUnit.unitTypeCode ?? (matchedUnit.isDuplex ? 'Duplex' : 'Apartment');
             if (matchedUnit.carpetArea != null && matchedUnit.carpetArea! > 0) {
@@ -2234,41 +2247,160 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                           ),
                           const SizedBox(height: 20),
 
-                          // SECTION 2: Unit Details
-                          _buildSectionHeader('2. Unit & Property Details (Editable)'),
+                          // SECTION 2: Unit Details — dropdowns from ERP projects
+                          _buildSectionHeader('2. Unit & Property Details (from Projects)'),
                           const SizedBox(height: 8),
+                          if (erpProjects.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                'No ERP projects found. Create a project first, then pick Project → Tower → Unit here.',
+                                style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                              ),
+                            ),
                           Row(
                             children: [
                               Expanded(
-                                child: TextField(
-                                  controller: projectCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedProjectId != null &&
+                                          erpProjects.any((p) => p.id == selectedProjectId)
+                                      ? selectedProjectId
+                                      : null,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
-                                    labelText: 'Project Name',
+                                    labelText: 'Project *',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
+                                  items: [
+                                    for (final p in erpProjects)
+                                      DropdownMenuItem(
+                                        value: p.id,
+                                        child: Text(
+                                          [
+                                            p.name,
+                                            if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                                          ].join(' '),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (id) async {
+                                    if (id == null) return;
+                                    final proj = erpProjects.where((p) => p.id == id).firstOrNull;
+                                    if (proj == null) return;
+                                    selectedProjectId = proj.id;
+                                    projectCtrl.text = proj.name;
+                                    selectedTowerId = null;
+                                    selectedUnitId = null;
+                                    towerCtrl.clear();
+                                    unitNoCtrl.clear();
+                                    erpTowers = [];
+                                    erpUnits = [];
+                                    setModalState(() {});
+                                    try {
+                                      final twrs = await ref
+                                          .read(projectRepositoryProvider)
+                                          .listTowers(proj.id);
+                                      erpTowers = twrs;
+                                      if (twrs.isNotEmpty) {
+                                        selectedTowerId = twrs.first.id;
+                                        towerCtrl.text = twrs.first.name;
+                                        final full = await ref
+                                            .read(projectRepositoryProvider)
+                                            .getTower(proj.id, twrs.first.id);
+                                        erpUnits = full.units;
+                                      }
+                                    } catch (_) {}
+                                    setModalState(() {});
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: TextField(
-                                  controller: towerCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedTowerId != null &&
+                                          erpTowers.any((t) => t.id == selectedTowerId)
+                                      ? selectedTowerId
+                                      : null,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
-                                    labelText: 'Tower / Wing',
+                                    labelText: 'Tower / Wing *',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
+                                  items: [
+                                    for (final t in erpTowers)
+                                      DropdownMenuItem(
+                                        value: t.id,
+                                        child: Text(t.name, overflow: TextOverflow.ellipsis),
+                                      ),
+                                  ],
+                                  onChanged: (id) async {
+                                    if (id == null || selectedProjectId == null) return;
+                                    final tower = erpTowers.where((t) => t.id == id).firstOrNull;
+                                    if (tower == null) return;
+                                    selectedTowerId = tower.id;
+                                    towerCtrl.text = tower.name;
+                                    selectedUnitId = null;
+                                    unitNoCtrl.clear();
+                                    erpUnits = [];
+                                    setModalState(() {});
+                                    try {
+                                      final full = await ref
+                                          .read(projectRepositoryProvider)
+                                          .getTower(selectedProjectId!, tower.id);
+                                      erpUnits = full.units;
+                                    } catch (_) {}
+                                    setModalState(() {});
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: TextField(
-                                  controller: unitNoCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedUnitId != null &&
+                                          erpUnits.any((u) => u.id == selectedUnitId)
+                                      ? selectedUnitId
+                                      : null,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
                                     labelText: 'Unit Number *',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
+                                  items: [
+                                    for (final u in erpUnits)
+                                      DropdownMenuItem(
+                                        value: u.id,
+                                        child: Text(
+                                          '${u.unitNo}${u.unitTypeCode != null ? ' · ${u.unitTypeCode}' : ''}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (id) {
+                                    if (id == null) return;
+                                    final unit = erpUnits.where((u) => u.id == id).firstOrNull;
+                                    if (unit == null) return;
+                                    selectedUnitId = unit.id;
+                                    unitNoCtrl.text = unit.unitNo;
+                                    unitTypeCtrl.text = unit.unitTypeCode ??
+                                        (unit.isDuplex ? 'Duplex' : 'Apartment');
+                                    carpetAreaCtrl.text = (unit.carpetArea ?? 0) > 0
+                                        ? unit.carpetArea!.toStringAsFixed(0)
+                                        : '';
+                                    superBuiltUpCtrl.text = (unit.superBuiltUp ?? 0) > 0
+                                        ? unit.superBuiltUp!.toStringAsFixed(0)
+                                        : '';
+                                    if ((unit.baseRate ?? 0) > 0) {
+                                      baseRateCtrl.text = unit.baseRate!.toStringAsFixed(0);
+                                    }
+                                    plcCtrl.text = (unit.plc ?? 0).toStringAsFixed(0);
+                                    frcCtrl.text = (unit.frc ?? 0).toStringAsFixed(0);
+                                    setModalState(() {});
+                                    recalculate(setModalState);
+                                  },
                                 ),
                               ),
                             ],
@@ -2280,7 +2412,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                                 child: TextField(
                                   controller: unitTypeCtrl,
                                   decoration: const InputDecoration(
-                                    labelText: 'Unit Type (e.g. 3 BHK)',
+                                    labelText: 'Unit Type (editable)',
                                     isDense: true,
                                     border: OutlineInputBorder(),
                                   ),
@@ -2626,6 +2758,17 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         ),
                         onPressed: () {
+                          if (selectedProjectId == null ||
+                              selectedTowerId == null ||
+                              selectedUnitId == null ||
+                              unitNoCtrl.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Select Project, Tower and Unit from the dropdowns'),
+                              ),
+                            );
+                            return;
+                          }
                           final proposalId = 'PROP-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
                           final rev = isRevision ? lead.proposals.length + 1 : 1;
 
@@ -2640,11 +2783,11 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             clientPhone: phoneCtrl.text.trim(),
                             clientEmail: emailCtrl.text.trim(),
                             clientAddress: addressCtrl.text.trim(),
-                            projectId: projectCtrl.text.trim(),
+                            projectId: selectedProjectId!,
                             projectName: projectCtrl.text.trim(),
-                            towerId: towerCtrl.text.trim(),
+                            towerId: selectedTowerId!,
                             towerName: towerCtrl.text.trim(),
-                            unitId: unitNoCtrl.text.trim(),
+                            unitId: selectedUnitId!,
                             unitNo: unitNoCtrl.text.trim(),
                             unitType: unitTypeCtrl.text.trim(),
                             floorNo: int.tryParse(unitNoCtrl.text.trim().replaceAll(RegExp(r'[^0-9]'), '')) ?? 1,
@@ -2699,8 +2842,11 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                             'Email': emailCtrl.text.trim(),
                             'Address': addressCtrl.text.trim(),
                             'unitShown': {
+                              'projectId': selectedProjectId,
                               'projectName': projectCtrl.text.trim(),
+                              'towerId': selectedTowerId,
                               'towerName': towerCtrl.text.trim(),
+                              'unitId': selectedUnitId,
                               'unitNo': unitNoCtrl.text.trim(),
                               'unitType': unitTypeCtrl.text.trim(),
                               'carpetArea': carpetAreaCtrl.text.trim(),
@@ -3120,7 +3266,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
   // ---------------------------------------------------------------------------
   void _handleQuickStatusChange(BuildContext context, CrmLead lead, String newStatus) {
     if (newStatus == 'CNR') {
-      _showCnrModal(context, lead);
+      _showCnrModal(context, lead, context.read<CrmLeadsBloc>().state.settings);
       return;
     }
     if (newStatus == 'FOLLOW_UP') {
@@ -3178,11 +3324,22 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
         );
   }
 
-  void _showCnrModal(BuildContext context, CrmLead lead) {
+  bool _isCnrOtherRemark(String value) {
+    final t = value.trim().toLowerCase();
+    return t == 'other' || t == 'others' || t.startsWith('other (');
+  }
+
+  void _showCnrModal(BuildContext context, CrmLead lead, CrmSettings? settings) {
     final tomorrow = DateTime.now().add(const Duration(hours: 24));
     DateTime selectedDate = tomorrow;
     TimeOfDay selectedTime = TimeOfDay.fromDateTime(tomorrow);
-    final remarkController = TextEditingController(text: 'CNR - Call Not Received. Auto rescheduled after 24 hours.');
+    final configuredRemarks = settings?.cnrRemarks ?? [];
+    final remarksOptions = configuredRemarks.isNotEmpty
+        ? configuredRemarks
+        : CrmSettings.defaultCnrRemarks;
+    String selectedRemark = remarksOptions.first;
+    final remarkController = TextEditingController();
+    String? remarkError;
 
     showDialog(
       context: context,
@@ -3193,6 +3350,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
             final isDark = Theme.of(ctx).brightness == Brightness.dark;
             final dateStr = DateFormat('yyyy-MM-dd').format(selectedDate);
             final timeStr = '${selectedTime.hour.toString().padLeft(2, '0')}:${selectedTime.minute.toString().padLeft(2, '0')}';
+            final isOther = _isCnrOtherRemark(selectedRemark);
 
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -3333,16 +3491,55 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         ),
                       ),
                       const SizedBox(height: 14),
-                      const Text('Remarks (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const Text('Remark *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: remarksOptions.contains(selectedRemark) ? selectedRemark : remarksOptions.first,
+                        decoration: InputDecoration(
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        items: remarksOptions
+                            .map((r) => DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setModalState(() {
+                              selectedRemark = val;
+                              remarkError = null;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          const Text('Additional note', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          if (isOther) ...[
+                            const SizedBox(width: 6),
+                            const Text('(Mandatory for Other)', style: TextStyle(fontSize: 11, color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                          ] else ...[
+                            const SizedBox(width: 6),
+                            const Text('(Optional)', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       TextField(
                         controller: remarkController,
                         maxLines: 2,
                         decoration: InputDecoration(
-                          hintText: 'Add remark for this reschedule...',
+                          hintText: isOther ? 'Please specify the CNR reason...' : 'Optional extra note...',
+                          errorText: remarkError,
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         ),
+                        onChanged: (_) {
+                          if (remarkError != null) {
+                            setModalState(() => remarkError = null);
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -3360,9 +3557,18 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: () {
-                    final remarks = remarkController.text.trim().isNotEmpty
-                        ? remarkController.text.trim()
-                        : 'CNR - Call Not Received. Auto rescheduled after 24 hours.';
+                    final detail = remarkController.text.trim();
+                    if (isOther && detail.isEmpty) {
+                      setModalState(() {
+                        remarkError = 'Please specify the CNR reason.';
+                      });
+                      return;
+                    }
+                    final remarks = isOther
+                        ? 'CNR: $selectedRemark — $detail'
+                        : (detail.isEmpty
+                            ? 'CNR: $selectedRemark'
+                            : 'CNR: $selectedRemark — $detail');
                     Navigator.pop(dialogCtx);
                     context.read<CrmLeadsBloc>().add(
                           CrmLeadsLeadStatusUpdated(
@@ -5003,6 +5209,12 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                        label: const Text('Booking Form PDF'),
+                        onPressed: () => _downloadBookingFormPdf(context),
+                      ),
                     ] else if (isExpired) ...[
                       // If expired, show status as expired
                       Container(
@@ -5207,7 +5419,33 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
     );
   }
 
-  // Confirm Booking / Finalize Deal — requires selecting a payment term
+  Future<void> _downloadBookingFormPdf(BuildContext context) async {
+    try {
+      final bytes = await context.read<CrmRepository>().downloadBookingFormPdf(widget.lead.id);
+      final unit = widget.lead.customFields['bookedProposalSnapshot'] is Map
+          ? (widget.lead.customFields['bookedProposalSnapshot'] as Map)['unitNo']?.toString() ?? 'unit'
+          : 'unit';
+      await downloadBytes(
+        bytes,
+        'BookingForm_${unit.replaceAll(RegExp(r'[^\w.-]+'), '_')}.pdf',
+        mimeType: 'application/pdf',
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Booking form PDF downloaded'),
+          backgroundColor: Color(0xFF16A34A),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Booking form failed: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  // Confirm Booking / Finalize Deal — payment term + co-applicant / broker / token / form meta
   Future<void> _handleConfirmBooking(BuildContext context, CrmProposal proposal) async {
     List<CrmPaymentTermTemplate> templates =
         List<CrmPaymentTermTemplate>.from(
@@ -5231,50 +5469,138 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
       return;
     }
 
-    CrmPaymentTermTemplate? selected = templates.first;
     final currency = NumberFormat('#,##,###.##');
+    final unitValue = proposal.unitAgreementValue;
+    final chargeBreakdown = proposal.buildChargeBreakdown();
+    final taxesSub = (chargeBreakdown['taxesSubtotal'] as num?)?.toDouble() ?? 0;
+    final maintSub = (chargeBreakdown['maintenanceSubtotal'] as num?)?.toDouble() ?? 0;
+    final otherSub = (chargeBreakdown['otherChargesSubtotal'] as num?)?.toDouble() ?? 0;
 
-    showDialog(
+    final leadSource = (widget.lead.customFields['lead_source_type'] ??
+            widget.lead.customFields['Source'] ??
+            widget.lead.customFields['source'] ??
+            '')
+        .toString()
+        .trim();
+    final isChannelPartner = leadSource.toLowerCase().contains('channel partner') ||
+        leadSource.toLowerCase() == 'cp';
+    final isReference = leadSource.toLowerCase().contains('reference') ||
+        leadSource.toLowerCase().contains('referral');
+
+    CrmPaymentTermTemplate? selected = templates.first;
+    var hasCoApplicant = false;
+    final coNameCtrl = TextEditingController();
+    final coEmailCtrl = TextEditingController();
+    final coPhoneCtrl = TextEditingController();
+
+    final brokerFirmCtrl = TextEditingController(
+      text: widget.lead.channelPartnerName ??
+          widget.lead.customFields['channelPartnerName']?.toString() ??
+          '',
+    );
+    final brokerPersonCtrl = TextEditingController(
+      text: widget.lead.customFields['channelPartnerPerson']?.toString() ??
+          widget.lead.customFields['channelPartnerAuthorizedPerson']?.toString() ??
+          '',
+    );
+    final brokerEmailCtrl = TextEditingController(
+      text: widget.lead.customFields['channelPartnerEmail']?.toString() ?? '',
+    );
+    final brokerPhoneCtrl = TextEditingController(
+      text: widget.lead.customFields['channelPartnerPhone']?.toString() ??
+          widget.lead.customFields['channel_partner_phone']?.toString() ??
+          '',
+    );
+
+    var tokenModeChoice = 'PAID'; // PAID | PROMISED
+    final tokenAmountCtrl = TextEditingController();
+    var tokenPayMode = 'UPI';
+    final tokenRefCtrl = TextEditingController();
+    final tokenNoteCtrl = TextEditingController();
+    DateTime? tokenPromisedDate;
+
+    final companyCtrl = TextEditingController(text: 'NB INFRA PROJECTS LIMITED');
+    final projectAddressCtrl = TextEditingController(
+      text: proposal.projectName.isNotEmpty
+          ? '${proposal.projectName}${proposal.towerName.isNotEmpty ? ', ${proposal.towerName}' : ''}'
+          : '',
+    );
+    final reraCtrl = TextEditingController();
+    final regularBeneficiaryCtrl = TextEditingController();
+    final regularBankCtrl = TextEditingController(text: 'INDIAN BANK');
+    final regularBranchCtrl = TextEditingController(text: 'PALDI');
+    final regularIfscCtrl = TextEditingController(text: 'IDIB000P009');
+    final regularAccountCtrl = TextEditingController();
+    final gstBeneficiaryCtrl = TextEditingController();
+    final gstBankCtrl = TextEditingController(text: 'INDIAN BANK');
+    final gstBranchCtrl = TextEditingController(text: 'PALDI');
+    final gstIfscCtrl = TextEditingController(text: 'IDIB000P009');
+    final gstAccountCtrl = TextEditingController();
+
+    // Prefill bank labels from project name when possible
+    if (proposal.projectName.isNotEmpty) {
+      regularBeneficiaryCtrl.text =
+          'NB INFRA PROJECTS LTD ${proposal.projectName.toUpperCase()} RERA COLLECTION A/C';
+      gstBeneficiaryCtrl.text =
+          'NB INFRA PROJECTS LTD ${proposal.projectName.toUpperCase()} RERA TRANS A/C';
+    }
+
+    InputDecoration dense(String label) => InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          isDense: true,
+        );
+
+    Widget sectionLabel(String t) => Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 8),
+          child: Text(t, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        );
+
+    await showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          final schedule = selected?.toPaymentSchedule(proposal.grandTotal) ?? [];
+          final schedule = selected?.toPaymentSchedule(unitValue) ?? [];
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Row(
               children: [
                 Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A)),
                 SizedBox(width: 8),
-                Expanded(child: Text('Select Payment Term & Finalize Deal')),
+                Expanded(child: Text('Confirm Booking & Finalize Deal')),
               ],
             ),
             content: SizedBox(
-              width: 480,
+              width: 560,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Unit #${proposal.unitNo} · ${proposal.projectName}'),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
+                    Text('Customer: ${proposal.clientName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    if (leadSource.isNotEmpty)
+                      Text('Approach: $leadSource${isReference && (widget.lead.referenceName ?? '').isNotEmpty ? ' · ${widget.lead.referenceName}' : ''}'),
+                    const SizedBox(height: 8),
                     Text(
-                      'Customer: ${proposal.clientName}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      'Agreed Value: ₹ ${currency.format(proposal.grandTotal)}',
+                      'Unit agreement value (plan base): ₹ ${currency.format(unitValue)}',
                       style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF16A34A)),
                     ),
-                    const SizedBox(height: 16),
-                    const Text('Payment Term *', style: TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 6),
+                    Text(
+                      'Taxes ₹ ${currency.format(taxesSub)} · Maintenance ₹ ${currency.format(maintSub)} · Other ₹ ${currency.format(otherSub)}',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    Text(
+                      'Overall (unit + charges): ₹ ${currency.format(unitValue + taxesSub + maintSub + otherSub)}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    sectionLabel('Payment Term *'),
                     DropdownButtonFormField<String>(
                       value: selected?.id,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
+                      decoration: dense('Payment term'),
                       items: templates
                           .map(
                             (t) => DropdownMenuItem(
@@ -5289,16 +5615,16 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                         });
                       },
                     ),
-                    const SizedBox(height: 14),
                     if (selected != null) ...[
-                      Text(
-                        'Installment schedule (${selected!.name})',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                      ),
                       const SizedBox(height: 8),
+                      Text(
+                        'Installments on unit value only (${selected!.name})',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
                       ...schedule.map((row) {
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.only(bottom: 4),
                           child: Row(
                             children: [
                               Expanded(
@@ -5306,14 +5632,11 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                                 child: Text(row['name']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
                               ),
                               SizedBox(
-                                width: 56,
-                                child: Text(
-                                  '${row['percentage']}%',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                                ),
+                                width: 48,
+                                child: Text('${row['percentage']}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                               ),
                               Expanded(
-                                child: Text(row['timing']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                                child: Text(row['timing']?.toString() ?? '', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                               ),
                               SizedBox(
                                 width: 100,
@@ -5328,10 +5651,135 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                         );
                       }),
                     ],
+                    sectionLabel('Co-applicant'),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Has co-applicant?', style: TextStyle(fontSize: 13)),
+                      value: hasCoApplicant,
+                      onChanged: (v) => setDlg(() => hasCoApplicant = v),
+                    ),
+                    if (hasCoApplicant) ...[
+                      TextField(controller: coNameCtrl, decoration: dense('Co-applicant Name *')),
+                      const SizedBox(height: 8),
+                      TextField(controller: coEmailCtrl, decoration: dense('Co-applicant Email')),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: coPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: dense('Co-applicant Contact'),
+                      ),
+                    ],
+                    if (isChannelPartner) ...[
+                      sectionLabel('Broker / Channel Partner Details *'),
+                      TextField(controller: brokerFirmCtrl, decoration: dense('Firm Name *')),
+                      const SizedBox(height: 8),
+                      TextField(controller: brokerPersonCtrl, decoration: dense('Authorized Person Name *')),
+                      const SizedBox(height: 8),
+                      TextField(controller: brokerEmailCtrl, decoration: dense('Email')),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: brokerPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: dense('Contact No *'),
+                      ),
+                    ],
+                    sectionLabel('Booking Token *'),
+                    TextField(
+                      controller: tokenAmountCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                      decoration: dense('Token amount (₹) *'),
+                    ),
                     const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Paid now'),
+                          selected: tokenModeChoice == 'PAID',
+                          onSelected: (_) => setDlg(() => tokenModeChoice = 'PAID'),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('Promised date'),
+                          selected: tokenModeChoice == 'PROMISED',
+                          onSelected: (_) => setDlg(() => tokenModeChoice = 'PROMISED'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (tokenModeChoice == 'PAID') ...[
+                      DropdownButtonFormField<String>(
+                        value: tokenPayMode,
+                        decoration: dense('Payment mode *'),
+                        items: const [
+                          DropdownMenuItem(value: 'CASH', child: Text('Cash')),
+                          DropdownMenuItem(value: 'CHEQUE', child: Text('Cheque')),
+                          DropdownMenuItem(value: 'DD', child: Text('Demand Draft (DD)')),
+                          DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                          DropdownMenuItem(value: 'NEFT', child: Text('NEFT')),
+                          DropdownMenuItem(value: 'RTGS', child: Text('RTGS')),
+                          DropdownMenuItem(value: 'CARD', child: Text('Card')),
+                          DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                        ],
+                        onChanged: (v) => setDlg(() => tokenPayMode = v ?? tokenPayMode),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(controller: tokenRefCtrl, decoration: dense('Reference / UTR / Cheque no.')),
+                      const SizedBox(height: 8),
+                      TextField(controller: tokenNoteCtrl, decoration: dense('Note (optional)')),
+                    ] else ...[
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.event),
+                        label: Text(
+                          tokenPromisedDate == null
+                              ? 'Select promised date *'
+                              : DateFormat('dd MMM yyyy').format(tokenPromisedDate!),
+                        ),
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: DateTime.now().add(const Duration(days: 1)),
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 365)),
+                          );
+                          if (picked != null) setDlg(() => tokenPromisedDate = picked);
+                        },
+                      ),
+                    ],
+                    sectionLabel('Booking Form Header / Bank Details'),
+                    TextField(controller: companyCtrl, decoration: dense('Company name *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: projectAddressCtrl, maxLines: 2, decoration: dense('Project address *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: reraCtrl, decoration: dense('RERA No *')),
+                    const SizedBox(height: 10),
+                    const Text('Regular collection A/C', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    TextField(controller: regularBeneficiaryCtrl, decoration: dense('Beneficiary *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: regularBankCtrl, decoration: dense('Bank *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: regularBranchCtrl, decoration: dense('Branch *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: regularIfscCtrl, decoration: dense('IFSC *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: regularAccountCtrl, decoration: dense('Account No *')),
+                    const SizedBox(height: 10),
+                    const Text('GST charges A/C', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    TextField(controller: gstBeneficiaryCtrl, decoration: dense('Beneficiary *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: gstBankCtrl, decoration: dense('Bank *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: gstBranchCtrl, decoration: dense('Branch *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: gstIfscCtrl, decoration: dense('IFSC *')),
+                    const SizedBox(height: 8),
+                    TextField(controller: gstAccountCtrl, decoration: dense('Account No *')),
+                    const SizedBox(height: 10),
                     const Text(
-                      'Selecting a payment term finalizes the deal and confirms the booking.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      'Plan % applies only to unit agreement value. Taxes, maintenance and other charges are tracked separately in Post Sales.',
+                      style: TextStyle(fontSize: 11, color: Colors.grey),
                     ),
                   ],
                 ),
@@ -5347,6 +5795,49 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                 onPressed: selected == null || !selected!.isValidTotal
                     ? null
                     : () {
+                        String? err;
+                        if (hasCoApplicant && coNameCtrl.text.trim().isEmpty) {
+                          err = 'Enter co-applicant name';
+                        } else if (isChannelPartner) {
+                          if (brokerFirmCtrl.text.trim().isEmpty) {
+                            err = 'Enter broker firm name';
+                          } else if (brokerPersonCtrl.text.trim().isEmpty) {
+                            err = 'Enter authorized person name';
+                          } else if (brokerPhoneCtrl.text.trim().isEmpty) {
+                            err = 'Enter broker contact number';
+                          }
+                        }
+                        final tokenAmt = double.tryParse(tokenAmountCtrl.text.trim()) ?? 0;
+                        if (err == null && tokenAmt <= 0) err = 'Enter booking token amount';
+                        if (err == null && tokenModeChoice == 'PROMISED' && tokenPromisedDate == null) {
+                          err = 'Select promised date for token';
+                        }
+                        if (err == null && tokenModeChoice == 'PAID' &&
+                            (tokenPayMode == 'CHEQUE' || tokenPayMode == 'DD') &&
+                            tokenRefCtrl.text.trim().isEmpty) {
+                          err = '${tokenPayMode == 'CHEQUE' ? 'Cheque' : 'DD'} number is required';
+                        }
+                        if (err == null && companyCtrl.text.trim().isEmpty) err = 'Enter company name';
+                        if (err == null && projectAddressCtrl.text.trim().isEmpty) err = 'Enter project address';
+                        if (err == null && reraCtrl.text.trim().isEmpty) err = 'Enter RERA number';
+                        if (err == null && regularBeneficiaryCtrl.text.trim().isEmpty) err = 'Enter regular beneficiary';
+                        if (err == null && regularBankCtrl.text.trim().isEmpty) err = 'Enter regular bank name';
+                        if (err == null && regularBranchCtrl.text.trim().isEmpty) err = 'Enter regular branch';
+                        if (err == null && regularIfscCtrl.text.trim().isEmpty) err = 'Enter regular IFSC';
+                        if (err == null && regularAccountCtrl.text.trim().isEmpty) err = 'Enter regular account number';
+                        if (err == null && gstBeneficiaryCtrl.text.trim().isEmpty) err = 'Enter GST beneficiary';
+                        if (err == null && gstBankCtrl.text.trim().isEmpty) err = 'Enter GST bank name';
+                        if (err == null && gstBranchCtrl.text.trim().isEmpty) err = 'Enter GST branch';
+                        if (err == null && gstIfscCtrl.text.trim().isEmpty) err = 'Enter GST IFSC';
+                        if (err == null && gstAccountCtrl.text.trim().isEmpty) err = 'Enter GST account number';
+
+                        if (err != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(err), backgroundColor: Colors.red),
+                          );
+                          return;
+                        }
+
                         final term = selected!;
                         Navigator.pop(ctx);
 
@@ -5354,10 +5845,124 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                         final currentUserName = authState.user?.name ?? 'Sales Manager';
                         final currentUserId = authState.user?.employeeId;
                         final bookingAt = DateTime.now();
-                        final paymentSchedule = term.toPaymentSchedule(
-                          proposal.grandTotal,
+                        var paymentSchedule = term.toPaymentSchedule(
+                          unitValue,
                           bookingDate: bookingAt,
                         );
+
+                        Map<String, dynamic>? tokenLedgerEntry;
+                        Map<String, dynamic> bookingToken = {
+                          'amount': tokenAmt,
+                          'status': tokenModeChoice,
+                        };
+
+                        if (tokenModeChoice == 'PAID' && paymentSchedule.isNotEmpty) {
+                          final row = Map<String, dynamic>.from(paymentSchedule.first);
+                          final dueAmount = (row['amount'] as num?)?.toDouble() ?? 0;
+                          final paid = double.parse(
+                            (((row['paidAmount'] as num?)?.toDouble() ?? 0) + tokenAmt).toStringAsFixed(2),
+                          );
+                          final balance = double.parse(
+                            (dueAmount - paid < 0 ? 0 : dueAmount - paid).toStringAsFixed(2),
+                          );
+                          String status = 'PENDING';
+                          if (paid <= 0) {
+                            status = 'PENDING';
+                          } else if (balance <= 0.009) {
+                            status = 'PAID';
+                          } else {
+                            status = 'PARTIAL';
+                          }
+                          row['paidAmount'] = paid;
+                          row['balance'] = balance;
+                          row['status'] = status;
+                          paymentSchedule = [row, ...paymentSchedule.skip(1)];
+
+                          final runningAfter = double.parse(
+                            (unitValue - paid < 0 ? 0 : unitValue - paid).toStringAsFixed(2),
+                          );
+                          tokenLedgerEntry = {
+                            'id': 'pay_${bookingAt.millisecondsSinceEpoch}_token',
+                            'category': 'UNIT',
+                            'installmentSeq': row['seq'] ?? 1,
+                            'installmentName': row['name']?.toString() ?? 'Booking Amount',
+                            'amount': tokenAmt,
+                            'mode': tokenPayMode,
+                            'reference': tokenRefCtrl.text.trim(),
+                            'note': tokenNoteCtrl.text.trim().isNotEmpty
+                                ? tokenNoteCtrl.text.trim()
+                                : 'Booking token',
+                            'proofUrl': null,
+                            'proofFileName': null,
+                            'paidAt': bookingAt.toIso8601String(),
+                            'recordedAt': bookingAt.toIso8601String(),
+                            'recordedById': currentUserId,
+                            'recordedByName': currentUserName,
+                            'runningBalanceAfter': runningAfter,
+                            'isBookingToken': true,
+                          };
+                          bookingToken = {
+                            ...bookingToken,
+                            'mode': tokenPayMode,
+                            'reference': tokenRefCtrl.text.trim(),
+                            'note': tokenNoteCtrl.text.trim(),
+                            'paidAt': bookingAt.toIso8601String(),
+                            'ledgerEntryId': tokenLedgerEntry['id'],
+                          };
+                        } else if (tokenModeChoice == 'PROMISED') {
+                          bookingToken = {
+                            ...bookingToken,
+                            'promisedDate':
+                                '${tokenPromisedDate!.year.toString().padLeft(4, '0')}-${tokenPromisedDate!.month.toString().padLeft(2, '0')}-${tokenPromisedDate!.day.toString().padLeft(2, '0')}',
+                          };
+                        }
+
+                        final coApplicant = hasCoApplicant
+                            ? {
+                                'name': coNameCtrl.text.trim(),
+                                'email': coEmailCtrl.text.trim(),
+                                'phone': coPhoneCtrl.text.trim(),
+                              }
+                            : null;
+
+                        final brokerDetails = isChannelPartner
+                            ? {
+                                'firmName': brokerFirmCtrl.text.trim(),
+                                'authorizedPersonName': brokerPersonCtrl.text.trim(),
+                                'email': brokerEmailCtrl.text.trim(),
+                                'contactNo': brokerPhoneCtrl.text.trim(),
+                              }
+                            : null;
+
+                        final bookingFormMeta = {
+                          'companyName': companyCtrl.text.trim(),
+                          'projectName': proposal.projectName,
+                          'projectAddress': projectAddressCtrl.text.trim(),
+                          'reraNo': reraCtrl.text.trim(),
+                          'projectType': 'Apartment',
+                          'flatType': proposal.unitType,
+                          'tower': proposal.towerName,
+                          'unitNumber': proposal.unitNo,
+                          'floor': proposal.floorNo.toString(),
+                          'regularBank': {
+                            'beneficiary': regularBeneficiaryCtrl.text.trim(),
+                            'bankName': regularBankCtrl.text.trim(),
+                            'branchName': regularBranchCtrl.text.trim(),
+                            'ifsc': regularIfscCtrl.text.trim(),
+                            'accountNo': regularAccountCtrl.text.trim(),
+                          },
+                          'gstBank': {
+                            'beneficiary': gstBeneficiaryCtrl.text.trim(),
+                            'bankName': gstBankCtrl.text.trim(),
+                            'branchName': gstBranchCtrl.text.trim(),
+                            'ifsc': gstIfscCtrl.text.trim(),
+                            'accountNo': gstAccountCtrl.text.trim(),
+                          },
+                        };
+
+                        final paymentLedger = <dynamic>[
+                          if (tokenLedgerEntry != null) tokenLedgerEntry,
+                        ];
 
                         final updatedProposals = widget.lead.proposals.map((p) {
                           if (p.id != proposal.id) return p.toJson();
@@ -5367,19 +5972,24 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                           json['paymentTermTemplateId'] = term.id;
                           json['paymentTermTemplateName'] = term.name;
                           json['bookingConfirmedAt'] = bookingAt.toIso8601String();
+                          json['unitAgreementValue'] = unitValue;
                           return json;
                         }).toList();
 
-                        final bookedProposalJson = updatedProposals.firstWhere(
-                          (p) => p['id'] == proposal.id,
-                          orElse: () => proposal.toJson(),
+                        final bookedProposalJson = Map<String, dynamic>.from(
+                          updatedProposals.firstWhere(
+                            (p) => p['id'] == proposal.id,
+                            orElse: () => proposal.toJson(),
+                          ),
                         );
+                        bookedProposalJson['unitAgreementValue'] = unitValue;
+                        bookedProposalJson['chargeBreakdown'] = chargeBreakdown;
 
                         final log = CrmCustomerLog(
                           id: 'LOG-${DateTime.now().millisecondsSinceEpoch}',
                           title: 'Deal Finalized → Post Sales: Unit ${proposal.unitNo}',
                           description:
-                              'Deal finalized with payment term "${term.name}" for Unit #${proposal.unitNo} (${proposal.projectName}) at ₹ ${currency.format(proposal.grandTotal)} by $currentUserName. Handed to Post Sales with payment schedule.',
+                              'Deal finalized with payment term "${term.name}" for Unit #${proposal.unitNo} (${proposal.projectName}). Unit value ₹ ${currency.format(unitValue)}; token ₹ ${currency.format(tokenAmt)} (${tokenModeChoice == 'PAID' ? 'paid' : 'promised'}). Handed to Post Sales.',
                           type: 'STATUS_CHANGE',
                           timestamp: bookingAt,
                           performedByName: currentUserName,
@@ -5388,6 +5998,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                             'paymentTermTemplateId': term.id,
                             'paymentTermTemplateName': term.name,
                             'paymentSchedule': paymentSchedule,
+                            'unitAgreementValue': unitValue,
                             'postSalesHandoff': true,
                           },
                         );
@@ -5413,9 +6024,14 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                                   'postSalesAssigneeId': widget.lead.assignedToId,
                                   'bookedProposalId': proposal.id,
                                   'bookedProposalSnapshot': bookedProposalJson,
-                                  'paymentLedger': widget.lead.customFields['paymentLedger'] is List
-                                      ? widget.lead.customFields['paymentLedger']
-                                      : <dynamic>[],
+                                  'paymentLedger': paymentLedger,
+                                  'unitAgreementValue': unitValue,
+                                  'chargeBreakdown': chargeBreakdown,
+                                  'bookingToken': bookingToken,
+                                  'bookingFormMeta': bookingFormMeta,
+                                  if (coApplicant != null) 'coApplicant': coApplicant,
+                                  if (brokerDetails != null) 'brokerDetails': brokerDetails,
+                                  'leadApproach': leadSource.isNotEmpty ? leadSource : null,
                                 },
                               }),
                             );
@@ -5425,7 +6041,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Deal finalized for Unit #${proposal.unitNo} with ${term.name}',
+                              'Deal finalized for Unit #${proposal.unitNo} with ${term.name}. Download booking form from Post Sales.',
                             ),
                             backgroundColor: const Color(0xFF16A34A),
                           ),
@@ -5907,7 +6523,13 @@ class _ErpSelectUnitDialogState extends ConsumerState<_ErpSelectUnitDialog> {
                       items: _projects
                           .map((p) => DropdownMenuItem(
                                 value: p,
-                                child: Text('${p.name} (Project #${p.projectNo})'),
+                                child: Text(
+                                  [
+                                    p.name,
+                                    if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                                    '(#${p.projectNo})',
+                                  ].join(' '),
+                                ),
                               ))
                           .toList(),
                       onChanged: (val) {

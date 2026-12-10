@@ -106,6 +106,25 @@ EOF
 
 echo "==> Deploy SHA: $SHA"
 
+# Ensure logo assets exist in the Docker build context (never fail COPY / image seed).
+mkdir -p "$ROOT/backend/assets" "$ROOT/backend/src/assets"
+if [ ! -f "$ROOT/backend/src/assets/nb-logo.png" ]; then
+  if [ -f "$ROOT/backend/assets/nb-logo.png" ]; then
+    cp -f "$ROOT/backend/assets/nb-logo.png" "$ROOT/backend/src/assets/nb-logo.png"
+  elif [ -f "$ROOT/deploy/frontend/nb-logo.png" ]; then
+    cp -f "$ROOT/deploy/frontend/nb-logo.png" "$ROOT/backend/src/assets/nb-logo.png"
+    cp -f "$ROOT/deploy/frontend/nb-logo.png" "$ROOT/backend/assets/nb-logo.png"
+  else
+    echo "WARNING: nb-logo.png missing — creating placeholder so Docker build can proceed"
+    touch "$ROOT/backend/src/assets/.keep"
+    touch "$ROOT/backend/assets/.keep"
+  fi
+fi
+if [ -f "$ROOT/backend/src/assets/nb-logo.png" ] && [ ! -f "$ROOT/backend/assets/nb-logo.png" ]; then
+  cp -f "$ROOT/backend/src/assets/nb-logo.png" "$ROOT/backend/assets/nb-logo.png"
+fi
+ls -la "$ROOT/backend/src/assets" "$ROOT/backend/assets" || true
+
 # Remember currently running backend image for rollback (before rebuild)
 if docker inspect --format='{{.Image}}' nb-crm-backend-1 >/dev/null 2>&1; then
   docker inspect --format='{{.Image}}' nb-crm-backend-1 > "$PREV_IMAGE_FILE"

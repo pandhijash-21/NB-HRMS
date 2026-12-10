@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../middleware/auth';
-import { requirePermission } from '../../middleware/rbac';
+import { requireAnyAction, requireAnyPermission, requirePermission } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { prisma } from '../../config/prisma';
 import { purchaseService } from './purchase.service';
 import { quotationService } from './quotation.service';
+import { previewNextPrNumber } from './purchase-sequence';
 import { vendorPortalAdminRouter } from './vendor-portal.routes';
 
 export const purchaseRouter = Router();
@@ -38,38 +39,73 @@ purchaseRouter.patch('/settings', requireAuth, requirePermission('PURCHASE', 'WR
 });
 
 // List / get
-purchaseRouter.get('/requests', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const status = String(req.query.status ?? '') || undefined;
-    const mine = String(req.query.mine ?? '') === 'true';
-    const pendingForMe = String(req.query.pendingForMe ?? '') === 'true';
-    const employeeId = await resolveEmployeeId(req.user?.id);
+purchaseRouter.get(
+  '/requests',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const status = String(req.query.status ?? '') || undefined;
+      const mine = String(req.query.mine ?? '') === 'true';
+      const pendingForMe = String(req.query.pendingForMe ?? '') === 'true';
+      const employeeId = await resolveEmployeeId(req.user?.id);
 
-    // STORE or PURCHASE read
-    const canStore = true; // gated below loosely; prefer either permission
-    void canStore;
+      return res.json(
+        ok(
+          await purchaseService.list({
+            status,
+            approverEmployeeId: pendingForMe ? employeeId : undefined,
+            requestedByEmployeeId: mine ? employeeId : undefined,
+          }),
+        ),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
-    return res.json(
-      ok(
-        await purchaseService.list({
-          status,
-          approverEmployeeId: pendingForMe ? employeeId : undefined,
-          requestedByEmployeeId: mine ? employeeId : undefined,
-        }),
-      ),
-    );
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+/** Peek next PR number for New PR form (does not consume sequence). */
+purchaseRouter.get(
+  '/requests/preview-number',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const projectId = String(req.query.projectId ?? '').trim();
+      if (!projectId) return res.status(400).json(fail('projectId is required'));
+      const dateRaw = String(req.query.date ?? '').trim();
+      const docDate = dateRaw ? new Date(dateRaw) : new Date();
+      if (Number.isNaN(docDate.getTime())) {
+        return res.status(400).json(fail('Invalid date'));
+      }
+      const settings = await purchaseService.getSettings();
+      const preview = await previewNextPrNumber(
+        projectId,
+        docDate,
+        settings.fyStartMonth ?? 4,
+        settings.fyStartDay ?? 1,
+        settings.docSequenceStart ?? 1,
+      );
+      return res.json(ok(preview));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
-purchaseRouter.get('/requests/:id', requireAuth, async (req: Request, res: Response) => {
-  try {
-    return res.json(ok(await purchaseService.getById(p(req.params.id))));
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+purchaseRouter.get(
+  '/requests/:id',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.getById(p(req.params.id))));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
 purchaseRouter.post('/requests', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
   try {
@@ -103,25 +139,35 @@ purchaseRouter.post('/requests/:id/submit', requireAuth, requirePermission('STOR
   }
 });
 
-purchaseRouter.post('/requests/:id/approve', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const employeeId = await resolveEmployeeId(req.user?.id);
-    return res.json(ok(await purchaseService.approve(p(req.params.id), employeeId)));
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+purchaseRouter.post(
+  '/requests/:id/approve',
+  requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = await resolveEmployeeId(req.user?.id);
+      return res.json(ok(await purchaseService.approve(p(req.params.id), employeeId)));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
-purchaseRouter.post('/requests/:id/reject', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const employeeId = await resolveEmployeeId(req.user?.id);
-    return res.json(
-      ok(await purchaseService.reject(p(req.params.id), (req.body as { reason?: string })?.reason, employeeId)),
-    );
-  } catch (e: unknown) {
-    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
-  }
-});
+purchaseRouter.post(
+  '/requests/:id/reject',
+  requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = await resolveEmployeeId(req.user?.id);
+      return res.json(
+        ok(await purchaseService.reject(p(req.params.id), (req.body as { reason?: string })?.reason, employeeId)),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
 
 purchaseRouter.delete('/requests/:id', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
   try {
@@ -231,13 +277,29 @@ purchaseRouter.post(
   },
 );
 
+purchaseRouter.get(
+  '/employees-for-store-contact',
+  requireAuth,
+  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  async (_req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.listEmployeesForStoreContact()));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
 purchaseRouter.post(
   '/quotations/:id/select',
   requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);
-      return res.json(ok(await quotationService.selectAndCreatePo(p(req.params.id), employeeId)));
+      return res.json(
+        ok(await quotationService.selectAndCreatePo(p(req.params.id), employeeId, req.body ?? {})),
+      );
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
     }
@@ -274,6 +336,44 @@ purchaseRouter.get(
       return res.send(buffer);
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to export CS'));
+    }
+  },
+);
+
+purchaseRouter.get(
+  '/requests/:id/comparison/export.pdf',
+  requireAuth,
+  requirePermission('PURCHASE', 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const { buffer, fileName } = await purchaseService.exportComparisonSheetPdf(p(req.params.id));
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.send(buffer);
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to export CS PDF'));
+    }
+  },
+);
+
+/** Direct PO by approving manager — full vendor-link commercial fields; auto OPEN. */
+purchaseRouter.post(
+  '/orders/direct',
+  requireAuth,
+  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = await resolveEmployeeId(req.user?.id);
+      return res.status(201).json(
+        ok(
+          await quotationService.createDirectPurchaseOrder(req.body ?? {}, {
+            userId: req.user?.id,
+            employeeId,
+          }),
+        ),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
     }
   },
 );

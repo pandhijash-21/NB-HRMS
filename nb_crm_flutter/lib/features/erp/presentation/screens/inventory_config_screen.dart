@@ -162,6 +162,17 @@ class _InventoryFormDialogState extends State<_InventoryFormDialog> {
     _unitCode = e?.unitCode;
     _sizeCode = e?.sizeCode ?? e?.size;
     _imageUrl = e?.imageUrl;
+    if (e == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadNextCode());
+    }
+  }
+
+  Future<void> _loadNextCode() async {
+    try {
+      final code = await context.read<BoqRepository>().nextMaterialItemCode();
+      if (!mounted || _codeCtrl.text.trim().isNotEmpty) return;
+      setState(() => _codeCtrl.text = code);
+    } catch (_) {}
   }
 
   @override
@@ -243,7 +254,14 @@ class _InventoryFormDialogState extends State<_InventoryFormDialog> {
             children: [
               TextField(
                 controller: _codeCtrl,
-                decoration: const InputDecoration(labelText: 'Item Code', border: OutlineInputBorder()),
+                readOnly: widget.existing == null,
+                decoration: InputDecoration(
+                  labelText: widget.existing == null ? 'Item Code (auto)' : 'Item Code',
+                  helperText: widget.existing == null
+                      ? 'Auto from last serial — assigned on create'
+                      : null,
+                  border: const OutlineInputBorder(),
+                ),
               ),
               const SizedBox(height: 10),
               lookupNullableDropdown(

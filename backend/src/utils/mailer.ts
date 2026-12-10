@@ -1,5 +1,49 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import nodemailer from 'nodemailer';
 import { env } from '../config/env';
+
+const BIRTHDAY_LOGO_CID = 'nb-logo@nb-crm';
+
+function resolveNbLogoPath(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'assets/nb-logo.png'),
+    path.resolve(__dirname, '../../assets/nb-logo.png'),
+    path.resolve(__dirname, '../../../assets/nb-logo.png'),
+    path.resolve(process.cwd(), 'frontend/public/nb-logo.png'),
+    path.resolve(process.cwd(), '../frontend/public/nb-logo.png'),
+    path.resolve(process.cwd(), 'nb_crm_flutter/assets/images/nb-logo.png'),
+    path.resolve(process.cwd(), '../nb_crm_flutter/assets/images/nb-logo.png'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
+/** Gmail-style signature block used on birthday wishes. */
+function birthdaySignatureHtml(): string {
+  const logoPath = resolveNbLogoPath();
+  const logoHtml = logoPath
+    ? `<img src="cid:${BIRTHDAY_LOGO_CID}" alt="NB" width="96" height="48" style="display:block;margin-top:10px;border:0;outline:none;text-decoration:none;max-width:96px;height:auto;" />`
+    : `<div style="margin-top:10px;font-family:Georgia,serif;font-size:18px;font-weight:700;color:#1E3A5F;">NB</div>`;
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;border-collapse:collapse;">
+      <tr>
+        <td style="padding:0;border-top:1px solid #e2e8f0;padding-top:18px;">
+          <p style="margin:0 0 2px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#64748b;line-height:1.4;">Best regards from</p>
+          <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#0f172a;line-height:1.35;">Rahul Prajapati</p>
+          <p style="margin:2px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#475569;line-height:1.35;">Chairman</p>
+          ${logoHtml}
+        </td>
+      </tr>
+    </table>
+  `;
+}
 
 function createTransport() {
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
@@ -575,6 +619,56 @@ export async function sendVendorQuotationInviteEmail(
         </div>
       </div>
     `,
+  });
+}
+
+export async function sendBirthdayWishEmail(
+  to: string,
+  opts: { name: string; age?: number | null },
+): Promise<void> {
+  const t = getTransporter();
+  if (!t) {
+    console.log(`[SMTP SIMULATED - DEV] Birthday wish → ${to} name=${opts.name}`);
+    return;
+  }
+  if (!to) return;
+  const ageLine =
+    opts.age != null
+      ? `<p style="margin:0 0 12px;font-size:15px;color:#334155;line-height:1.5;">Wishing you a wonderful year ahead as you turn <strong>${opts.age}</strong>!</p>`
+      : `<p style="margin:0 0 12px;font-size:15px;color:#334155;line-height:1.5;">Wishing you a wonderful year ahead!</p>`;
+
+  const logoPath = resolveNbLogoPath();
+  const attachments = logoPath
+    ? [
+        {
+          filename: 'nb-logo.png',
+          path: logoPath,
+          cid: BIRTHDAY_LOGO_CID,
+          contentDisposition: 'inline' as const,
+          contentType: 'image/png',
+        },
+      ]
+    : undefined;
+
+  await t.sendMail({
+    from: `"Rahul Prajapati | NB" <${env.SMTP_FROM ?? env.SMTP_USER}>`,
+    to,
+    subject: `Happy Birthday, ${opts.name}! 🎂`,
+    html: `
+      <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px;">
+        <div style="background: linear-gradient(135deg, #0f766e, #1e3a5f); padding: 28px; text-align: center; border-radius: 12px 12px 0 0;">
+          <div style="font-size: 40px; line-height: 1;">🎉</div>
+          <h1 style="color: white; margin: 12px 0 0; font-size: 24px;">Happy Birthday!</h1>
+        </div>
+        <div style="padding: 28px 24px 24px; background: #ffffff; border: 1px solid #e2e8f0; border-top: 0; border-radius: 0 0 12px 12px;">
+          <p style="margin:0 0 14px;font-size:16px;color:#0f172a;">Dear <strong>${escapeHtml(opts.name)}</strong>,</p>
+          <p style="margin:0 0 12px;font-size:15px;color:#334155;line-height:1.55;">The entire NB family wishes you a very Happy Birthday. May your day be filled with joy, good health, and success.</p>
+          ${ageLine}
+          ${birthdaySignatureHtml()}
+        </div>
+      </div>
+    `,
+    attachments,
   });
 }
 

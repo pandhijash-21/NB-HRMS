@@ -253,13 +253,16 @@ export const leaveAdminService = {
       leaveNotificationService.notifyApplicantDecision(applicationId, true).catch(() => {});
     } else if (result.status === 'PENDING') {
       // Next reporting layer is now current — start its timeout window + notify
+      // (do not re-notify WFH parallel finalizer steps already alerted at apply)
       await leaveApprovalWorkflowService.startWindowForCurrentTier(applicationId);
+      const { isWfhParallelRole } = await import('./leaveApprovalWorkflow.service');
       const nextSteps = await prisma.leaveApprovalStep.findMany({
         where: { applicationId, action: null, isSuperseded: false },
         orderBy: { stepNumber: 'asc' },
       });
-      const nextTier = nextSteps[0]?.stepNumber;
-      for (const s of nextSteps.filter((s) => s.stepNumber === nextTier)) {
+      const reportingNext = nextSteps.filter((s) => !isWfhParallelRole(String(s.approverRole)));
+      const nextTier = reportingNext[0]?.stepNumber;
+      for (const s of reportingNext.filter((s) => s.stepNumber === nextTier)) {
         leaveNotificationService.notifyApproverPendingStep(s.id).catch(() => {});
       }
     }
@@ -405,8 +408,17 @@ export const leaveAdminService = {
   // ─── Work From Home (WFH) Management ─────────────────────────────────────────
 
   async ensureWfhLeaveType() {
+    await this.ensureWfhParallelApproverSettings();
     const existing = await prisma.leaveType.findUnique({ where: { code: 'WFH' } });
-    if (existing) return existing;
+    if (existing) {
+      if (!existing.allowHalfDay) {
+        return prisma.leaveType.update({
+          where: { id: existing.id },
+          data: { allowHalfDay: true },
+        });
+      }
+      return existing;
+    }
     return prisma.leaveType.create({
       data: {
         code: 'WFH',
@@ -414,7 +426,7 @@ export const leaveAdminService = {
         applicableTo: 'BOTH',
         defaultDaysPerYear: null,
         isCarryForward: false,
-        allowHalfDay: false,
+        allowHalfDay: true,
         skipPublicHolidays: true,
         skipWeekends: true,
         requiresDocument: false,
@@ -423,6 +435,22 @@ export const leaveAdminService = {
         employeeCanApply: true,
         cutsSalary: false,
       },
+    });
+  },
+
+  /** Ensure WFH parallel approver settings exist (employee-ID checkboxes; no hardcoded people/roles). */
+  async ensureWfhParallelApproverSettings(actorId?: string) {
+    const by = actorId?.trim() || 'system';
+    await prisma.leaveSetting.upsert({
+      where: { key: 'wfh_parallel_approver_employee_ids' },
+      create: {
+        key: 'wfh_parallel_approver_employee_ids',
+        value: JSON.stringify([]),
+        description:
+          'Employee IDs who can finally approve WFH in parallel with 1st/2nd/3rd reporting (checkbox-selected)',
+        updatedBy: by,
+      },
+      update: {},
     });
   },
 
@@ -445,6 +473,38 @@ export const leaveAdminService = {
         key: 'wfh_allowed_employees',
         value: JSON.stringify(cleanIds),
         description: 'Employee IDs permitted to view and apply for Work From Home (WFH)',
+        updatedBy: actorId,
+      },
+      update: {
+        value: JSON.stringify(cleanIds),
+        updatedBy: actorId,
+      },
+    });
+  },
+
+  async getWfhParallelApproverEmployeeIds(): Promise<number[]> {
+    await this.ensureWfhParallelApproverSettings();
+    const row = await prisma.leaveSetting.findUnique({
+      where: { key: 'wfh_parallel_approver_employee_ids' },
+    });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed.map(Number).filter((n) => Number.isFinite(n)) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async setWfhParallelApproverEmployeeIds(employeeIds: number[], actorId: string) {
+    const cleanIds = Array.from(new Set(employeeIds.map(Number).filter((n) => Number.isFinite(n))));
+    return prisma.leaveSetting.upsert({
+      where: { key: 'wfh_parallel_approver_employee_ids' },
+      create: {
+        key: 'wfh_parallel_approver_employee_ids',
+        value: JSON.stringify(cleanIds),
+        description:
+          'Employee IDs who can finally approve WFH in parallel with 1st/2nd/3rd reporting (checkbox-selected)',
         updatedBy: actorId,
       },
       update: {

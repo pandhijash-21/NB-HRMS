@@ -34,6 +34,10 @@ class _PurchaseRequestListScreenState extends State<PurchaseRequestListScreen> {
   List<ErpPurchaseRequest> _items = [];
   bool _loading = true;
   String? _error;
+  String? _projectFilterId;
+  String? _statusFilter;
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
 
   @override
   void initState() {
@@ -62,9 +66,76 @@ class _PurchaseRequestListScreenState extends State<PurchaseRequestListScreen> {
     }
   }
 
+  List<({String id, String name})> get _projectOptions {
+    final map = <String, String>{};
+    for (final pr in _items) {
+      final id = pr.projectId;
+      if (id == null || id.isEmpty) continue;
+      map.putIfAbsent(
+        id,
+        () => pr.projectName?.trim().isNotEmpty == true ? pr.projectName! : id,
+      );
+    }
+    final list = map.entries.map((e) => (id: e.key, name: e.value)).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  bool get _hasActiveFilters =>
+      (_projectFilterId != null && _projectFilterId!.isNotEmpty) ||
+      _statusFilter != null ||
+      _dateFrom != null ||
+      _dateTo != null;
+
+  List<ErpPurchaseRequest> get _filtered {
+    var out = _items;
+    if (_projectFilterId != null && _projectFilterId!.isNotEmpty) {
+      out = out.where((pr) => pr.projectId == _projectFilterId).toList();
+    }
+    if (_statusFilter != null && _statusFilter!.isNotEmpty) {
+      out = out.where((pr) => pr.status.toUpperCase() == _statusFilter).toList();
+    }
+    if (_dateFrom != null) {
+      final from = DateTime(_dateFrom!.year, _dateFrom!.month, _dateFrom!.day);
+      out = out.where((pr) {
+        final d = DateTime(pr.prDate.year, pr.prDate.month, pr.prDate.day);
+        return !d.isBefore(from);
+      }).toList();
+    }
+    if (_dateTo != null) {
+      final to = DateTime(_dateTo!.year, _dateTo!.month, _dateTo!.day);
+      out = out.where((pr) {
+        final d = DateTime(pr.prDate.year, pr.prDate.month, pr.prDate.day);
+        return !d.isAfter(to);
+      }).toList();
+    }
+    return out;
+  }
+
+  Future<void> _pickFilterDate({required bool isFrom}) async {
+    final initial = isFrom ? (_dateFrom ?? DateTime.now()) : (_dateTo ?? DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isFrom) {
+        _dateFrom = picked;
+        if (_dateTo != null && _dateTo!.isBefore(picked)) _dateTo = picked;
+      } else {
+        _dateTo = picked;
+        if (_dateFrom != null && _dateFrom!.isAfter(picked)) _dateFrom = picked;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final filtered = _filtered;
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF1F5F9),
       appBar: AppBar(
@@ -85,37 +156,167 @@ class _PurchaseRequestListScreenState extends State<PurchaseRequestListScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(child: Text(_error!))
-              : _items.isEmpty
-                  ? const Center(child: Text('No purchase requests yet.'))
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-                      itemCount: _items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (context, i) {
-                        final pr = _items[i];
-                        return Card(
-                          child: ListTile(
-                            title: Text(
-                              '${pr.prNumber} · ${pr.status}',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            subtitle: Text(
-                              [
-                                DateFormat('dd/MM/yyyy').format(pr.prDate),
-                                if (pr.projectName != null) pr.projectName!,
-                                if (pr.vendorName != null) pr.vendorName!,
-                                '${pr.lines.length} line(s)',
-                              ].join(' · '),
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () async {
-                              await context.push('/erp/store/purchase-requests/${pr.id}');
-                              if (mounted) _load();
-                            },
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  value: _projectFilterId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Project',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All projects'),
+                                    ),
+                                    for (final p in _projectOptions)
+                                      DropdownMenuItem<String?>(
+                                        value: p.id,
+                                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                                      ),
+                                  ],
+                                  onChanged: (v) => setState(() => _projectFilterId = v),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  value: _statusFilter,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Status',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All statuses'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'PENDING',
+                                      child: Text('Pending approval'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'APPROVED',
+                                      child: Text('Approved'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'REJECTED',
+                                      child: Text('Rejected'),
+                                    ),
+                                  ],
+                                  onChanged: (v) => setState(() => _statusFilter = v),
+                                ),
+                              ),
+                            ],
                           ),
-                        );
-                      },
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickFilterDate(isFrom: true),
+                                  child: InputDecorator(
+                                    decoration: const InputDecoration(
+                                      labelText: 'From date',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    child: Text(
+                                      _dateFrom == null
+                                          ? 'Any'
+                                          : DateFormat('dd/MM/yyyy').format(_dateFrom!),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickFilterDate(isFrom: false),
+                                  child: InputDecorator(
+                                    decoration: const InputDecoration(
+                                      labelText: 'To date',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    child: Text(
+                                      _dateTo == null
+                                          ? 'Any'
+                                          : DateFormat('dd/MM/yyyy').format(_dateTo!),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_hasActiveFilters) ...[
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  tooltip: 'Clear filters',
+                                  onPressed: () => setState(() {
+                                    _projectFilterId = null;
+                                    _statusFilter = null;
+                                    _dateFrom = null;
+                                    _dateTo = null;
+                                  }),
+                                  icon: const Icon(Icons.filter_alt_off_outlined),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                _items.isEmpty
+                                    ? 'No purchase requests yet.'
+                                    : 'No PRs match the selected filters.',
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 8),
+                              itemBuilder: (context, i) {
+                                final pr = filtered[i];
+                                return Card(
+                                  child: ListTile(
+                                    title: Text(
+                                      '${pr.prNumber} · ${pr.status}',
+                                      style: const TextStyle(fontWeight: FontWeight.w700),
+                                    ),
+                                    subtitle: Text(
+                                      [
+                                        DateFormat('dd/MM/yyyy').format(pr.prDate),
+                                        if (pr.projectName != null) pr.projectName!,
+                                        if (pr.vendorName != null) pr.vendorName!,
+                                        '${pr.lines.length} line(s)',
+                                      ].join(' · '),
+                                    ),
+                                    trailing: const Icon(Icons.chevron_right),
+                                    onTap: () async {
+                                      await context.push('/erp/store/purchase-requests/${pr.id}');
+                                      if (mounted) _load();
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
     );
   }
 }
@@ -165,8 +366,11 @@ class _PrLineDraft {
 
 class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
   final _prNoCtrl = TextEditingController();
-  DateTime _prDate = DateTime.now();
+  /// Document date defaults to today on new PRs; user can change via picker.
+  DateTime _prDate = _dateOnly(DateTime.now());
   DateTime? _requiredBy;
+
+  static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
   String? _prTypeCode;
   String? _priorityCode;
   String? _projectId;
@@ -175,6 +379,9 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
   String? _storeId;
   String? _propertyId;
   String? _status;
+  String? _previewPrNumber;
+  String? _previewPrError;
+  bool _previewLoading = false;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -235,9 +442,8 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
         _draftInfo = draft;
         final d = draft.data;
         if ((d['prNumber'] as String?)?.isNotEmpty == true) _prNoCtrl.text = d['prNumber'];
-        if (d['prDate'] != null) {
-          _prDate = DateTime.tryParse(d['prDate'].toString()) ?? _prDate;
-        }
+        // Keep PR date as today for new docs — stale draft dates should not stick.
+        _prDate = _dateOnly(DateTime.now());
         if (d['requiredByDate'] != null) {
           _requiredBy = DateTime.tryParse(d['requiredByDate'].toString());
         }
@@ -281,6 +487,12 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
     setState(() {
       _draftInfo = null;
       _prNoCtrl.clear();
+      _previewPrNumber = null;
+      _previewPrError = null;
+      _prDate = _dateOnly(DateTime.now());
+      _requiredBy = null;
+      _prTypeCode = null;
+      _priorityCode = null;
       _projectId = null;
       _activityId = null;
       _vendorId = null;
@@ -328,10 +540,18 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
       if (widget.isEdit) {
         final pr = await context.read<PurchaseRepository>().getRequest(widget.id!);
         _hydrate(pr);
+      } else {
+        _prDate = _dateOnly(DateTime.now());
       }
       if (!mounted) return;
       await _restoreDraftIfAny();
+      if (!widget.isEdit) {
+        _prDate = _dateOnly(DateTime.now());
+      }
       setState(() => _loading = false);
+      if (!widget.isEdit) {
+        await _refreshPrPreview();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -422,13 +642,52 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
     if (picked == null) return;
     setState(() {
       if (requiredBy) {
-        _requiredBy = picked;
+        _requiredBy = _dateOnly(picked);
         _priorityCode = _autoPriorityFor(picked) ?? _priorityCode;
       } else {
-        _prDate = picked;
+        _prDate = _dateOnly(picked);
       }
     });
     _autoSaveDraft();
+    if (!requiredBy) _refreshPrPreview();
+  }
+
+  Future<void> _refreshPrPreview() async {
+    if (widget.isEdit) return;
+    final projectId = _projectId;
+    if (projectId == null || projectId.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _previewPrNumber = null;
+        _previewPrError = null;
+        _previewLoading = false;
+      });
+      return;
+    }
+    setState(() {
+      _previewLoading = true;
+      _previewPrError = null;
+    });
+    try {
+      final preview = await context.read<PurchaseRepository>().previewPrNumber(
+            projectId: projectId,
+            date: _prDate,
+          );
+      if (!mounted) return;
+      setState(() {
+        _previewPrNumber = preview.isEmpty ? null : preview;
+        _previewLoading = false;
+        _prNoCtrl.text = preview;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _previewPrNumber = null;
+        _previewLoading = false;
+        _previewPrError = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        _prNoCtrl.clear();
+      });
+    }
   }
 
   /// HIGH / MEDIUM / LOW from Purchase settings thresholds (need-by vs today).
@@ -447,9 +706,10 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
   }
 
   Future<void> _save({required bool submit}) async {
-    final prNo = _prNoCtrl.text.trim();
-    if (prNo.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PR No. is required')));
+    if (_projectId == null || _projectId!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Project is required (PR number is auto: Proj/PR/0001/MM-YYYY-YY)')),
+      );
       return;
     }
     final lines = _lines.map((e) => e.toJson()).toList();
@@ -470,7 +730,6 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
     setState(() => _saving = true);
     try {
       final body = {
-        'prNumber': prNo,
         'prDate': DateFormat('yyyy-MM-dd').format(_prDate),
         'prTypeCode': _prTypeCode,
         'projectId': _projectId,
@@ -541,19 +800,87 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text('Status: $_status', style: const TextStyle(fontWeight: FontWeight.w700)),
                       ),
-                    TextField(
-                      controller: _prNoCtrl,
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('project_$_projectId'),
+                      initialValue: _projectId,
                       decoration: const InputDecoration(
-                        labelText: 'PR No. *',
+                        labelText: 'Project *',
                         border: OutlineInputBorder(),
                       ),
+                      items: [
+                        const DropdownMenuItem(value: null, child: Text('Select project')),
+                        ..._projects.map(
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Text(
+                              [
+                                p.name,
+                                if ((p.purchaseCode ?? '').isNotEmpty) '(${p.purchaseCode})',
+                              ].join(' '),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        setState(() => _projectId = v);
+                        _autoSaveDraft();
+                        _refreshPrPreview();
+                      },
                     ),
                     const SizedBox(height: 10),
                     InkWell(
                       onTap: () => _pickDate(requiredBy: false),
                       child: InputDecorator(
-                        decoration: const InputDecoration(labelText: 'PR Date *', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'PR Date *',
+                          border: OutlineInputBorder(),
+                          helperText: 'Defaults to today — tap to change',
+                        ),
                         child: Text(DateFormat('dd/MM/yyyy').format(_prDate)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'PR No.',
+                        border: const OutlineInputBorder(),
+                        helperText: widget.isEdit
+                            ? null
+                            : (_previewPrError ??
+                                (_projectId == null
+                                    ? 'Select project to auto-fill PR number'
+                                    : 'Auto-filled from project purchase code · reserved on save')),
+                        helperStyle: TextStyle(
+                          color: _previewPrError != null ? Colors.red.shade700 : null,
+                          fontSize: 12,
+                        ),
+                        suffixIcon: _previewLoading
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : null,
+                      ),
+                      child: Text(
+                        widget.isEdit
+                            ? (_prNoCtrl.text.trim().isNotEmpty
+                                ? _prNoCtrl.text.trim()
+                                : '—')
+                            : (_previewPrNumber?.isNotEmpty == true
+                                ? _previewPrNumber!
+                                : (_projectId == null
+                                    ? 'Select project first'
+                                    : (_previewLoading ? 'Loading…' : 'Set purchase code on project'))),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.9),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -563,20 +890,6 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                       value: _prTypeCode,
                       onChanged: (v) {
                         setState(() => _prTypeCode = v);
-                        _autoSaveDraft();
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('project_$_projectId'),
-                      initialValue: _projectId,
-                      decoration: const InputDecoration(labelText: 'Project', border: OutlineInputBorder()),
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('Select project')),
-                        ..._projects.map((p) => DropdownMenuItem(value: p.id, child: Text(p.name))),
-                      ],
-                      onChanged: (v) {
-                        setState(() => _projectId = v);
                         _autoSaveDraft();
                       },
                     ),

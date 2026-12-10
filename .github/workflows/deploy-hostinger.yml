@@ -1,14 +1,15 @@
 # CI quality gates, then Hostinger deploy (main only).
-# Trigger deployment for latest in-app update and version control changes.
 #
-# Mandatory (unchanged architecture):
+# Architecture:
+# - Checks, Flutter web build, and deploy run on the Linux self-hosted runner.
+# - Deploy ships artifacts to the VPS over SSH/rsync
+#   (production files, backups, apply stay on the server).
 # - Backend + Flutter checks must pass before deploy
 # - Deploy only from main (push or workflow_dispatch)
 # - .env.production NEVER uploaded; server secrets stay on VPS
 # - TRANSPORT_SECRET is a client-visible transport protocol key (dart-define);
 #   NOT for auth/JWT/DB/SMTP. Real security: HTTPS + JWT + RBAC.
 # - Production DB: prisma migrate deploy only (no reset/push/seed/accept-data-loss)
-# - SSH/rsync Hostinger deploy preserved
 #
 # Required secrets: HOSTINGER_HOST, HOSTINGER_USER, HOSTINGER_SSH_KEY, TRANSPORT_SECRET
 # Optional: HOSTINGER_PORT, API_BASE_URL, HOSTINGER_SSH_KNOWN_HOSTS (pinned host keys)
@@ -46,7 +47,7 @@ permissions:
 jobs:
   test-backend:
     name: Backend checks
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     defaults:
       run:
         working-directory: backend
@@ -83,7 +84,7 @@ jobs:
 
   test-flutter:
     name: Flutter checks
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     defaults:
       run:
         working-directory: nb_crm_flutter
@@ -106,7 +107,7 @@ jobs:
 
   migration-safety:
     name: Migration safety
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -134,7 +135,7 @@ jobs:
   build-flutter-web:
     name: Flutter web
     needs: [test-flutter]
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -181,7 +182,7 @@ jobs:
       needs.build-flutter-web.result == 'success' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux]
     # Docker build + npm ci on a small VPS often exceeds default idle SSH timeouts.
     timeout-minutes: 90
     concurrency:
@@ -311,13 +312,23 @@ jobs:
           # shellcheck disable=SC2086
           rsh="ssh -p ${port} -i $HOME/.ssh/deploy_key $SSH_OPTS"
 
-          $rsh "$remote" "mkdir -p /opt/nb-crm/backend /opt/nb-crm/deploy/nginx /opt/nb-crm/whisper"
+          $rsh "$remote" "mkdir -p /opt/nb-crm/backend/assets /opt/nb-crm/backend/src/assets /opt/nb-crm/deploy/nginx /opt/nb-crm/whisper"
 
           # --delete only within these app dirs — never .env.production or Docker volumes
           rsync -az --delete -e "$rsh" backend/src/ "$remote:/opt/nb-crm/backend/src/"
           rsync -az --delete -e "$rsh" backend/prisma/ "$remote:/opt/nb-crm/backend/prisma/"
           rsync -az --delete -e "$rsh" backend/docker/ "$remote:/opt/nb-crm/backend/docker/"
+          # Optional top-level assets (logo also ships under src/assets for Docker)
+          if [ -d backend/assets ]; then
+            rsync -az --delete -e "$rsh" backend/assets/ "$remote:/opt/nb-crm/backend/assets/"
+          fi
           rsync -az --delete -e "$rsh" whisper/ "$remote:/opt/nb-crm/whisper/"
+          # Fail fast if logo source is missing from the checkout (Dockerfile seeds /app/assets from here)
+          if [ ! -f backend/src/assets/nb-logo.png ]; then
+            echo "ERROR: backend/src/assets/nb-logo.png missing from CI checkout"
+            exit 1
+          fi
+          $rsh "$remote" "test -f /opt/nb-crm/backend/src/assets/nb-logo.png"
           # downloads/ holds the manually uploaded APK — never delete it on web deploys
           rsync -az --delete --exclude 'downloads/' -e "$rsh" deploy/frontend/ "$remote:/opt/nb-crm/deploy/frontend/"
           rsync -az --delete -e "$rsh" deploy/nginx/ "$remote:/opt/nb-crm/deploy/nginx/"
@@ -424,3 +435,7 @@ jobs:
           done
           echo "ERROR: remote apply timed out"
           exit 1
+
+      - name: Remove deploy key from runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

@@ -34,8 +34,12 @@ function blockLabel(line: { towerName?: string | null }): string {
 }
 
 function floorLabel(line: { floorNo?: number | null }): string {
-  if (line.floorNo === -1) return 'ALL';
+  // -999 = ALL floors (must not collide with basement -1,-2,…)
+  if (line.floorNo === -999) return 'ALL';
   if (line.floorNo == null) return '—';
+  if (line.floorNo === 0) return 'Ground';
+  // Basements as -1, -2, -3
+  if (line.floorNo < 0) return String(line.floorNo);
   return String(line.floorNo);
 }
 
@@ -83,7 +87,7 @@ export type DprExportSource = {
     statusCode?: string | null;
     gradeCode?: string | null;
     remarks?: string | null;
-    labour?: Array<{ name?: string | null; consumedQty?: unknown }>;
+    labour?: Array<{ name?: string | null; consumedQty?: unknown; remarks?: string | null }>;
     materials?: Array<{
       itemName?: string | null;
       brand?: string | null;
@@ -102,6 +106,23 @@ export type DprExportSource = {
     }>;
   }>;
 };
+
+/** Combine task remarks with per-labour remarks for export columns. */
+function lineRemarksWithLabour(line: {
+  remarks?: string | null;
+  labour?: Array<{ name?: string | null; remarks?: string | null }>;
+}): string {
+  const parts: string[] = [];
+  const task = String(line.remarks ?? '').trim();
+  if (task) parts.push(task);
+  for (const lb of line.labour || []) {
+    const r = String(lb.remarks ?? '').trim();
+    if (!r) continue;
+    const name = String(lb.name ?? '').trim();
+    parts.push(name ? `${name}: ${r}` : r);
+  }
+  return parts.join(' · ');
+}
 
 const thinBorder: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FF334155' } },
@@ -245,7 +266,7 @@ export async function buildDprDailyReportXlsx(
       line.activityName || '',
       line.taskName || '',
       ...labourCats.map((c) => (cats[c] ? cats[c] : '')),
-      line.remarks || '',
+      lineRemarksWithLabour(line),
       line.completionPct != null && line.completionPct !== ''
         ? Number(line.completionPct)
         : '',
@@ -510,19 +531,26 @@ export async function buildDprDailyReportPdf(
   }
   doc.moveDown(0.8);
 
+  // Landscape A4 usable ~770pt; give Remarks the largest share so text is not clipped
+  const labourW = labourCats.length > 4 ? 30 : 36;
+  const remarksW = Math.max(
+    140,
+    770 -
+      (58 + 44 + 36 + 36 + 52 + 52 + 58 + labourCats.length * labourW + 32 + 44 + (showGrade ? 32 : 0)),
+  );
   const colW = [
-    62,
-    48,
-    36,
+    58,
     44,
-    62,
-    62,
-    70,
-    ...labourCats.map(() => 42),
-    90,
-    40,
-    48,
-    ...(showGrade ? [40] : []),
+    36,
+    36,
+    52,
+    52,
+    58,
+    ...labourCats.map(() => labourW),
+    remarksW,
+    32,
+    44,
+    ...(showGrade ? [32] : []),
   ];
   const headers = [
     'Site',
@@ -541,23 +569,43 @@ export async function buildDprDailyReportPdf(
 
   const drawRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
     const startX = doc.x;
-    const y = doc.y;
-    const h = opts?.header ? 22 : 18;
+    const pageBottom = doc.page.height - 36;
+    doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7);
+    let h = opts?.header ? 22 : 16;
+    if (!opts?.header) {
+      for (let i = 0; i < cells.length; i++) {
+        const w = colW[i] ?? 50;
+        // Full content height — do not cap/clip remarks
+        const needed = doc.heightOfString(cells[i] ?? '', { width: w - 4 }) + 8;
+        if (needed > h) h = needed;
+      }
+    }
+    if (doc.y + h > pageBottom) {
+      doc.addPage();
+    }
+    const drawY = doc.y;
     let x = startX;
     for (let i = 0; i < cells.length; i++) {
       const w = colW[i] ?? 50;
-      if (opts?.header) doc.fillColor('#1E3A5F');
-      else if (opts?.total) doc.fillColor('#DBEAFE');
-      else doc.fillColor('#FFFFFF');
-      doc.rect(x, y, w, h).fillAndStroke(opts?.header ? '#1E3A5F' : opts?.total ? '#DBEAFE' : '#FFFFFF', '#334155');
+      doc
+        .rect(x, drawY, w, h)
+        .fillAndStroke(
+          opts?.header ? '#1E3A5F' : opts?.total ? '#DBEAFE' : '#FFFFFF',
+          '#334155',
+        );
       doc
         .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
         .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7)
-        .text(cells[i] ?? '', x + 2, y + 5, { width: w - 4, height: h - 6, ellipsis: true });
+        // No height clamp — full remarks must remain visible
+        .text(cells[i] ?? '', x + 2, drawY + 3, {
+          width: w - 4,
+          height: h - 4,
+          ellipsis: false,
+        });
       x += w;
     }
-    doc.y = y + h;
+    doc.y = drawY + h;
     doc.x = startX;
   };
 
@@ -567,10 +615,6 @@ export async function buildDprDailyReportPdf(
   for (const c of labourCats) labourTotals[c] = 0;
 
   for (const line of dpr.lines || []) {
-    if (doc.y > 520) {
-      doc.addPage();
-      drawRow(headers, { header: true });
-    }
     const cats: Record<string, number> = {};
     for (const c of labourCats) cats[c] = 0;
     for (const lb of line.labour || []) {
@@ -580,7 +624,7 @@ export async function buildDprDailyReportPdf(
       cats[cat] = (cats[cat] || 0) + qty;
       labourTotals[cat] = (labourTotals[cat] || 0) + qty;
     }
-    drawRow([
+    const rowCells = [
       projectName,
       blockLabel(line),
       floorLabel(line),
@@ -589,11 +633,24 @@ export async function buildDprDailyReportPdf(
       line.activityName || '',
       line.taskName || '',
       ...labourCats.map((c) => (cats[c] ? String(cats[c]) : '')),
-      line.remarks || '',
+      lineRemarksWithLabour(line),
       line.completionPct != null && line.completionPct !== '' ? String(line.completionPct) : '',
       line.statusCode || '',
       ...(showGrade ? [line.gradeCode || ''] : []),
-    ]);
+    ];
+    // Pre-measure so we can put header + full remarks row on a new page together
+    doc.font('Helvetica').fontSize(7);
+    let rowH = 16;
+    for (let i = 0; i < rowCells.length; i++) {
+      const w = colW[i] ?? 50;
+      const needed = doc.heightOfString(rowCells[i] ?? '', { width: w - 4 }) + 8;
+      if (needed > rowH) rowH = needed;
+    }
+    if (doc.y + rowH > doc.page.height - 36) {
+      doc.addPage();
+      drawRow(headers, { header: true });
+    }
+    drawRow(rowCells);
   }
 
   drawRow(

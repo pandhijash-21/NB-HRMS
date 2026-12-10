@@ -37,6 +37,14 @@ resourceRouter.get('/materials/stock-summary', requireAuth, requirePermission('S
   }
 });
 
+resourceRouter.get('/materials/next-item-code', requireAuth, requirePermission('STORE', 'READ'), async (_req, res) => {
+  try {
+    return res.json(ok(await resourceService.nextMaterialItemCode()));
+  } catch (e: unknown) {
+    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+  }
+});
+
 resourceRouter.post('/materials', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
   try {
     return res.status(201).json(ok(await resourceService.createMaterial(req.body ?? {}, req.user?.id)));
@@ -298,6 +306,7 @@ resourceRouter.get('/purchase-orders', requireAuth, requirePermission('STORE', '
         await storeInwardService.listPurchaseOrders({
           status: String(req.query.status ?? '') || undefined,
           openOnly: String(req.query.openOnly ?? '') === 'true',
+          projectId: String(req.query.projectId ?? '') || undefined,
         }),
       ),
     );

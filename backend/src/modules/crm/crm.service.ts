@@ -193,6 +193,42 @@ import {
   BankQueryItem,
   DisbursementDetails,
 } from './crm.types';
+import {
+  DEFAULT_KPI_ANALYSIS_CATALOG,
+  KpiAnalysisEntry,
+} from './kpiAnalysis.defaults';
+
+function mergeKpiAnalysisCatalog(raw: unknown): KpiAnalysisEntry[] {
+  let stored: KpiAnalysisEntry[] = [];
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed)) {
+      stored = parsed
+        .filter((e) => e && typeof e === 'object' && (e as any).key)
+        .map((e: any) => ({
+          key: String(e.key),
+          title: String(e.title ?? e.key),
+          definition: String(e.definition ?? ''),
+          calculation: String(e.calculation ?? ''),
+          action: String(e.action ?? ''),
+        }));
+    }
+  } catch {
+    stored = [];
+  }
+  const byKey = new Map(stored.map((e) => [e.key, e]));
+  return DEFAULT_KPI_ANALYSIS_CATALOG.map((def) => {
+    const override = byKey.get(def.key);
+    if (!override) return { ...def };
+    return {
+      key: def.key,
+      title: override.title?.trim() || def.title,
+      definition: override.definition?.trim() || def.definition,
+      calculation: override.calculation?.trim() || def.calculation,
+      action: override.action?.trim() || def.action,
+    };
+  });
+}
 
 const DEFAULT_PRE_SALES_COLUMNS: Array<{
   columnKey: string;
@@ -5855,6 +5891,17 @@ export const crmService = {
         'Locality mismatch',
         'Others',
       ]),
+      /** CNR (Call Not Received) remark dropdown options for Pre-Sales */
+      cnr_remarks: JSON.stringify([
+        'Call Rejected',
+        'Other Call Busy',
+        'Call Disconnected / Call Cut',
+        'Forwarded to Voicemail',
+        'Switched Off',
+        'Not Reachable',
+        'Network Error',
+        'Other (please specify)',
+      ]),
       lead_sources: JSON.stringify([
         'Walk IN',
         'Channel Partner',
@@ -5878,9 +5925,13 @@ export const crmService = {
       kpi_show_talk_time: 'true',
       kpi_show_fresh_leads: 'true',
       kpi_show_conversion_rate: 'true',
+      /** Editable dashboard KPI analysis copy (definition / calculation / action) */
+      kpi_analysis_catalog: JSON.stringify(DEFAULT_KPI_ANALYSIS_CATALOG),
       excel_assigned_telecaller_ids: JSON.stringify([]),
       webhook_assigned_telecaller_ids: JSON.stringify([]),
       google_assigned_telecaller_ids: JSON.stringify([]),
+      /** Employee codes granted NB Hub admin access (synced to app2_hub_admins) */
+      hub_admin_employee_codes: JSON.stringify([]),
       crm_number_masking_enabled: 'false',
       max_telecaller_active_workload: '20',
       telecaller_max_workload_map: JSON.stringify({}),
@@ -5901,6 +5952,31 @@ export const crmService = {
             { name: 'On Possession', percentage: 80, months: 12 },
           ],
         },
+      ]),
+      /** Booking form PDF legal copy — use {{TOKEN_AMOUNT}} where the paid/promised token should appear */
+      booking_form_tnc_page1: JSON.stringify([
+        'The Purchaser(s) shall pay Token Amount of {{TOKEN_AMOUNT}} at the time of booking.',
+        'The Purchaser(s) shall pay 30% of the Banakhat Amount within 60 days of booking.',
+        'Thereafter installments shall be paid as per Construction Stage.',
+        'The Developer / Company reserves the right to charge interest if payments are not made as per the construction stage / payment schedule.',
+        'The Purchaser is responsible for getting the loan sanctioned within 30 days of booking and must provide a copy of the sanction letter to the Developer.',
+        'Legal charges, stamp duty, registration fees, GST, development Charges, PLC charges, floor charges, society maintenance expense & deposit and any other charges will be extra.',
+        'The Developer has the liberty to cancel / rescind the booking without notice if the terms & conditions or payment schedule are not followed.',
+      ]),
+      booking_form_tnc_page2: JSON.stringify([
+        'If the booking is cancelled, the Developer reserves the right to forfeit 10% of the original sale price. Any refund (if applicable) shall be issued only after a new customer books the same flat and pays.',
+        'After serving a cancellation notice, the Developer may enter into a fresh booking with a new buyer. The Developer also reserves the right to make changes and charge separately for any additional work.',
+        'The customer shall accept any future increase in government charges. Paid government duties are non-refundable.',
+        'Prices are subject to changes without prior notice.',
+        'Transfer of booking / allotment shall be at the sole discretion of the Developer.',
+        'I / We hereby declare that I / We have read and understood all the terms and conditions stated herein and agree to abide by the same.',
+      ]),
+      booking_form_other_info: JSON.stringify([
+        'No deduction for any removal of partition wall, window, grill and bathroom & any other.',
+        "I/We have read and understood the contents stated hereto and hereunto and spontaneously in free consent and spontaneously applied for booking of the flat described in the booking application form enclosed herewith duly signed by me/us. The said application shall not be as a final 'Agreement for Sale'.",
+      ]),
+      booking_form_declaration: JSON.stringify([
+        'I declare that I have fully read, heard and understood the project layout, plot plan and methodology and terms and conditions of the company. I agree with all the terms and conditions of the company.',
       ]),
       loan_types: JSON.stringify([
         'Home Loan',
@@ -5986,6 +6062,11 @@ export const crmService = {
       const nine = await telephonyService.getPublicNineanceFields(scope);
       Object.assign(map, nine);
     } catch (_) {}
+
+    // Merge KPI analysis catalog with defaults so new keys always appear
+    map.kpi_analysis_catalog = JSON.stringify(
+      mergeKpiAnalysisCatalog(map.kpi_analysis_catalog),
+    );
 
     return map;
   },
@@ -7480,6 +7561,7 @@ export const crmService = {
         generalInfo: {
           select: {
             fullName: true,
+            employeeCode: true,
             designation: true,
             department: true,
             organization: true,
@@ -7500,6 +7582,7 @@ export const crmService = {
 
     const mapped = employees.map((emp) => ({
       employeeId: emp.id,
+      employeeCode: emp.generalInfo?.employeeCode || null,
       userId: emp.userId,
       fullName: emp.generalInfo?.fullName || emp.user?.username || `Employee #${emp.id}`,
       designation: emp.generalInfo?.designation || 'Sales Executive',
@@ -8048,7 +8131,7 @@ export const crmService = {
     const floors = sortedFloorNumbers.map((floorNo) => {
       let floorLabel = `Floor ${floorNo}`;
       if (floorNo === 0) floorLabel = 'Ground Floor (GF)';
-      else if (floorNo < 0) floorLabel = `Basement ${Math.abs(floorNo)} (B${Math.abs(floorNo)})`;
+      else if (floorNo < 0) floorLabel = `Basement ${floorNo}`;
 
       const units = floorMap.get(floorNo) || [];
       units.sort((a, b) => a.sortOrder - b.sortOrder || a.unitNo.localeCompare(b.unitNo));
@@ -8852,13 +8935,13 @@ export const crmService = {
   },
 
   /**
-   * Record a post-sales payment against a booking installment (ledger entry).
-   * Updates paymentSchedule paid/balance/status and appends paymentLedger row.
+   * Record a post-sales payment against a unit installment or a charge line
+   * (TAX / MAINTENANCE / OTHER). Updates schedule or chargeBreakdown and appends ledger.
    */
   async recordPaymentEntry(
     leadId: string,
     dto: {
-      installmentSeq: number;
+      installmentSeq?: number;
       amount: number;
       mode: string;
       reference?: string;
@@ -8866,6 +8949,8 @@ export const crmService = {
       proofUrl?: string;
       proofFileName?: string;
       paidAt?: string;
+      category?: string;
+      chargeKey?: string;
     },
     userContext?: { userId?: string; employeeId?: number; name?: string },
   ) {
@@ -8879,8 +8964,11 @@ export const crmService = {
     if (!Number.isFinite(amount) || amount <= 0) throw new Error('Payment amount must be greater than 0');
     const mode = String(dto.mode || '').trim().toUpperCase();
     if (!mode) throw new Error('Payment mode is required (CASH / CHEQUE / DD / UPI / NEFT / RTGS / OTHER)');
-    const seq = Number(dto.installmentSeq);
-    if (!Number.isFinite(seq) || seq < 1) throw new Error('installmentSeq is required');
+
+    const category = String(dto.category || 'UNIT').trim().toUpperCase();
+    if (!['UNIT', 'TAX', 'MAINTENANCE', 'OTHER'].includes(category)) {
+      throw new Error('category must be UNIT, TAX, MAINTENANCE, or OTHER');
+    }
 
     const custom = (lead.customFields && typeof lead.customFields === 'object'
       ? { ...(lead.customFields as Record<string, any>) }
@@ -8890,37 +8978,128 @@ export const crmService = {
     if (!schedule.length && Array.isArray(custom.bookedProposalSnapshot?.paymentSchedule)) {
       schedule = [...custom.bookedProposalSnapshot.paymentSchedule];
     }
-    if (!schedule.length) throw new Error('No payment schedule found on this booking');
 
-    const idx = schedule.findIndex((r) => Number(r.seq) === seq);
-    if (idx < 0) throw new Error(`Installment #${seq} not found on payment schedule`);
+    const breakdownRaw =
+      custom.chargeBreakdown && typeof custom.chargeBreakdown === 'object'
+        ? { ...custom.chargeBreakdown }
+        : custom.bookedProposalSnapshot?.chargeBreakdown &&
+            typeof custom.bookedProposalSnapshot.chargeBreakdown === 'object'
+          ? { ...custom.bookedProposalSnapshot.chargeBreakdown }
+          : { taxes: [], maintenance: [], otherCharges: [] };
 
-    const row = { ...schedule[idx] };
-    const dueAmount = Number(row.amount) || 0;
-    const alreadyPaid = Number(row.paidAmount) || 0;
-    const newPaid = Math.round((alreadyPaid + amount) * 100) / 100;
-    const balance = Math.max(0, Math.round((dueAmount - newPaid) * 100) / 100);
-    let status = 'PENDING';
-    if (newPaid <= 0) status = 'PENDING';
-    else if (balance <= 0.009) status = 'PAID';
-    else status = 'PARTIAL';
+    const cloneLines = (key: string) =>
+      Array.isArray(breakdownRaw[key])
+        ? breakdownRaw[key].map((r: any) => ({ ...r }))
+        : [];
 
-    row.paidAmount = newPaid;
-    row.balance = balance;
-    row.status = status;
-    schedule[idx] = row;
+    let taxes = cloneLines('taxes');
+    let maintenance = cloneLines('maintenance');
+    let otherCharges = cloneLines('otherCharges');
+
+    const sumLines = (rows: any[]) =>
+      rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+    let installmentName = '';
+    let installmentSeq: number | null = null;
+    let chargeKey: string | null = null;
+
+    if (category === 'UNIT') {
+      const seq = Number(dto.installmentSeq);
+      if (!Number.isFinite(seq) || seq < 1) throw new Error('installmentSeq is required for UNIT payments');
+      if (!schedule.length) throw new Error('No payment schedule found on this booking');
+
+      const idx = schedule.findIndex((r) => Number(r.seq) === seq);
+      if (idx < 0) throw new Error(`Installment #${seq} not found on payment schedule`);
+
+      const row = { ...schedule[idx] };
+      const dueAmount = Number(row.amount) || 0;
+      const alreadyPaid = Number(row.paidAmount) || 0;
+      const newPaid = Math.round((alreadyPaid + amount) * 100) / 100;
+      const balance = Math.max(0, Math.round((dueAmount - newPaid) * 100) / 100);
+      let status = 'PENDING';
+      if (newPaid <= 0) status = 'PENDING';
+      else if (balance <= 0.009) status = 'PAID';
+      else status = 'PARTIAL';
+
+      row.paidAmount = newPaid;
+      row.balance = balance;
+      row.status = status;
+      schedule[idx] = row;
+      installmentSeq = seq;
+      installmentName = String(row.name || `Installment ${seq}`);
+
+      // Convert promised booking token when first installment is paid
+      if (custom.bookingToken && typeof custom.bookingToken === 'object') {
+        const tok = { ...custom.bookingToken };
+        if (String(tok.status || '').toUpperCase() === 'PROMISED' && seq === 1) {
+          tok.status = 'PAID';
+          tok.mode = mode;
+          tok.reference = String(dto.reference || '').trim();
+          tok.paidAt = dto.paidAt || new Date().toISOString();
+          custom.bookingToken = tok;
+        }
+      }
+    } else {
+      const key = String(dto.chargeKey || '').trim();
+      if (!key) throw new Error('chargeKey is required for charge-category payments');
+
+      const bucket =
+        category === 'TAX' ? taxes : category === 'MAINTENANCE' ? maintenance : otherCharges;
+      const idx = bucket.findIndex((r: any) => String(r.key || '') === key);
+      if (idx < 0) throw new Error(`Charge line "${key}" not found on booking charge breakdown`);
+
+      const row = { ...bucket[idx] };
+      const dueAmount = Number(row.amount) || 0;
+      const alreadyPaid = Number(row.paidAmount) || 0;
+      const newPaid = Math.round((alreadyPaid + amount) * 100) / 100;
+      const balance = Math.max(0, Math.round((dueAmount - newPaid) * 100) / 100);
+      row.paidAmount = newPaid;
+      row.balance = balance;
+      row.status = newPaid <= 0 ? 'PENDING' : balance <= 0.009 ? 'PAID' : 'PARTIAL';
+      bucket[idx] = row;
+      chargeKey = key;
+      installmentName = String(row.name || key);
+
+      if (category === 'TAX') taxes = bucket;
+      else if (category === 'MAINTENANCE') maintenance = bucket;
+      else otherCharges = bucket;
+    }
 
     const ledger: any[] = Array.isArray(custom.paymentLedger) ? [...custom.paymentLedger] : [];
-    const totalCollected = ledger.reduce((s, e) => s + (Number(e.amount) || 0), 0) + amount;
-    const grandTotal =
-      Number(custom.bookedProposalSnapshot?.grandTotal) ||
+
+    const unitAgreementValue =
+      Number(custom.unitAgreementValue) ||
+      Number(custom.bookedProposalSnapshot?.unitAgreementValue) ||
       schedule.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-    const runningBalanceAfter = Math.max(0, Math.round((grandTotal - totalCollected) * 100) / 100);
+
+    const chargeBreakdown = {
+      taxes,
+      maintenance,
+      otherCharges,
+      taxesSubtotal: sumLines(taxes),
+      maintenanceSubtotal: sumLines(maintenance),
+      otherChargesSubtotal: sumLines(otherCharges),
+    };
+
+    const unitCollected = schedule.reduce((s, r) => s + (Number(r.paidAmount) || 0), 0);
+    const taxPaidNow = taxes.reduce((s: number, r: any) => s + (Number(r.paidAmount) || 0), 0);
+    const maintPaidNow = maintenance.reduce((s: number, r: any) => s + (Number(r.paidAmount) || 0), 0);
+    const otherPaidNow = otherCharges.reduce((s: number, r: any) => s + (Number(r.paidAmount) || 0), 0);
+
+    const overallDue =
+      unitAgreementValue +
+      chargeBreakdown.taxesSubtotal +
+      chargeBreakdown.maintenanceSubtotal +
+      chargeBreakdown.otherChargesSubtotal;
+    const overallCollected = unitCollected + taxPaidNow + maintPaidNow + otherPaidNow;
+    const runningBalanceAfter = Math.max(0, Math.round((overallDue - overallCollected) * 100) / 100);
 
     const entry = {
       id: `pay_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-      installmentSeq: seq,
-      installmentName: String(row.name || `Installment ${seq}`),
+      category,
+      installmentSeq,
+      installmentName,
+      chargeKey,
       amount,
       mode,
       reference: String(dto.reference || '').trim(),
@@ -8935,16 +9114,20 @@ export const crmService = {
     };
     ledger.push(entry);
 
-    custom.paymentSchedule = schedule;
+    if (category === 'UNIT') {
+      custom.paymentSchedule = schedule;
+    }
+    custom.chargeBreakdown = chargeBreakdown;
     custom.paymentLedger = ledger;
     custom.postSalesHandoff = true;
     if (custom.bookedProposalSnapshot && typeof custom.bookedProposalSnapshot === 'object') {
       custom.bookedProposalSnapshot = {
         ...custom.bookedProposalSnapshot,
         paymentSchedule: schedule,
+        chargeBreakdown,
+        unitAgreementValue,
       };
     }
-    // Keep proposal array in sync
     if (Array.isArray(custom.proposals)) {
       custom.proposals = custom.proposals.map((p: any) => {
         if (p?.id && custom.bookedProposalId && p.id === custom.bookedProposalId) {
@@ -8981,6 +9164,7 @@ export const crmService = {
       entry,
       paymentSchedule: schedule,
       paymentLedger: ledger,
+      chargeBreakdown,
       runningBalance: runningBalanceAfter,
       lead: updated,
     };

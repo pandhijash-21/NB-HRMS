@@ -39,7 +39,7 @@ function towerPrefix(name: string): string {
   return cleaned.slice(0, 8) || 'T';
 }
 
-/** Floor numbers for generated flats.
+/** Living / residential floor numbers for generated flats (no basements).
  * hasGround = true  → flats on GF, numbering 0..floorCount-1
  * hasGround = false → GF is parking, numbering 1..floorCount
  * Total units always = floorCount × flatsPerFloor.
@@ -48,6 +48,22 @@ export function floorNumbers(floorCount: number, hasGround: boolean): number[] {
   if (floorCount < 1) return [];
   if (hasGround) return Array.from({ length: floorCount }, (_, i) => i);
   return Array.from({ length: floorCount }, (_, i) => i + 1);
+}
+
+/** Basement floors as -1, -2, … (structure only — not living units). */
+export function basementFloorNumbers(basementCount: number): number[] {
+  const n = Math.max(0, Math.trunc(basementCount || 0));
+  if (n < 1) return [];
+  return Array.from({ length: n }, (_, i) => -(i + 1));
+}
+
+/** Full structural floors: basements (-n…-1) then living floors. */
+export function structuralFloorNumbers(
+  basementCount: number,
+  floorCount: number,
+  hasGround: boolean,
+): number[] {
+  return [...basementFloorNumbers(basementCount), ...floorNumbers(floorCount, hasGround)];
 }
 
 export function expectedUnitCount(floorCount: number, flatsPerFloor: number): number {

@@ -2,7 +2,6 @@ import ExcelJS from 'exceljs';
 import * as fs from 'fs';
 import * as path from 'path';
 import PDFDocument from 'pdfkit';
-import * as xlsx from 'xlsx';
 
 /** Default PO Terms & Conditions */
 export const DEFAULT_PO_TERMS: string[] = [
@@ -56,6 +55,46 @@ function fmtDate(d: Date | string | null | undefined): string {
 function money(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+/** Vendor title like "Darsh Corporation - Jigarbhai - 9998982103" — no separate contact rows. */
+function formatVendorTitle(
+  name: string,
+  contactPerson?: string | null,
+  contactNumber?: string | null,
+): string {
+  const parts = [String(name || '').trim()];
+  const person = String(contactPerson || '').trim();
+  const phone = String(contactNumber || '').trim();
+  if (person && !parts[0].toLowerCase().includes(person.toLowerCase())) {
+    parts.push(person);
+  }
+  if (phone && !parts.join(' ').includes(phone)) {
+    parts.push(phone);
+  }
+  return parts.filter(Boolean).join(' - ');
+}
+
+/** NB HUB / CRM brand — matches Flutter AppColors (bronze + charcoal / blue). */
+const BRAND = {
+  navy: 'FF212F3D',
+  navyHex: '#212F3D',
+  gold: 'FFC5A059',
+  goldHex: '#C5A059',
+  goldDark: 'FFA37F3E',
+  soft: 'FFF4F4F4',
+  softBand: 'FFF8F1E3',
+  final: 'FFE8F5E9',
+  text: 'FF334155',
+  textHex: '#334155',
+  muted: 'FF64748B',
+  mutedHex: '#64748B',
+  border: 'FFE0E0E0',
+  borderHex: '#E0E0E0',
+  white: 'FFFFFFFF',
+  whiteHex: '#FFFFFF',
+  teal: 'FF0F766E',
+  tealHex: '#0F766E',
+} as const;
 
 const ONES = [
   '',
@@ -116,10 +155,6 @@ function amountInWords(amount: number): string {
   return `${words} Only`;
 }
 
-function colWidths(widths: number[]) {
-  return widths.map((wch) => ({ wch }));
-}
-
 export type CsExportInput = {
   purchaseRequest: {
     prNumber: string;
@@ -153,7 +188,15 @@ export type CsExportInput = {
     freightAmount?: number | null;
     paymentTerms?: string | null;
     deliveryDays?: number | null;
-    rating?: number | null;
+    warrantyMonths?: number | null;
+    remarks?: string | null;
+    rating?: string | number | null;
+    comparisonRank?: string | null;
+    contactPerson?: string | null;
+    contactNumber?: string | null;
+    contactEmail?: string | null;
+    address?: string | null;
+    panNo?: string | null;
     lines: Array<{
       purchaseRequestLineId?: string | null;
       itemName: string;
@@ -166,7 +209,9 @@ export type CsExportInput = {
   }>;
 };
 
-export function buildComparisonSheetXlsx(input: CsExportInput): { buffer: Buffer; fileName: string } {
+export async function buildComparisonSheetXlsx(
+  input: CsExportInput,
+): Promise<{ buffer: Buffer; fileName: string }> {
   const { purchaseRequest: pr, quotations } = input;
   const lineKeys: string[] = [];
   const lineLabels: Record<string, string> = {};
@@ -201,90 +246,493 @@ export function buildComparisonSheetXlsx(input: CsExportInput): { buffer: Buffer
     lineKeys.push(...ordered);
   }
 
-  const header = [
-    'Item / Qty',
-    ...quotations.map((q) => `${q.vendorName} (${q.quotationNo})`),
-  ];
-  const aoa: (string | number)[][] = [
-    ['COMPARISON SHEET'],
-    [`PR No.: ${pr.prNumber}`, `Status: ${pr.status}`, pr.projectName ? `Project: ${pr.projectName}` : ''],
-    [],
-    header,
-  ];
+  const colCount = 1 + Math.max(quotations.length, 1);
+  const headerFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: BRAND.navy },
+  };
+  const goldFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: BRAND.gold },
+  };
+  const altFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: BRAND.soft },
+  };
+  const summaryFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: BRAND.softBand },
+  };
+  const finalFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: BRAND.final },
+  };
+  const thin: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: BRAND.border } },
+    left: { style: 'thin', color: { argb: BRAND.border } },
+    bottom: { style: 'thin', color: { argb: BRAND.border } },
+    right: { style: 'thin', color: { argb: BRAND.border } },
+  };
 
-  for (const key of lineKeys) {
-    const row: (string | number)[] = [lineLabels[key] ?? key];
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'NB CRM';
+  wb.created = new Date();
+  const ws = wb.addWorksheet('Comparison Sheet', {
+    views: [{ state: 'frozen', ySplit: 6 }],
+  });
+
+  // Row 1: brand strip + logo (logo sits clear of the navy title band)
+  ws.mergeCells(1, 1, 1, colCount);
+  ws.getCell(1, 1).value = 'NB Developer LLP';
+  ws.getCell(1, 1).font = { bold: true, size: 12, color: { argb: BRAND.navy } };
+  ws.getCell(1, 1).alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getRow(1).height = 48;
+
+  ws.mergeCells(2, 1, 2, colCount);
+  const title = ws.getCell(2, 1);
+  title.value = 'COMPARISON SHEET';
+  title.font = { bold: true, size: 16, color: { argb: BRAND.white } };
+  title.fill = headerFill;
+  title.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(2).height = 28;
+
+  ws.mergeCells(3, 1, 3, colCount);
+  ws.getCell(3, 1).value = [
+    `PR No.: ${pr.prNumber}`,
+    `Status: ${pr.status}`,
+    pr.projectName ? `Project: ${pr.projectName}` : '',
+  ]
+    .filter(Boolean)
+    .join('   |   ');
+  ws.getCell(3, 1).font = { size: 10, color: { argb: BRAND.text }, bold: true };
+  ws.getCell(3, 1).fill = goldFill;
+  ws.getCell(3, 1).alignment = { vertical: 'middle' };
+  ws.getRow(3).height = 20;
+
+  ws.getRow(4).height = 8;
+
+  const headerRow = ws.getRow(6);
+  headerRow.values = [
+    'Item / Qty',
+    ...quotations.map((q) =>
+      `${formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)}\n(${q.quotationNo})`,
+    ),
+  ];
+  headerRow.height = 44;
+  for (let c = 1; c <= colCount; c++) {
+    const cell = headerRow.getCell(c);
+    cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    cell.fill = headerFill;
+    cell.alignment = { horizontal: c === 1 ? 'left' : 'center', vertical: 'middle', wrapText: true };
+    cell.border = thin;
+  }
+
+  let rowIdx = 7;
+  for (let i = 0; i < lineKeys.length; i++) {
+    const key = lineKeys[i];
+    const row = ws.getRow(rowIdx);
+    const values: (string | number)[] = [lineLabels[key] ?? key];
     for (const q of quotations) {
       const line = q.lines.find(
         (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
       );
-      row.push(line ? money(Number(line.rate)) : '');
+      values.push(line ? money(Number(line.rate)) : '');
     }
-    aoa.push(row);
+    row.values = values;
+    for (let c = 1; c <= colCount; c++) {
+      const cell = row.getCell(c);
+      cell.border = thin;
+      cell.alignment = {
+        horizontal: c === 1 ? 'left' : 'right',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      if (c > 1 && typeof values[c - 1] === 'number') {
+        cell.numFmt = '#,##0.00';
+      }
+      if (i % 2 === 1) cell.fill = altFill;
+    }
+    rowIdx++;
   }
 
-  aoa.push([]);
-  const subtotalRow: (string | number)[] = ['Subtotal'];
-  for (const q of quotations) subtotalRow.push(money(Number(q.totalAmount)));
-  aoa.push(subtotalRow);
+  rowIdx++; // blank spacer
 
-  const gstModeRow: (string | number)[] = ['GST'];
-  for (const q of quotations) {
-    if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') {
-      gstModeRow.push('Inclusive');
-    } else if (q.gstTaxType === 'IGST') {
-      gstModeRow.push(`Exclusive IGST ${q.igstRate ?? 0}% = ${money(Number(q.igstAmount ?? 0))}`);
-    } else {
-      gstModeRow.push(
-        `Exclusive CGST ${q.cgstRate ?? 0}% (${money(Number(q.cgstAmount ?? 0))}) + SGST ${q.sgstRate ?? 0}% (${money(Number(q.sgstAmount ?? 0))})`,
-      );
+  const pushSummary = (
+    label: string,
+    values: (string | number)[],
+    opts?: { fill?: ExcelJS.Fill; bold?: boolean },
+  ) => {
+    const row = ws.getRow(rowIdx);
+    row.values = [label, ...values];
+    for (let c = 1; c <= colCount; c++) {
+      const cell = row.getCell(c);
+      cell.border = thin;
+      cell.font = { bold: !!opts?.bold || c === 1, size: 10 };
+      cell.alignment = {
+        horizontal: c === 1 ? 'left' : 'right',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      if (opts?.fill) cell.fill = opts.fill;
+      if (c > 1 && typeof values[c - 2] === 'number') cell.numFmt = '#,##0.00';
+    }
+    rowIdx++;
+  };
+
+  pushSummary(
+    'Subtotal',
+    quotations.map((q) => money(Number(q.totalAmount))),
+    { fill: summaryFill, bold: true },
+  );
+
+  pushSummary(
+    'GST',
+    quotations.map((q) => {
+      if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') return 'Inclusive';
+      if (q.gstTaxType === 'IGST') {
+        return `Exclusive IGST ${q.igstRate ?? 0}% = ${money(Number(q.igstAmount ?? 0))}`;
+      }
+      return `Exclusive CGST ${q.cgstRate ?? 0}% (${money(Number(q.cgstAmount ?? 0))}) + SGST ${q.sgstRate ?? 0}% (${money(Number(q.sgstAmount ?? 0))})`;
+    }),
+    { fill: summaryFill },
+  );
+
+  pushSummary(
+    'Freight',
+    quotations.map((q) =>
+      (q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE'
+        ? 'Inclusive'
+        : `Exclusive ${money(Number(q.freightAmount ?? 0))}`,
+    ),
+    { fill: summaryFill },
+  );
+
+  pushSummary(
+    'Final amount',
+    quotations.map((q) => money(Number(q.finalAmount ?? q.totalAmount))),
+    { fill: finalFill, bold: true },
+  );
+
+  pushSummary(
+    'Email',
+    quotations.map((q) => q.contactEmail ?? ''),
+  );
+  pushSummary(
+    'Address',
+    quotations.map((q) => q.address ?? ''),
+  );
+  pushSummary(
+    'GST No.',
+    quotations.map((q) => q.gstNo ?? ''),
+  );
+  pushSummary(
+    'PAN',
+    quotations.map((q) => q.panNo ?? ''),
+  );
+  pushSummary(
+    'Payment terms',
+    quotations.map((q) => q.paymentTerms ?? ''),
+  );
+  pushSummary(
+    'Delivery Day(s) / Work Period',
+    quotations.map((q) => q.deliveryDays ?? ''),
+  );
+  pushSummary(
+    'Warranty (months)',
+    quotations.map((q) => q.warrantyMonths ?? ''),
+  );
+  pushSummary(
+    'Vendor remarks',
+    quotations.map((q) => q.remarks ?? ''),
+  );
+  pushSummary(
+    'Status',
+    quotations.map((q) => q.status),
+  );
+  pushSummary(
+    'CS Rank',
+    quotations.map((q) => q.comparisonRank ?? ''),
+    { fill: summaryFill, bold: true },
+  );
+
+  ws.getColumn(1).width = 42;
+  for (let c = 2; c <= colCount; c++) {
+    ws.getColumn(c).width = 28;
+  }
+
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
+    try {
+      const imgId = wb.addImage({
+        buffer: Buffer.from(logoBuf) as unknown as ExcelJS.Buffer,
+        extension: 'png',
+      });
+      // Top-right of brand row (row 1) — clear of navy title band
+      ws.addImage(imgId, {
+        tl: { col: Math.max(colCount - 1.15, 0), row: 0.12 },
+        ext: { width: 110, height: 48 },
+        editAs: 'oneCell',
+      });
+    } catch (e) {
+      console.warn('[purchase.export] CS logo embed failed:', e);
     }
   }
-  aoa.push(gstModeRow);
 
-  const freightRow: (string | number)[] = ['Freight'];
-  for (const q of quotations) {
-    if ((q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE') {
-      freightRow.push('Inclusive');
-    } else {
-      freightRow.push(`Exclusive ${money(Number(q.freightAmount ?? 0))}`);
-    }
-  }
-  aoa.push(freightRow);
-
-  const finalRow: (string | number)[] = ['Final amount'];
-  for (const q of quotations) {
-    finalRow.push(money(Number(q.finalAmount ?? q.totalAmount)));
-  }
-  aoa.push(finalRow);
-
-  const payRow: (string | number)[] = ['Payment terms'];
-  for (const q of quotations) payRow.push(q.paymentTerms ?? '');
-  aoa.push(payRow);
-
-  const delRow: (string | number)[] = ['Delivery (days)'];
-  for (const q of quotations) delRow.push(q.deliveryDays ?? '');
-  aoa.push(delRow);
-
-  const ratingRow: (string | number)[] = ['Rating'];
-  for (const q of quotations) ratingRow.push(q.rating ?? '');
-  aoa.push(ratingRow);
-
-  const statusRow: (string | number)[] = ['Status'];
-  for (const q of quotations) statusRow.push(q.status);
-  aoa.push(statusRow);
-
-  const gstRow: (string | number)[] = ['GST No.'];
-  for (const q of quotations) gstRow.push(q.gstNo ?? '');
-  aoa.push(gstRow);
-
-  const ws = xlsx.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = colWidths([40, ...quotations.map(() => 22)]);
-  const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, ws, 'Comparison Sheet');
-  const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const arrayBuf = await wb.xlsx.writeBuffer();
+  const buffer = Buffer.from(arrayBuf);
   const safePr = pr.prNumber.replace(/[^\w.-]+/g, '_');
   return { buffer, fileName: `CS_${safePr}.xlsx` };
+}
+
+/**
+ * Comparison Sheet PDF — landscape, same rows as Excel.
+ */
+export async function buildComparisonSheetPdf(
+  input: CsExportInput,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const { purchaseRequest: pr, quotations } = input;
+  const lineKeys: string[] = [];
+  const lineLabels: Record<string, string> = {};
+
+  for (const q of quotations) {
+    for (const l of q.lines) {
+      const key = l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`;
+      if (!lineKeys.includes(key)) {
+        lineKeys.push(key);
+        lineLabels[key] =
+          `${l.itemName}${l.unitCode ? ` (${l.unitCode})` : ''} · Qty ${l.qty}`;
+      }
+    }
+  }
+  if (pr.lines.length) {
+    const ordered: string[] = [];
+    for (const l of pr.lines) {
+      const key = l.id || `${l.itemName}|`;
+      if (!ordered.includes(key)) {
+        ordered.push(key);
+        if (!lineLabels[key]) {
+          lineLabels[key] =
+            `${l.itemName}${l.unitCode ? ` (${l.unitCode})` : ''} · Qty ${l.qty}`;
+        }
+      }
+    }
+    for (const k of lineKeys) {
+      if (!ordered.includes(k)) ordered.push(k);
+    }
+    lineKeys.length = 0;
+    lineKeys.push(...ordered);
+  }
+
+  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
+  const chunks: Buffer[] = [];
+  doc.on('data', (c) => chunks.push(c as Buffer));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  const pageW = doc.page.width;
+  const left = 36;
+  const right = pageW - 36;
+  const contentW = pageW - 72;
+
+  // Logo reserved on the right so the navy title never covers it (same idea as PO PDF)
+  const logoW = 72;
+  const logoH = 40;
+  let hasLogo = false;
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
+    try {
+      doc.image(logoBuf, right - logoW, 22, { fit: [logoW, logoH], align: 'right' });
+      hasLogo = true;
+    } catch {
+      /* optional */
+    }
+  }
+
+  doc
+    .fillColor(BRAND.navyHex)
+    .font('Helvetica-Bold')
+    .fontSize(12)
+    .text('NB Developer LLP', left, 28, {
+      width: contentW - (hasLogo ? logoW + 12 : 0),
+    });
+
+  const bannerY = Math.max(doc.y, hasLogo ? 22 + logoH : 28) + 8;
+  doc.rect(left, bannerY, contentW, 26).fill(BRAND.navyHex);
+  doc
+    .fillColor(BRAND.whiteHex)
+    .font('Helvetica-Bold')
+    .fontSize(16)
+    .text('COMPARISON SHEET', left, bannerY + 6, { width: contentW, align: 'center' });
+  doc.rect(left, bannerY + 26, contentW, 18).fill(BRAND.goldHex);
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .fillColor(BRAND.navyHex)
+    .text(
+      [
+        `PR No.: ${pr.prNumber}`,
+        `Status: ${pr.status}`,
+        pr.projectName ? `Project: ${pr.projectName}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  '),
+      left,
+      bannerY + 30,
+      { width: contentW, align: 'center' },
+    );
+  doc.y = bannerY + 52;
+
+  const itemW = 160;
+  const vendorW = Math.max(90, (contentW - itemW) / Math.max(quotations.length, 1));
+  const colW = [itemW, ...quotations.map(() => vendorW)];
+
+  const drawRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
+    const startX = left;
+    doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
+    let rowH = opts?.header ? 28 : 16;
+    for (let i = 0; i < cells.length; i++) {
+      const w = colW[i] ?? 80;
+      const hNeeded = doc.heightOfString(String(cells[i] ?? ''), { width: w - 6 }) + 10;
+      if (hNeeded > rowH) rowH = hNeeded;
+    }
+    if (doc.y + rowH > doc.page.height - 36) {
+      doc.addPage();
+    }
+    const drawY = doc.y;
+    let x = startX;
+    for (let i = 0; i < cells.length; i++) {
+      const w = colW[i] ?? 80;
+      doc.rect(x, drawY, w, rowH).fillAndStroke(
+        opts?.header ? BRAND.navyHex : opts?.total ? '#E8F5E9' : BRAND.whiteHex,
+        BRAND.borderHex,
+      );
+      // height matches measured rowH so wrap fits; reset y so sibling cells stay aligned
+      doc
+        .fillColor(opts?.header ? BRAND.whiteHex : BRAND.textHex)
+        .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7.5)
+        .text(String(cells[i] ?? ''), x + 3, drawY + 4, {
+          width: w - 6,
+          height: rowH - 6,
+          align: i === 0 ? 'left' : 'center',
+        });
+      doc.y = drawY;
+      x += w;
+    }
+    doc.y = drawY + rowH;
+    doc.x = startX;
+  };
+
+  drawRow(
+    [
+      'Item / Qty',
+      ...quotations.map(
+        (q) =>
+          `${formatVendorTitle(q.vendorName, q.contactPerson, q.contactNumber)}\n(${q.quotationNo})`,
+      ),
+    ],
+    { header: true },
+  );
+
+  for (const key of lineKeys) {
+    drawRow([
+      lineLabels[key] ?? key,
+      ...quotations.map((q) => {
+        const line = q.lines.find(
+          (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
+        );
+        return line ? money(Number(line.rate)).toFixed(2) : '—';
+      }),
+    ]);
+  }
+
+  const summary = (
+    label: string,
+    values: string[],
+    total?: boolean,
+  ) => drawRow([label, ...values], { total });
+
+  summary(
+    'Subtotal',
+    quotations.map((q) => money(Number(q.totalAmount)).toFixed(2)),
+    true,
+  );
+  summary(
+    'GST',
+    quotations.map((q) => {
+      if ((q.gstMode ?? 'INCLUSIVE') === 'INCLUSIVE') return 'Inclusive';
+      if (q.gstTaxType === 'IGST') {
+        return `IGST ${q.igstRate ?? 0}% = ${money(Number(q.igstAmount ?? 0)).toFixed(2)}`;
+      }
+      return `CGST ${q.cgstRate ?? 0}% + SGST ${q.sgstRate ?? 0}%`;
+    }),
+  );
+  summary(
+    'Freight',
+    quotations.map((q) =>
+      (q.freightMode ?? 'INCLUSIVE') === 'INCLUSIVE'
+        ? 'Inclusive'
+        : `Extra ${money(Number(q.freightAmount ?? 0)).toFixed(2)}`,
+    ),
+  );
+  summary(
+    'Final amount',
+    quotations.map((q) => money(Number(q.finalAmount ?? q.totalAmount)).toFixed(2)),
+    true,
+  );
+  summary(
+    'Email',
+    quotations.map((q) => q.contactEmail || '—'),
+  );
+  summary(
+    'Address',
+    quotations.map((q) => q.address || '—'),
+  );
+  summary(
+    'GST No.',
+    quotations.map((q) => q.gstNo || '—'),
+  );
+  summary(
+    'PAN',
+    quotations.map((q) => q.panNo || '—'),
+  );
+  summary(
+    'Payment terms',
+    quotations.map((q) => q.paymentTerms || '—'),
+  );
+  summary(
+    'Delivery Day(s) / Work Period',
+    quotations.map((q) => (q.deliveryDays != null ? String(q.deliveryDays) : '—')),
+  );
+  summary(
+    'Warranty (months)',
+    quotations.map((q) => (q.warrantyMonths != null ? String(q.warrantyMonths) : '—')),
+  );
+  summary(
+    'Vendor remarks',
+    quotations.map((q) => q.remarks || '—'),
+  );
+  summary(
+    'Status',
+    quotations.map((q) => q.status),
+  );
+  summary(
+    'CS Rank',
+    quotations.map((q) => q.comparisonRank || '—'),
+    true,
+  );
+
+  doc.end();
+  const buffer = await done;
+  const safePr = pr.prNumber.replace(/[^\w.-]+/g, '_');
+  return { buffer, fileName: `CS_${safePr}.pdf` };
 }
 
 export type PoExportInput = {
@@ -299,6 +747,8 @@ export type PoExportInput = {
     termsAndConditions?: unknown;
     shippingAddress?: string | null;
     billingAddress?: string | null;
+    storeContactName?: string | null;
+    storeContactPhone?: string | null;
   };
   quotation?: {
     quotationNo?: string | null;
@@ -309,6 +759,9 @@ export type PoExportInput = {
     vendorName?: string | null;
     paymentTerms?: string | null;
     deliveryDays?: number | null;
+    warrantyMonths?: number | null;
+    remarks?: string | null;
+    rating?: number | null;
     gstMode?: string | null;
     gstTaxType?: string | null;
     cgstRate?: number | null;
@@ -369,6 +822,13 @@ function orgAddress(org: PoExportInput['organization']): string {
 
 function resolveLogoPath(): string | null {
   const candidates = [
+    // Packaged next to the API (preferred for PDF/XLSX in prod + local)
+    path.resolve(process.cwd(), 'assets/nb-logo.png'),
+    path.resolve(__dirname, '../../../assets/nb-logo.png'),
+    path.resolve(__dirname, '../../../../assets/nb-logo.png'),
+    // Always-synced source tree (used by Dockerfile.prod to seed /app/assets)
+    path.resolve(process.cwd(), 'src/assets/nb-logo.png'),
+    path.resolve(__dirname, '../../assets/nb-logo.png'),
     path.resolve(process.cwd(), 'frontend/public/nb-logo.png'),
     path.resolve(process.cwd(), '../frontend/public/nb-logo.png'),
     path.resolve(process.cwd(), 'nb_crm_flutter/assets/images/nb-logo.png'),
@@ -383,14 +843,26 @@ function resolveLogoPath(): string | null {
       /* ignore */
     }
   }
+  console.warn('[purchase.export] NB logo not found — PDF/XLSX will omit logo');
   return null;
 }
 
+function loadLogoBuffer(): Buffer | null {
+  const p = resolveLogoPath();
+  if (!p) return null;
+  try {
+    return fs.readFileSync(p);
+  } catch (e) {
+    console.warn('[purchase.export] Failed to read logo:', e);
+    return null;
+  }
+}
+
 const thinBorder: Partial<ExcelJS.Borders> = {
-  top: { style: 'thin', color: { argb: 'FF334155' } },
-  left: { style: 'thin', color: { argb: 'FF334155' } },
-  bottom: { style: 'thin', color: { argb: 'FF334155' } },
-  right: { style: 'thin', color: { argb: 'FF334155' } },
+  top: { style: 'thin', color: { argb: BRAND.navy } },
+  left: { style: 'thin', color: { argb: BRAND.navy } },
+  bottom: { style: 'thin', color: { argb: BRAND.navy } },
+  right: { style: 'thin', color: { argb: BRAND.navy } },
 };
 
 function boxRange(ws: ExcelJS.Worksheet, r1: number, c1: number, r2: number, c2: number) {
@@ -442,6 +914,7 @@ export async function buildPurchaseOrderXlsx(
   const contactPerson = input.vendor?.contactPerson || '';
   const contactNumber =
     input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
+  const vendorTitle = formatVendorTitle(vendorName, contactPerson, contactNumber);
   const vendorEmail = input.vendor?.email || '';
   const shipTo =
     (po.shippingAddress || '').trim() ||
@@ -451,6 +924,9 @@ export async function buildPurchaseOrderXlsx(
   const paymentTerms =
     q?.paymentTerms || input.vendor?.paymentTerms || '';
   const deliveryDays = q?.deliveryDays;
+  const warrantyMonths = q?.warrantyMonths;
+  const vendorRemarks = q?.remarks || '';
+  const vendorRating = q?.rating;
   const billingOverride = (po.billingAddress || '').trim();
   const billLines = billingOverride
     ? billingOverride.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -492,15 +968,15 @@ export async function buildPurchaseOrderXlsx(
     { width: 14 },
   ];
 
-  const navy = 'FF1E3A5F';
-  const teal = 'FF0F766E';
-  const soft = 'FFF1F5F9';
+  const navy = BRAND.navy;
+  const teal = BRAND.gold;
+  const soft = BRAND.soft;
   const headerFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navy } };
   const bandFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: soft } };
   const totalFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: 'FFDBEAFE' },
+    fgColor: { argb: BRAND.softBand },
   };
 
   // ── Header: company (L) · title (C) · logo + meta (R) ─────────────────────
@@ -528,11 +1004,11 @@ export async function buildPurchaseOrderXlsx(
   ws.getCell(3, 1).font = { size: 9, color: { argb: 'FF475569' } };
 
   // Logo top-right
-  const logoPath = resolveLogoPath();
-  if (logoPath) {
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
     try {
       const imgId = wb.addImage({
-        filename: logoPath,
+        buffer: Buffer.from(logoBuf) as unknown as ExcelJS.Buffer,
         extension: 'png',
       });
       ws.addImage(imgId, {
@@ -540,8 +1016,8 @@ export async function buildPurchaseOrderXlsx(
         ext: { width: 110, height: 52 },
         editAs: 'oneCell',
       });
-    } catch {
-      /* logo optional */
+    } catch (e) {
+      console.warn('[purchase.export] PO XLSX logo embed failed:', e);
     }
   }
 
@@ -597,14 +1073,22 @@ export async function buildPurchaseOrderXlsx(
     ws.getCell(row, c).border = thinBorder;
   }
   row += 1;
-  ws.mergeCells(row, 1, row + 1, 10);
-  ws.getCell(row, 1).value = shipTo;
+  const storeContactLine = [
+    po.storeContactName ? `Store contact: ${po.storeContactName}` : '',
+    po.storeContactPhone ? `Ph: ${po.storeContactPhone}` : '',
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+  const shipBlock = [shipTo, storeContactLine].filter(Boolean).join('\n');
+  ws.mergeCells(row, 1, row + 2, 10);
+  ws.getCell(row, 1).value = shipBlock;
   ws.getCell(row, 1).alignment = { wrapText: true, vertical: 'top' };
   ws.getCell(row, 1).font = { size: 10 };
-  boxRange(ws, row, 1, row + 1, 10);
+  boxRange(ws, row, 1, row + 2, 10);
   ws.getRow(row).height = 18;
   ws.getRow(row + 1).height = 18;
-  row += 3;
+  ws.getRow(row + 2).height = 18;
+  row += 4;
 
   // To (agency) | Billing
   const addrStart = row;
@@ -625,10 +1109,8 @@ export async function buildPurchaseOrderXlsx(
   row += 1;
 
   const vendorLines = [
-    vendorName,
+    vendorTitle,
     vendorAddr,
-    contactPerson ? `Contact Person: ${contactPerson}` : '',
-    contactNumber ? `Mobile: ${contactNumber}` : '',
     vendorEmail ? `Email: ${vendorEmail}` : '',
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
@@ -677,8 +1159,28 @@ export async function buildPurchaseOrderXlsx(
   row += 1;
   if (deliveryDays != null) {
     ws.mergeCells(row, 1, row, 10);
-    ws.getCell(row, 1).value = `Delivery schedule: within ${deliveryDays} day(s) from PO date / as per site requirement.`;
-    ws.getCell(row, 1).font = { size: 9, color: { argb: 'FF0F766E' } };
+    ws.getCell(row, 1).value =
+      `Delivery Day(s) / Work Period: within ${deliveryDays} day(s) from PO date / as per site requirement.`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.goldDark }, bold: true };
+    row += 1;
+  }
+  if (warrantyMonths != null) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Warranty: ${warrantyMonths} month(s)`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.navy }, bold: true };
+    row += 1;
+  }
+  if (vendorRating != null) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Vendor rating: ${vendorRating}`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.text } };
+    row += 1;
+  }
+  if (vendorRemarks) {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = `Vendor remarks: ${vendorRemarks}`;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.text } };
+    ws.getCell(row, 1).alignment = { wrapText: true };
     row += 1;
   }
   row += 1;
@@ -894,6 +1396,7 @@ export async function buildPurchaseOrderPdf(
   const contactPerson = input.vendor?.contactPerson || '';
   const contactNumber =
     input.vendor?.mobileNo || input.vendor?.phone || input.vendor?.alternateMobileNo || '';
+  const vendorTitle = formatVendorTitle(vendorName, contactPerson, contactNumber);
   const vendorEmail = input.vendor?.email || '';
   const shipTo =
     (po.shippingAddress || '').trim() ||
@@ -902,6 +1405,9 @@ export async function buildPurchaseOrderPdf(
   const terms = parseTerms(po.termsAndConditions);
   const paymentTerms = q?.paymentTerms || input.vendor?.paymentTerms || '';
   const deliveryDays = q?.deliveryDays;
+  const warrantyMonths = q?.warrantyMonths;
+  const vendorRemarks = q?.remarks || '';
+  const vendorRating = q?.rating;
   const billingOverride = (po.billingAddress || '').trim();
   const billLines = billingOverride
     ? billingOverride.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -914,7 +1420,7 @@ export async function buildPurchaseOrderPdf(
         companyPan ? `PAN: ${companyPan}` : '',
       ].filter(Boolean);
 
-  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait' });
+  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait', autoFirstPage: true });
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));
   const done = new Promise<Buffer>((resolve, reject) => {
@@ -922,52 +1428,73 @@ export async function buildPurchaseOrderPdf(
     doc.on('error', reject);
   });
 
+  const ensureSpace = (needed: number) => {
+    if (doc.y + needed > doc.page.height - 36) {
+      doc.addPage();
+      doc.y = 36;
+    }
+  };
+
   const pageW = doc.page.width;
   const left = 36;
   const right = pageW - 36;
   const contentW = right - left;
 
-  const logoPath = resolveLogoPath();
-  if (logoPath) {
+  // Logo sits in a reserved right column so company text never overlaps it
+  const logoW = 70;
+  const logoH = 70;
+  const logoGap = 14;
+  let hasLogo = false;
+  const logoBuf = loadLogoBuffer();
+  if (logoBuf) {
     try {
-      doc.image(logoPath, right - 72, 32, { width: 64, height: 32 });
-    } catch {
-      /* optional */
+      doc.image(logoBuf, right - logoW, 30, { fit: [logoW, logoH], align: 'right' });
+      hasLogo = true;
+    } catch (e) {
+      console.warn('[purchase.export] PDF logo embed failed:', e);
     }
   }
+  const textW = contentW - (hasLogo ? logoW + logoGap : 0);
+  const headerTop = 36;
 
   doc
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.navyHex)
     .font('Helvetica-Bold')
     .fontSize(14)
-    .text(companyName, left, 36, { width: contentW - 90 });
+    .text(companyName, left, headerTop, { width: textW });
   doc
     .font('Helvetica')
     .fontSize(8)
-    .fillColor('#475569')
-    .text(companyAddr, left, doc.y + 2, { width: contentW - 90 });
+    .fillColor(BRAND.mutedHex)
+    .text(companyAddr, left, doc.y + 2, { width: textW });
   doc.text(
     [companyGst ? `GSTIN: ${companyGst}` : '', companyPan ? `PAN: ${companyPan}` : '']
       .filter(Boolean)
       .join('  |  '),
     left,
     doc.y + 2,
-    { width: contentW - 90 },
+    { width: textW },
   );
 
-  doc.moveDown(0.8);
+  // Drop below whichever is taller: company block or logo
+  doc.y = Math.max(doc.y, headerTop + (hasLogo ? logoH : 0)) + 10;
   const titleY = doc.y;
-  doc.rect(left, titleY, contentW, 22).fill('#1E3A5F');
+  doc.rect(left, titleY, contentW, 22).fill(BRAND.navyHex);
   doc
-    .fillColor('#FFFFFF')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(14)
     .text('PURCHASE ORDER', left, titleY + 5, { width: contentW, align: 'center' });
-  doc.y = titleY + 28;
+  doc.rect(left, titleY + 22, contentW, 4).fill(BRAND.goldHex);
+  doc.y = titleY + 32;
 
   const metaLeft = [
     `Project: ${input.project?.name || '—'}`,
-    deliveryDays != null ? `Delivery: within ${deliveryDays} day(s)` : '',
+    deliveryDays != null
+      ? `Delivery Day(s) / Work Period: within ${deliveryDays} day(s)`
+      : '',
+    warrantyMonths != null ? `Warranty: ${warrantyMonths} month(s)` : '',
+    vendorRating != null ? `Vendor rating: ${vendorRating}` : '',
   ].filter(Boolean);
   const metaRight = [
     `Order No.: ${po.poNumber}`,
@@ -989,10 +1516,11 @@ export async function buildPurchaseOrderPdf(
   doc.y = metaY + Math.max(metaLeft.length, metaRight.length) * 11 + 8;
 
   const sectionBar = (label: string) => {
+    ensureSpace(24);
     const y = doc.y;
-    doc.rect(left, y, contentW, 16).fill('#0F766E');
+    doc.rect(left, y, contentW, 16).fill(BRAND.goldHex);
     doc
-      .fillColor('#FFFFFF')
+      .fillColor(BRAND.navyHex)
       .font('Helvetica-Bold')
       .fontSize(9)
       .text(label, left + 6, y + 4, { width: contentW - 12 });
@@ -1000,31 +1528,41 @@ export async function buildPurchaseOrderPdf(
   };
 
   sectionBar('DELIVERY / SHIPPING ADDRESS');
-  doc.fillColor('#0F172A').font('Helvetica').fontSize(9).text(shipTo || '—', left, doc.y, {
-    width: contentW,
-  });
-  doc.moveDown(0.6);
+  {
+    const storeContactLine = [
+      po.storeContactName ? `Store contact: ${po.storeContactName}` : '',
+      po.storeContactPhone ? `Ph: ${po.storeContactPhone}` : '',
+    ]
+      .filter(Boolean)
+      .join('  ·  ');
+    const shipText = [shipTo || '—', storeContactLine].filter(Boolean).join('\n');
+    const shipH = doc.heightOfString(shipText, { width: contentW }) + 4;
+    ensureSpace(shipH + 8);
+    doc.fillColor(BRAND.textHex).font('Helvetica').fontSize(9).text(shipText, left, doc.y, {
+      width: contentW,
+    });
+    doc.moveDown(0.6);
+  }
 
   const colHalf = contentW / 2 - 6;
+  ensureSpace(40);
   const blockY = doc.y;
-  doc.rect(left, blockY, colHalf, 16).fill('#1E3A5F');
+  doc.rect(left, blockY, colHalf, 16).fill(BRAND.navyHex);
   doc
-    .fillColor('#FFFFFF')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(9)
     .text('TO (AGENCY)', left + 6, blockY + 4);
-  doc.rect(left + colHalf + 12, blockY, colHalf, 16).fill('#1E3A5F');
+  doc.rect(left + colHalf + 12, blockY, colHalf, 16).fill(BRAND.navyHex);
   doc
-    .fillColor('#FFFFFF')
+    .fillColor(BRAND.whiteHex)
     .font('Helvetica-Bold')
     .fontSize(9)
     .text('BILLING ADDRESS', left + colHalf + 18, blockY + 4);
 
   const vendorLines = [
-    vendorName,
+    vendorTitle,
     vendorAddr,
-    contactPerson ? `Contact: ${contactPerson}` : '',
-    contactNumber ? `Mobile: ${contactNumber}` : '',
     vendorEmail ? `Email: ${vendorEmail}` : '',
     vendorGst ? `GSTIN: ${vendorGst}` : '',
     vendorPan ? `PAN: ${vendorPan}` : '',
@@ -1033,27 +1571,39 @@ export async function buildPurchaseOrderPdf(
 
   const bodyY = blockY + 20;
   doc.fillColor('#0F172A').font('Helvetica').fontSize(8);
-  doc.text(vendorLines.join('\n'), left, bodyY, { width: colHalf });
-  const vendorH = doc.y - bodyY;
-  doc.text(billLines.join('\n'), left + colHalf + 12, bodyY, { width: colHalf });
-  const billH = doc.y - bodyY;
-  doc.y = bodyY + Math.max(vendorH, billH, 60) + 8;
+  const vendorText = vendorLines.join('\n') || '—';
+  const billText = billLines.join('\n') || '—';
+  const vendorH = doc.heightOfString(vendorText, { width: colHalf });
+  const billH = doc.heightOfString(billText, { width: colHalf });
+  const blockH = Math.max(vendorH, billH, 48);
+  ensureSpace(blockH + 28);
+  const startY = Math.max(doc.y, bodyY);
+  doc.text(vendorText, left, startY, { width: colHalf });
+  doc.text(billText, left + colHalf + 12, startY, { width: colHalf });
+  doc.y = startY + blockH + 8;
 
   doc
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.navyHex)
     .font('Helvetica-Bold')
     .fontSize(10)
     .text('PO Subject: Purchase Order For Supply', left, doc.y);
   doc
     .font('Helvetica-Oblique')
     .fontSize(8)
-    .fillColor('#334155')
+    .fillColor(BRAND.textHex)
     .text(
       'Please supply the undermentioned material(s) / spare parts subject to the conditions herein below.',
       left,
       doc.y + 2,
       { width: contentW },
     );
+  if (vendorRemarks) {
+    doc
+      .font('Helvetica')
+      .fontSize(8)
+      .fillColor(BRAND.mutedHex)
+      .text(`Vendor remarks: ${vendorRemarks}`, left, doc.y + 4, { width: contentW });
+  }
   doc.moveDown(0.5);
 
   const cols = [
@@ -1069,23 +1619,29 @@ export async function buildPurchaseOrderPdf(
     { h: 'Total', w: 52 },
   ];
   const drawTableRow = (cells: string[], opts?: { header?: boolean; total?: boolean }) => {
-    if (doc.y > 720) doc.addPage();
+    doc.font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica').fontSize(7);
+    let h = opts?.header ? 16 : 14;
+    for (let i = 0; i < cols.length; i++) {
+      const needed = doc.heightOfString(String(cells[i] ?? ''), { width: cols[i].w - 4 }) + 8;
+      if (needed > h) h = needed;
+    }
+    ensureSpace(h + 4);
     const y = doc.y;
-    const h = opts?.header ? 18 : 16;
     let x = left;
     for (let i = 0; i < cols.length; i++) {
       const w = cols[i].w;
       doc
         .rect(x, y, w, h)
         .fillAndStroke(
-          opts?.header ? '#1E3A5F' : opts?.total ? '#DBEAFE' : '#FFFFFF',
-          '#334155',
+          opts?.header ? BRAND.navyHex : opts?.total ? '#F8F1E3' : BRAND.whiteHex,
+          BRAND.navyHex,
         );
       doc
-        .fillColor(opts?.header ? '#FFFFFF' : '#0F172A')
+        .fillColor(opts?.header ? BRAND.whiteHex : BRAND.textHex)
         .font(opts?.header || opts?.total ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(7)
-        .text(cells[i] ?? '', x + 2, y + 4, { width: w - 4, height: h - 6, ellipsis: true });
+        .text(String(cells[i] ?? ''), x + 2, y + 3, { width: w - 4, height: h - 4 });
+      doc.y = y;
       x += w;
     }
     doc.y = y + h;
@@ -1135,54 +1691,64 @@ export async function buildPurchaseOrderPdf(
     );
   }
 
+  ensureSpace(40);
   doc
     .moveDown(0.3)
     .font('Helvetica-Oblique')
     .fontSize(8)
-    .fillColor('#1E3A5F')
+    .fillColor(BRAND.navyHex)
     .text(`Amount in words: ${amountInWords(grand)}`, left, doc.y, { width: contentW });
+  doc.moveDown(0.4);
   doc
-    .moveDown(0.3)
     .font('Helvetica')
-    .fillColor('#B45309')
+    .fillColor(BRAND.goldDark.replace('FF', '#'))
     .text(
       'Note: Please mention our Purchase Order number on every invoice / challan / e-way bill.',
       left,
       doc.y,
       { width: contentW },
     );
-
   doc.moveDown(0.6);
-  sectionBar('TERMS & CONDITIONS');
-  doc.fillColor('#0F172A').font('Helvetica').fontSize(7.5);
-  terms.forEach((t, i) => {
-    if (doc.y > 760) doc.addPage();
-    doc.text(`${i + 1}. ${t}`, left, doc.y, { width: contentW });
-    doc.moveDown(0.15);
-  });
 
-  if (po.remarks) {
-    doc.moveDown(0.4).font('Helvetica-Oblique').text(`Remarks: ${po.remarks}`, left, doc.y, {
+  ensureSpace(48);
+  sectionBar('TERMS & CONDITIONS');
+  doc.fillColor(BRAND.textHex).font('Helvetica').fontSize(6.5);
+  for (let i = 0; i < terms.length; i++) {
+    const line = `${i + 1}. ${terms[i]}`;
+    const needed = doc.heightOfString(line, { width: contentW }) + 2;
+    ensureSpace(needed + 4);
+    doc.fillColor('#0F172A').font('Helvetica').fontSize(6.5).text(line, left, doc.y, {
       width: contentW,
     });
+    doc.y += needed;
   }
 
-  doc.moveDown(1.2);
-  const sigY = doc.y;
+  if (po.remarks) {
+    const rem = `Remarks: ${po.remarks}`;
+    const remH = doc.heightOfString(rem, { width: contentW }) + 4;
+    ensureSpace(remH + 8);
+    doc.moveDown(0.2).font('Helvetica-Oblique').fontSize(6.5).text(rem, left, doc.y, {
+      width: contentW,
+    });
+    doc.y += remH;
+  }
+
+  ensureSpace(70);
+  const sigY = doc.y + 16;
   doc
     .font('Helvetica-Bold')
-    .fontSize(9)
+    .fontSize(8)
     .fillColor('#0F172A')
-    .text('Prepared / Checked By', left, sigY)
+    .text('Prepared / Checked By', left, sigY, { width: contentW / 2 - 8 })
     .text('Approved by Purchase Manager', left + contentW / 2, sigY, {
       width: contentW / 2,
       align: 'right',
     });
   doc
-    .moveDown(2)
     .font('Helvetica')
-    .text('________________________', left, doc.y)
-    .text('________________________', left + contentW / 2, doc.y - 12, {
+    .fontSize(8)
+    .text('________________________', left, sigY + 28, { width: contentW / 2 - 8 })
+    .text('________________________', left + contentW / 2, sigY + 28, {
       width: contentW / 2,
       align: 'right',
     });

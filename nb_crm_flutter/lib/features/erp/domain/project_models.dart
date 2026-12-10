@@ -92,6 +92,7 @@ class ErpProject {
     required this.id,
     required this.projectNo,
     required this.name,
+    this.purchaseCode,
     this.organizationId,
     this.instituteId,
     this.categoryCode,
@@ -132,6 +133,8 @@ class ErpProject {
   final String id;
   final int projectNo;
   final String name;
+  /// Short code for PR/PO numbers (e.g. NBLT).
+  final String? purchaseCode;
   final String? organizationId;
   final String? instituteId;
   final String? categoryCode;
@@ -181,6 +184,7 @@ class ErpProject {
       id: json['id']?.toString() ?? '',
       projectNo: _asInt(json['projectNo']) ?? 0,
       name: json['name']?.toString() ?? '',
+      purchaseCode: json['purchaseCode']?.toString(),
       organizationId: json['organizationId']?.toString(),
       instituteId: json['instituteId']?.toString(),
       categoryCode: json['categoryCode']?.toString(),

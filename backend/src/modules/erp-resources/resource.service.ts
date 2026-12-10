@@ -199,14 +199,31 @@ export const resourceService = {
     return { items: withOccupancy, projects };
   },
 
+  /** Next material serial / item code from last numeric code (0001, 0002, …). */
+  async nextMaterialItemCode(): Promise<{ itemCode: string; nextSerial: number }> {
+    const rows = await prisma.erpMaterial.findMany({
+      where: { itemCode: { not: null } },
+      select: { itemCode: true },
+    });
+    let max = 0;
+    for (const r of rows) {
+      const s = String(r.itemCode || '').trim();
+      const m = s.match(/^0*(\d+)$/);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    }
+    const nextSerial = max + 1;
+    return { itemCode: String(nextSerial).padStart(4, '0'), nextSerial };
+  },
+
   async createMaterial(body: Record<string, unknown>, userId?: string) {
     const name = str(body.name);
     if (!name) throw new Error('Material name is required');
-    const itemCode = str(body.itemCode);
-    if (itemCode) {
-      const existing = await prisma.erpMaterial.findUnique({ where: { itemCode } });
-      if (existing) throw new Error(`Item code ${itemCode} already exists`);
+    let itemCode = str(body.itemCode);
+    if (!itemCode) {
+      itemCode = (await this.nextMaterialItemCode()).itemCode;
     }
+    const existing = await prisma.erpMaterial.findUnique({ where: { itemCode } });
+    if (existing) throw new Error(`Item code ${itemCode} already exists`);
     const brandCode = str(body.brandCode);
     const sizeCode = str(body.sizeCode);
     const brand = str(body.brand) ?? brandCode;

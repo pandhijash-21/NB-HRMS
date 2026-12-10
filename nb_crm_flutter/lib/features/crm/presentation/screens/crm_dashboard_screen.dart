@@ -31,6 +31,37 @@ class CrmDashboardScreen extends StatelessWidget {
 class _CrmDashboardView extends StatelessWidget {
   const _CrmDashboardView();
 
+  /// Resolve KPI analysis texts from CRM settings (with {{var}} substitution).
+  ({String definition, String calculation, String action}) _kpiMeaning(
+    CrmSettings? settings,
+    String key, {
+    Map<String, String> vars = const {},
+    String fallbackDefinition = '',
+    String fallbackCalculation = '',
+    String fallbackAction = '',
+  }) {
+    final entry = settings?.kpiAnalysisFor(key);
+    String fill(String raw) {
+      var out = raw;
+      vars.forEach((k, v) {
+        out = out.replaceAll('{{$k}}', v);
+      });
+      return out;
+    }
+
+    return (
+      definition: fill(
+        (entry?.definition.trim().isNotEmpty == true) ? entry!.definition : fallbackDefinition,
+      ),
+      calculation: fill(
+        (entry?.calculation.trim().isNotEmpty == true) ? entry!.calculation : fallbackCalculation,
+      ),
+      action: fill(
+        (entry?.action.trim().isNotEmpty == true) ? entry!.action : fallbackAction,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bloc = context.read<CrmDashboardBloc>();
@@ -186,10 +217,25 @@ class _CrmDashboardView extends StatelessWidget {
                 final isPersonal = kpi.isPersonal || !Permissions.isAdmin(auth.user?.role);
                 final List<Widget> cards = [];
 
+                final kpiVars = <String, String>{
+                  'totalActiveLeads': '${kpi.totalActiveLeads}',
+                  'binCount': '${kpi.binCount}',
+                  'totalLeads': '${kpi.totalLeads}',
+                  'interestedDeals': '${kpi.interestedDeals}',
+                  'totalTalkTimeMinutes': '${kpi.totalTalkTimeMinutes}',
+                  'todayFollowUps': '${kpi.todayFollowUps}',
+                  'freshLeads': '${kpi.freshLeads}',
+                  'conversionRate': '${kpi.conversionRate}',
+                  'totalCalls': '${kpi.totalCalls}',
+                  'answeredCalls': '${kpi.answeredCalls}',
+                  'missedCalls': '${kpi.missedCalls}',
+                };
+
                 if (settings?.kpiShowActiveLeads ?? true) {
+                  final activeM = _kpiMeaning(settings, 'active_leads', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Active Leads',
+                    title: settings?.kpiAnalysisFor('active_leads')?.title ?? 'Active Leads',
                     value: '${kpi.totalActiveLeads}',
                     subtext: isPersonal ? 'My assigned pipeline' : 'In pipeline (not in bin)',
                     icon: Icons.people_alt_rounded,
@@ -197,15 +243,16 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Total active customer inquiries currently progressing through your pre-sales telecalling pipeline (excludes soft-deleted and bin leads).',
-                    meaningCalculation: 'Count of non-deleted CRM leads across all campaigns where status is active.',
-                    meaningAction: 'A high active count indicates a healthy pipeline. Ensure telecallers follow up regularly to keep turnaround times low.',
+                    meaningDefinition: activeM.definition,
+                    meaningCalculation: activeM.calculation,
+                    meaningAction: activeM.action,
                     actionLabel: 'View Active Leads',
                     onTap: () => context.go('/crm/pre-sales?tab=0&flow=ALL'),
                   ));
+                  final totalM = _kpiMeaning(settings, 'total_leads', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Total Leads',
+                    title: settings?.kpiAnalysisFor('total_leads')?.title ?? 'Total Leads',
                     value: '${kpi.totalLeads}',
                     subtext: 'Active ${kpi.totalActiveLeads} + Bin ${kpi.binCount}',
                     icon: Icons.summarize_rounded,
@@ -213,18 +260,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Total lifetime leads recorded in the CRM across all sources, including active pipeline leads and leads moved to the bin.',
-                    meaningCalculation: 'Active Leads (${kpi.totalActiveLeads}) + Bin / Archived Leads (${kpi.binCount}) = ${kpi.totalLeads} Total.',
-                    meaningAction: 'Evaluates cumulative top-of-funnel lead acquisition volume across historical campaigns.',
+                    meaningDefinition: totalM.definition,
+                    meaningCalculation: totalM.calculation,
+                    meaningAction: totalM.action,
                     actionLabel: 'View All Leads',
                     onTap: () => context.go('/crm/pre-sales?tab=0&flow=ALL'),
                   ));
                 }
 
                 if (settings?.kpiShowTodayFollowups ?? true) {
+                  final m = _kpiMeaning(settings, 'today_followups', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: "Today's Calls",
+                    title: settings?.kpiAnalysisFor('today_followups')?.title ?? "Today's Calls",
                     value: '${kpi.todayFollowUps}',
                     subtext: 'Scheduled calls',
                     icon: Icons.schedule_rounded,
@@ -232,18 +280,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Follow-ups, scheduled callbacks, and site visit appointments due for calling today.',
-                    meaningCalculation: 'Scheduled follow-up date and time match today\'s calendar date.',
-                    meaningAction: 'Top daily priority. Calling scheduled leads on time prevents deal leakage and boosts client trust.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'Open Today\'s Follow-ups',
                     onTap: () => context.go('/crm/pre-sales?tab=1'),
                   ));
                 }
 
                 if (settings?.kpiShowInterestedDeals ?? true) {
+                  final m = _kpiMeaning(settings, 'interested_deals', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Interested Deals',
+                    title: settings?.kpiAnalysisFor('interested_deals')?.title ?? 'Interested Deals',
                     value: '${kpi.interestedDeals}',
                     subtext: 'Assigned to sales reps',
                     icon: Icons.thumb_up_rounded,
@@ -251,18 +300,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'High-intent prospective buyers marked Interested or Site Visit Done ready for sales closing.',
-                    meaningCalculation: 'Leads where status is INTERESTED or SITE_VISIT_DONE handed over to sales reps.',
-                    meaningAction: 'Immediate revenue pipeline. Coordinate closely with sales reps to track site visits and token payments.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Deals Pipeline',
                     onTap: () => context.go('/crm/pre-sales?tab=3'),
                   ));
                 }
 
                 if (settings?.kpiShowBinCount ?? true) {
+                  final m = _kpiMeaning(settings, 'bin_count', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'In Bin / Archive',
+                    title: settings?.kpiAnalysisFor('bin_count')?.title ?? 'In Bin / Archive',
                     value: '${kpi.binCount}',
                     subtext: 'Diff from total (restorable)',
                     icon: Icons.delete_outline_rounded,
@@ -270,18 +320,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Leads removed from the active pipeline (duplicates, invalid phone numbers, or unresponsive leads).',
-                    meaningCalculation: 'Leads marked isDeleted = true in this CRM scope (fully restorable anytime).',
-                    meaningAction: 'Regularly audit the bin to restore mistakenly deleted leads or permanently purge expired leads.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'Open CRM Bin',
                     onTap: () => context.go('/crm/bin'),
                   ));
                 }
 
                 if (settings?.kpiShowTotalCalls ?? true) {
+                  final m = _kpiMeaning(settings, 'total_calls', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Total Calls Logged',
+                    title: settings?.kpiAnalysisFor('total_calls')?.title ?? 'Total Calls Logged',
                     value: '${kpi.totalCalls}',
                     subtext: '9ance call logs',
                     icon: Icons.phone_in_talk_rounded,
@@ -289,18 +340,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Total telephony calls placed by agents through the 9ance Cloud Telephony Gateway.',
-                    meaningCalculation: 'Total call records synchronized from 9ance telephony API and incoming webhooks.',
-                    meaningAction: 'Reflects telecaller outbound cadence and overall team dialing activity.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Call Logs',
                     onTap: () => context.go('/crm/pre-sales?tab=2'),
                   ));
                 }
 
                 if (settings?.kpiShowAnsweredCalls ?? true) {
+                  final m = _kpiMeaning(settings, 'answered_calls', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Answered Calls',
+                    title: settings?.kpiAnalysisFor('answered_calls')?.title ?? 'Answered Calls',
                     value: '${kpi.answeredCalls}',
                     subtext: 'Connected talks',
                     icon: Icons.phone_callback_rounded,
@@ -308,18 +360,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Successful call connections where the prospect answered the phone and spoke with the telecaller.',
-                    meaningCalculation: 'Calls where call disposition is ANSWERED with customer talk duration > 0 seconds.',
-                    meaningAction: 'Direct measure of lead contactability and connection rate. Aim to increase connection rates with optimal call timing.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Answered Calls',
                     onTap: () => context.go('/crm/pre-sales?tab=2&callStatus=ANSWERED'),
                   ));
                 }
 
                 if (settings?.kpiShowMissedCalls ?? true) {
+                  final m = _kpiMeaning(settings, 'missed_calls', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Missed / Busy',
+                    title: settings?.kpiAnalysisFor('missed_calls')?.title ?? 'Missed / Busy',
                     value: '${kpi.missedCalls}',
                     subtext: 'Pending retry calls',
                     icon: Icons.phone_missed_rounded,
@@ -327,18 +380,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Outbound dialing attempts where the customer line was busy, unanswered, or connection failed.',
-                    meaningCalculation: 'Calls where 9ance returned status MISSED, BUSY, NO_ANSWER, or CANCEL.',
-                    meaningAction: 'Pending retry queue. Re-schedule outbound attempts at different hours or send automated WhatsApp follow-ups.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Missed Calls',
                     onTap: () => context.go('/crm/pre-sales?tab=2&callStatus=MISSED'),
                   ));
                 }
 
                 if (settings?.kpiShowTalkTime ?? true) {
+                  final m = _kpiMeaning(settings, 'talk_time', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Total Talk Time',
+                    title: settings?.kpiAnalysisFor('talk_time')?.title ?? 'Total Talk Time',
                     value: '${kpi.totalTalkTimeMinutes}m',
                     subtext: 'Cumulative call time',
                     icon: Icons.timer_rounded,
@@ -346,18 +400,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Cumulative customer conversation time logged across all telecallers today.',
-                    meaningCalculation: 'Sum of all customer talk duration seconds converted into minutes.',
-                    meaningAction: 'Quality benchmark. Higher talk time per call correlates strongly with thorough lead qualification and rapport building.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Talk Time Analytics',
                     onTap: () => _showTalkTimeBreakdownDialog(context, kpi, isDark),
                   ));
                 }
 
                 if (settings?.kpiShowFreshLeads ?? true) {
+                  final m = _kpiMeaning(settings, 'fresh_leads', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Fresh Leads',
+                    title: settings?.kpiAnalysisFor('fresh_leads')?.title ?? 'Fresh Leads',
                     value: '${kpi.freshLeads}',
                     subtext: 'Uncontacted leads',
                     icon: Icons.fiber_new_rounded,
@@ -365,18 +420,19 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'New incoming leads from Excel imports or webhooks that have not yet received their first call.',
-                    meaningCalculation: 'Leads where status = NOT_STARTED and total calls logged = 0.',
-                    meaningAction: 'Speed-to-lead is critical. Calling new inquiries within 15 minutes yields up to 300% higher connect rates.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Fresh Leads',
                     onTap: () => context.go('/crm/pre-sales?tab=0&status=NOT_STARTED'),
                   ));
                 }
 
                 if (settings?.kpiShowConversionRate ?? true) {
+                  final m = _kpiMeaning(settings, 'conversion_rate', vars: kpiVars);
                   cards.add(_buildKpiCard(
                     context,
-                    title: 'Conversion Rate',
+                    title: settings?.kpiAnalysisFor('conversion_rate')?.title ?? 'Conversion Rate',
                     value: '${kpi.conversionRate}%',
                     subtext: 'Pre-sales to sales',
                     icon: Icons.trending_up_rounded,
@@ -384,9 +440,9 @@ class _CrmDashboardView extends StatelessWidget {
                     isDark: isDark,
                     cardBg: cardBg,
                     borderColor: borderColor,
-                    meaningDefinition: 'Percentage of active leads that successfully progressed into Interested Deals.',
-                    meaningCalculation: 'Interested Deals (${kpi.interestedDeals}) ÷ Active Pipeline Leads (${kpi.totalActiveLeads}) × 100%.',
-                    meaningAction: 'Core efficiency KPI. Evaluates lead source quality, telecaller pitch effectiveness, and funnel health.',
+                    meaningDefinition: m.definition,
+                    meaningCalculation: m.calculation,
+                    meaningAction: m.action,
                     actionLabel: 'View Conversion Funnel',
                     onTap: () => _showConversionFunnelDialog(context, kpi, isDark),
                   ));

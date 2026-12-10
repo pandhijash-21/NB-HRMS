@@ -274,6 +274,20 @@ async function start() {
     console.warn('CRM visit reminder worker setup notice:', err);
   }
 
+  // Birthday wish emails — every 2 minutes; sends from 10:30 AM IST once/day per employee
+  try {
+    const { runBirthdayEmails } = require('./modules/personal-education/birthdayEmail.job') as typeof import('./modules/personal-education/birthdayEmail.job');
+    setTimeout(() => {
+      void runBirthdayEmails();
+    }, 25000);
+    setInterval(() => {
+      void runBirthdayEmails();
+    }, 2 * 60 * 1000);
+    console.log('Birthday wish emails started (every 2 min from 10:30 IST)');
+  } catch (err) {
+    console.warn('Birthday email worker setup notice:', err);
+  }
+
   // Post-sales payment due reminders (day-before + due day) — every 3 minutes
   try {
     const { runPaymentDueReminders } = require('./modules/crm/paymentDueReminder.job') as typeof import('./modules/crm/paymentDueReminder.job');

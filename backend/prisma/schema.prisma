@@ -7,7 +7,7 @@
 
 generator client {
   provider      = "prisma-client-js"
-  // native = local Windows/Mac; debian = Render; musl = Alpine Docker
+  // native = local Windows/Mac; debian = Hostinger Linux Docker; musl = Alpine Docker
   binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
 }
 
@@ -2256,6 +2256,8 @@ model ErpProject {
   id        String @id @default(uuid())
   projectNo Int    @unique @default(autoincrement()) @map("project_no")
   name      String
+  /// Short code for PR/PO numbers (e.g. NBLT for NB Legacy Tower). Unique when set.
+  purchaseCode String? @unique @map("purchase_code")
 
   organizationId String? @map("organization_id")
   instituteId    String? @map("institute_id")
@@ -2309,12 +2311,27 @@ model ErpProject {
   materialUses ErpMaterialProjectUse[]
   machineUses  ErpMachineProjectUse[]
   purchaseRequests ErpPurchaseRequest[]
+  purchaseDocSequences ErpPurchaseDocSequence[]
 
   @@index([isActive, createdAt])
   @@index([organizationId])
   @@index([instituteId])
   @@index([statusCode])
   @@map("erp_projects")
+}
+
+/// Per-project financial-year sequence for PR document numbers.
+model ErpPurchaseDocSequence {
+  id           String   @id @default(uuid())
+  projectId    String   @map("project_id")
+  fyStartYear  Int      @map("fy_start_year")
+  lastSequence Int      @default(0) @map("last_sequence")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  project ErpProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, fyStartYear])
+  @@map("erp_purchase_doc_sequences")
 }
 
 model ErpProjectDocument {
@@ -3030,6 +3047,12 @@ model ErpPurchaseSettings {
   vendorPortalEnabled       Boolean  @default(false) @map("vendor_portal_enabled")
   /// When sending invite emails from admin UI, allow/auto-send mail to vendors.
   vendorPortalAutoEmail     Boolean  @default(false) @map("vendor_portal_auto_email")
+  /// Financial year start month (1–12). Default 4 = April (Indian FY).
+  fyStartMonth              Int      @default(4) @map("fy_start_month")
+  /// Financial year start day (1–28). Default 1.
+  fyStartDay                Int      @default(1) @map("fy_start_day")
+  /// First PR/PO sequence number per project+FY (default 1 → 0001). Project-wise counters start here.
+  docSequenceStart          Int      @default(1) @map("doc_sequence_start")
   updatedAt                 DateTime @updatedAt @map("updated_at")
   createdAt                 DateTime @default(now()) @map("created_at")
 
@@ -3191,6 +3214,8 @@ model ErpPurchaseQuotation {
   freightGstApplicable  Boolean                    @default(false) @map("freight_gst_applicable")
   paymentTerms          String?                    @map("payment_terms")
   deliveryDays          Int?                       @map("delivery_days")
+  /// Warranty period offered by vendor (months)
+  warrantyMonths        Int?                       @map("warranty_months")
   rating                Decimal?                   @db.Decimal(3, 1)
   /// Line subtotal (qty × rate)
   status                ErpPurchaseQuotationStatus @default(DRAFT)
@@ -3260,6 +3285,10 @@ model ErpPurchaseOrder {
   shippingAddress     String?                @map("shipping_address") @db.Text
   /// Per-PO billing address (editable by CS approver before print).
   billingAddress      String?                @map("billing_address") @db.Text
+  /// Site / store contact on the PO (chosen when selecting CS winner).
+  storeContactName       String?  @map("store_contact_name")
+  storeContactPhone      String?  @map("store_contact_phone")
+  storeContactEmployeeId Int?     @map("store_contact_employee_id")
   cgstRate            Decimal?               @default(9) @map("cgst_rate") @db.Decimal(6, 2)
   sgstRate            Decimal?               @default(9) @map("sgst_rate") @db.Decimal(6, 2)
   remarks             String?                @db.Text
@@ -4167,6 +4196,26 @@ model CrmSetting {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("crm_settings")
+}
+
+/// CRM-managed NB Hub admins (shared DB).
+/// Hub MUST authorize by employee_code (= employee_general_info.employee_code),
+/// never by employees.id or this table's UUID `id`. Preserve leading zeros (e.g. "035").
+model App2HubAdmin {
+  id           String   @id @default(uuid())
+  employeeCode String   @unique @map("employee_code")
+  userId       String?  @map("user_id")
+  email        String
+  fullName     String?  @map("full_name")
+  username     String?
+  isActive     Boolean  @default(true) @map("is_active")
+  grantedBy    String?  @map("granted_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([isActive])
+  @@map("app2_hub_admins")
 }
 
 // =============================================================================

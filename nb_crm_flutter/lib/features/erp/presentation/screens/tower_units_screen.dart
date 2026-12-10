@@ -213,12 +213,20 @@ class _TowerUnitsView extends StatelessWidget {
                   totalSellable: totalSellable,
                 ),
                 const SizedBox(height: 14),
-                if (tower.units.isEmpty)
+                if (tower.units.isEmpty && allDisplayFloors.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 40),
                     child: Center(child: Text('No units. Tap Regenerate to create them.')),
                   )
-                else
+                else ...[
+                  if (tower.units.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'No living units yet — basement / floor structure is shown below. Tap Regenerate to create units.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
                   for (final floor in allDisplayFloors) ...[
                     Builder(
                       builder: (context) {
@@ -294,7 +302,7 @@ class _TowerUnitsView extends StatelessWidget {
                                     ),
                                   ],
                                   const Spacer(),
-                                  if (canWrite)
+                                  if (canWrite && floor >= 0)
                                     TextButton.icon(
                                       style: TextButton.styleFrom(
                                         visualDensity: VisualDensity.compact,
@@ -320,7 +328,9 @@ class _TowerUnitsView extends StatelessWidget {
                                   ),
                                 ),
                                 child: Text(
-                                  'No units on this floor.',
+                                  floor < 0
+                                      ? 'Basement $floor — structure only (no living units).'
+                                      : 'No units on this floor.',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontStyle: FontStyle.italic,
@@ -346,6 +356,7 @@ class _TowerUnitsView extends StatelessWidget {
                       },
                     ),
                   ],
+                ],
               ],
             );
           }(),
@@ -415,6 +426,7 @@ class _SummaryCard extends StatelessWidget {
           Text(
             '${tower.floorCount} floors × ${tower.flatsPerFloor} flats'
             '${tower.hasGround ? '  ·  flats from floor 0' : '  ·  GF parking, flats from floor 1'}'
+            '${tower.basementCount > 0 ? (tower.basementCount == 1 ? '  ·  basement -1' : '  ·  basements -1…-${tower.basementCount}') : ''}'
             '${duplexCount > 0 ? '  ·  $totalSellable units ($duplexCount Duplex • ${tower.units.length} physical units)' : ''}',
             style: TextStyle(
               fontSize: 13,

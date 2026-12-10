@@ -13,6 +13,7 @@ import '../../../admin/domain/admin_models.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
+import '../../domain/crm_models.dart';
 import '../../domain/hub_partner_model.dart';
 
 class CrmPartnersScreen extends StatefulWidget {
@@ -30,6 +31,11 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   String _selectedRoleFilter = 'ALL';
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+
+  List<CrmSalesUser> _crmSalesEmployees = [];
+  List<String> _hubAdminCodes = [];
+  List<Map<String, dynamic>> _hubAdmins = [];
+  bool _savingHubAdmins = false;
 
   // Hierarchy & CP Self-Portal state
   String _viewMode = 'DIRECTORY'; // 'DIRECTORY' | 'HIERARCHY'
@@ -93,12 +99,18 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           _hierarchyError = e.toString().replaceAll('Exception:', '').trim();
           return <Map<String, dynamic>>[];
         }),
+        repo.getHubAdmins().catchError((_) => (employeeCodes: <String>[], admins: <Map<String, dynamic>>[])),
+        repo.getHrmsEmployees().catchError((_) => <CrmSalesUser>[]),
       ]);
       if (!mounted) return;
+      final admins = results[3] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
       setState(() {
         _partners = results[0] as List<HubPartner>;
         _employees = results[1] as List<EmployeeNameOption>;
         _hierarchyData = results[2] as List<Map<String, dynamic>>;
+        _hubAdminCodes = admins.employeeCodes;
+        _hubAdmins = admins.admins;
+        _crmSalesEmployees = results[4] as List<CrmSalesUser>;
         _isLoading = false;
         _isHierarchyLoading = false;
       });
@@ -142,6 +154,132 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         _isHierarchyLoading = false;
       });
     }
+  }
+
+  Future<void> _saveHubAdmins(List<String> codes) async {
+    setState(() => _savingHubAdmins = true);
+    try {
+      final res = await context.read<CrmRepository>().setHubAdmins(codes);
+      if (!mounted) return;
+      setState(() {
+        _hubAdminCodes = res.employeeCodes;
+        _hubAdmins = res.admins;
+        _savingHubAdmins = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res.employeeCodes.isEmpty
+                ? 'Hub admin access cleared'
+                : 'Hub admin access updated (${res.employeeCodes.length})',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _savingHubAdmins = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceAll('Exception:', '').trim())),
+      );
+    }
+  }
+
+  void _openHubAdminsPicker() {
+    final selectable = _crmSalesEmployees
+        .where((e) => (e.employeeCode ?? '').trim().isNotEmpty)
+        .toList();
+    var temp = List<String>.from(_hubAdminCodes);
+    var query = '';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final filtered = selectable.where((e) {
+            if (query.isEmpty) return true;
+            final q = query.toLowerCase();
+            final code = (e.employeeCode ?? '').toLowerCase();
+            return e.fullName.toLowerCase().contains(q) ||
+                (e.designation ?? '').toLowerCase().contains(q) ||
+                (e.role ?? '').toLowerCase().contains(q) ||
+                code.contains(q) ||
+                'code $code'.contains(q);
+          }).toList();
+          return AlertDialog(
+            title: const Text('Select NB Hub admins'),
+            content: SizedBox(
+              width: 480,
+              height: 460,
+              child: Column(
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search by name or employee code…',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setLocal(() => query = v.trim()),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${temp.length} selected · keyed by employee code',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(child: Text('No employees with employee code found'))
+                        : ListView.builder(
+                            itemCount: filtered.length,
+                            itemBuilder: (_, i) {
+                              final e = filtered[i];
+                              final code = e.employeeCode!.trim();
+                              final selected = temp.contains(code);
+                              return CheckboxListTile(
+                                value: selected,
+                                dense: true,
+                                controlAffinity: ListTileControlAffinity.leading,
+                                title: Text(e.fullName),
+                                subtitle: Text(
+                                  [
+                                    'Code $code',
+                                    if (e.designation != null) e.designation,
+                                    if (e.role != null) e.role,
+                                  ].whereType<String>().join(' · '),
+                                ),
+                                onChanged: (v) {
+                                  setLocal(() {
+                                    if (v == true) {
+                                      temp = [...temp, code];
+                                    } else {
+                                      temp = temp.where((c) => c != code).toList();
+                                    }
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _saveHubAdmins(temp);
+                },
+                child: const Text('Save Hub admins'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   List<HubPartner> get _filteredPartners {
@@ -1177,6 +1315,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             return Column(
               children: [
                 _buildHeader(isCompact),
+                if (!_isCpUser) _buildHubAdminsBar(),
                 _buildStatKpiStrip(isCompact),
                 _buildFilterBar(isCompact),
                 Expanded(
@@ -1420,6 +1559,139 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHubAdminsBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selected = _crmSalesEmployees
+        .where((e) => _hubAdminCodes.contains((e.employeeCode ?? '').trim()))
+        .toList();
+    final labels = selected.isNotEmpty
+        ? selected
+        : _hubAdmins
+            .map((a) {
+              // employee_code only — never Hub admin row UUID (`rowId`) / employees.id
+              final code = (a['employeeCode'] ?? a['employee_code'] ?? a['id'])
+                  ?.toString()
+                  .trim();
+              if (code == null || code.isEmpty) return null;
+              if (RegExp(
+                r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+                caseSensitive: false,
+              ).hasMatch(code)) {
+                return null;
+              }
+              return CrmSalesUser(
+                employeeId: 0,
+                employeeCode: code,
+                fullName: (a['fullName'] ?? a['email'] ?? 'Admin').toString(),
+                designation: 'Code $code',
+              );
+            })
+            .whereType<CrmSalesUser>()
+            .toList();
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1B18) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isDark ? const Color(0xFF3D3834) : const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.admin_panel_settings_outlined, size: 20, color: Color(0xFF1E3A5F)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'NB Hub admins',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+              ),
+              if (_savingHubAdmins)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                FilledButton.tonalIcon(
+                  onPressed: _openHubAdminsPicker,
+                  icon: const Icon(Icons.checklist_rtl, size: 18),
+                  label: Text(
+                    _hubAdminCodes.isEmpty
+                        ? 'Select admins'
+                        : '${_hubAdminCodes.length} selected',
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Employees you check here get admin access to NB Hub (keyed by employee code, e.g. 035). Managed only from CRM.',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 10),
+          InkWell(
+            onTap: _savingHubAdmins ? null : _openHubAdminsPicker,
+            borderRadius: BorderRadius.circular(10),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: 'Hub admin access',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                suffixIcon: const Icon(Icons.arrow_drop_down),
+                isDense: true,
+              ),
+              child: Text(
+                labels.isEmpty
+                    ? 'Select employees (checkbox dropdown)…'
+                    : labels.map((e) => e.fullName).join(', '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: labels.isEmpty
+                      ? (isDark ? const Color(0xFF78716C) : Colors.grey)
+                      : null,
+                ),
+              ),
+            ),
+          ),
+          if (labels.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: labels
+                  .map(
+                    (e) {
+                      final code = (e.employeeCode ?? '').trim();
+                      return InputChip(
+                        label: Text(
+                          '${e.fullName} · Code $code',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onDeleted: _savingHubAdmins || code.isEmpty
+                            ? null
+                            : () => _saveHubAdmins(
+                                  _hubAdminCodes.where((c) => c != code).toList(),
+                                ),
+                      );
+                    },
+                  )
+                  .toList(),
+            ),
+          ],
         ],
       ),
     );

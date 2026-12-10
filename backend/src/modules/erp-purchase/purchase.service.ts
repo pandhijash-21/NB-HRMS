@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import {
   DEFAULT_PO_TERMS,
   parseTerms,
+  buildComparisonSheetPdf,
   buildComparisonSheetXlsx,
   buildPurchaseOrderPdf,
   buildPurchaseOrderXlsx,
@@ -11,6 +12,8 @@ import {
 } from './purchase.export';
 import { quotationService } from './quotation.service';
 import { emitErpUpdate } from '../collaboration/socket';
+import { formatDisplayDate, resolveFinancialYear } from './purchase-numbering';
+import { allocateNextPrNumber } from './purchase-sequence';
 
 const str = (v: unknown) => {
   if (v == null) return null;
@@ -31,6 +34,28 @@ const dateOnly = (v: unknown) => {
 };
 
 const SETTINGS_KEY = 'DEFAULT';
+
+function settingsFyMeta(
+  fyStartMonth: number,
+  fyStartDay: number,
+  docSequenceStart = 1,
+  now = new Date(),
+) {
+  const fy = resolveFinancialYear(now, fyStartMonth, fyStartDay);
+  const startFrom = Math.max(1, Math.floor(docSequenceStart || 1));
+  return {
+    fyStartMonth,
+    fyStartDay,
+    docSequenceStart: startFrom,
+    financialYear: fy.label,
+    financialYearCode: fy.code,
+    /** Current FY document-number reset date — e.g. 01 Apr 2026 */
+    documentNumberResetDate: formatDisplayDate(fy.startDate),
+    nextDocumentNumberResetDate: formatDisplayDate(fy.nextResetDate),
+    financialYearStart: fy.startDate.toISOString().slice(0, 10),
+    financialYearEnd: fy.endDate.toISOString().slice(0, 10),
+  };
+}
 
 const prInclude = {
   project: { select: { id: true, name: true, projectNo: true } },
@@ -160,6 +185,49 @@ function autoPriorityCode(
 }
 
 export const purchaseService = {
+  /** Active employees with phone for PO store-contact picker. */
+  async listEmployeesForStoreContact() {
+    const rows = await prisma.employee.findMany({
+      where: {
+        status: 'ACTIVE',
+        generalInfo: { isNot: null },
+      },
+      select: {
+        id: true,
+        generalInfo: { select: { fullName: true, employeeCode: true } },
+        addresses: {
+          select: { addressType: true, mobileNo: true, phoneNo: true },
+        },
+      },
+    });
+    return rows
+      .map((e) => {
+        const local = e.addresses.find((a) => a.addressType === 'LOCAL');
+        const any = e.addresses[0];
+        const phone =
+          str(local?.mobileNo) ||
+          str(local?.phoneNo) ||
+          str(any?.mobileNo) ||
+          str(any?.phoneNo) ||
+          null;
+        const name = str(e.generalInfo?.fullName);
+        if (!name) return null;
+        return {
+          id: e.id,
+          fullName: name,
+          employeeCode: e.generalInfo?.employeeCode ?? null,
+          phone,
+          displayLabel: [name, e.generalInfo?.employeeCode, phone].filter(Boolean).join(' · '),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) =>
+        String(a!.fullName).localeCompare(String(b!.fullName), undefined, {
+          sensitivity: 'base',
+        }),
+      );
+  },
+
   async getSettings() {
     const settingsInclude = {
       defaultApprover: {
@@ -185,6 +253,9 @@ export const purchaseService = {
         include: settingsInclude,
       });
     }
+    const fyStartMonth = row.fyStartMonth ?? 4;
+    const fyStartDay = row.fyStartDay ?? 1;
+    const docSequenceStart = row.docSequenceStart ?? 1;
     return {
       id: row.id,
       key: row.key,
@@ -197,6 +268,7 @@ export const purchaseService = {
       priorityMedWithinDays: row.priorityMedWithinDays ?? 7,
       vendorPortalEnabled: row.vendorPortalEnabled ?? false,
       vendorPortalAutoEmail: row.vendorPortalAutoEmail ?? false,
+      ...settingsFyMeta(fyStartMonth, fyStartDay, docSequenceStart),
     };
   },
 
@@ -237,6 +309,21 @@ export const purchaseService = {
     if ('vendorPortalAutoEmail' in body) {
       data.vendorPortalAutoEmail = Boolean(body.vendorPortalAutoEmail);
     }
+    if ('fyStartMonth' in body) {
+      const n = num(body.fyStartMonth);
+      if (n == null || n < 1 || n > 12) throw new Error('fyStartMonth must be 1–12');
+      data.fyStartMonth = Math.floor(n);
+    }
+    if ('fyStartDay' in body) {
+      const n = num(body.fyStartDay);
+      if (n == null || n < 1 || n > 28) throw new Error('fyStartDay must be 1–28');
+      data.fyStartDay = Math.floor(n);
+    }
+    if ('docSequenceStart' in body) {
+      const n = num(body.docSequenceStart);
+      if (n == null || n < 1 || n > 9999) throw new Error('PR/PO start number must be 1–9999');
+      data.docSequenceStart = Math.floor(n);
+    }
     await this.getSettings();
     const row = await prisma.erpPurchaseSettings.update({
       where: { key: SETTINGS_KEY },
@@ -256,6 +343,9 @@ export const purchaseService = {
         },
       },
     });
+    const fyStartMonth = row.fyStartMonth ?? 4;
+    const fyStartDay = row.fyStartDay ?? 1;
+    const docSequenceStart = row.docSequenceStart ?? 1;
     return {
       id: row.id,
       key: row.key,
@@ -268,6 +358,7 @@ export const purchaseService = {
       priorityMedWithinDays: row.priorityMedWithinDays ?? 7,
       vendorPortalEnabled: row.vendorPortalEnabled ?? false,
       vendorPortalAutoEmail: row.vendorPortalAutoEmail ?? false,
+      ...settingsFyMeta(fyStartMonth, fyStartDay, docSequenceStart),
     };
   },
 
@@ -299,6 +390,16 @@ export const purchaseService = {
                 panNo: true,
               },
             },
+            contacts: {
+              orderBy: { sortOrder: 'asc' },
+              take: 1,
+              select: {
+                name: true,
+                mobileNo: true,
+                alternateMobileNo: true,
+                email: true,
+              },
+            },
           },
         },
         quotation: true,
@@ -324,11 +425,30 @@ export const purchaseService = {
     });
     if (!po) throw new Error('Purchase order not found');
     const loc = po.vendor?.locations?.[0];
-    const vendorAddress = loc
-      ? [loc.address1, loc.address2, loc.cityCode, loc.stateCode, loc.postCode]
-          .filter(Boolean)
-          .join(', ')
-      : null;
+    const vendorContact = po.vendor?.contacts?.[0];
+    const vendorAddress =
+      (po.quotation?.address || '').trim() ||
+      (loc
+        ? [loc.address1, loc.address2, loc.cityCode, loc.stateCode, loc.postCode]
+            .filter(Boolean)
+            .join(', ')
+        : '');
+    const contactPerson =
+      (po.vendor?.contactPerson || '').trim() ||
+      (vendorContact?.name || '').trim() ||
+      null;
+    const contactMobile =
+      (po.vendor?.mobileNo || '').trim() ||
+      (po.vendor?.phone || '').trim() ||
+      (po.vendor?.alternateMobileNo || '').trim() ||
+      (vendorContact?.mobileNo || '').trim() ||
+      (vendorContact?.alternateMobileNo || '').trim() ||
+      null;
+    const contactEmail =
+      (po.vendor?.email || '').trim() ||
+      (vendorContact?.email || '').trim() ||
+      (po.quotation?.vendorEmail || '').trim() ||
+      null;
     const project = po.purchaseRequest?.project;
     const projectAddress = project
       ? [project.address, project.landmark, project.cityCode, project.stateCode, project.pincode]
@@ -347,21 +467,37 @@ export const purchaseService = {
       termsAndConditions: parseTerms(po.termsAndConditions),
       shippingAddress: po.shippingAddress ?? null,
       billingAddress: po.billingAddress ?? null,
+      storeContactName: po.storeContactName ?? null,
+      storeContactPhone: po.storeContactPhone ?? null,
+      storeContactEmployeeId: po.storeContactEmployeeId ?? null,
       vendor: po.vendor
         ? {
             id: po.vendor.id,
             name: po.vendor.name,
-            contactPerson: po.vendor.contactPerson,
-            phone: po.vendor.phone,
-            email: po.vendor.email,
-            mobileNo: po.vendor.mobileNo,
+            contactPerson,
+            phone: contactMobile || po.vendor.phone,
+            email: contactEmail,
+            mobileNo: contactMobile || po.vendor.mobileNo,
             alternateMobileNo: po.vendor.alternateMobileNo,
             paymentTerms: po.vendor.paymentTerms,
-            address: vendorAddress,
-            gstNo: loc?.gstNo ?? null,
-            panNo: loc?.panNo ?? null,
+            address: vendorAddress || null,
+            gstNo: loc?.gstNo ?? po.quotation?.gstNo ?? null,
+            panNo: loc?.panNo ?? po.quotation?.panNo ?? null,
           }
-        : null,
+        : {
+            // Direct / ad-hoc vendor on PO without contractor master
+            id: null,
+            name: po.vendorName,
+            contactPerson: null,
+            phone: null,
+            email: po.quotation?.vendorEmail ?? null,
+            mobileNo: null,
+            alternateMobileNo: null,
+            paymentTerms: po.quotation?.paymentTerms ?? null,
+            address: po.quotation?.address ?? null,
+            gstNo: po.quotation?.gstNo ?? null,
+            panNo: po.quotation?.panNo ?? null,
+          },
       project: project
         ? { id: project.id, name: project.name, address: projectAddress || project.name }
         : null,
@@ -414,46 +550,72 @@ export const purchaseService = {
     return this.getPurchaseOrder(id);
   },
 
-  async exportComparisonSheet(purchaseRequestId: string) {
+  async buildCsExportInput(purchaseRequestId: string) {
     const sheet = await quotationService.getComparisonSheet(purchaseRequestId);
-    return buildComparisonSheetXlsx({
+    return {
       purchaseRequest: {
         prNumber: sheet.purchaseRequest.prNumber,
         status: sheet.purchaseRequest.status,
         projectName: sheet.purchaseRequest.projectName,
         lines: sheet.purchaseRequest.lines,
       },
-      quotations: sheet.quotations.map((q) => ({
-        quotationNo: q.quotationNo,
-        vendorName: q.vendorName,
-        status: q.status,
-        totalAmount: Number(q.totalAmount),
-        finalAmount: Number(q.finalAmount ?? q.totalAmount),
-        gstNo: q.gstNo,
-        gstMode: q.gstMode,
-        gstTaxType: q.gstTaxType,
-        cgstRate: q.cgstRate != null ? Number(q.cgstRate) : null,
-        sgstRate: q.sgstRate != null ? Number(q.sgstRate) : null,
-        igstRate: q.igstRate != null ? Number(q.igstRate) : null,
-        cgstAmount: q.cgstAmount != null ? Number(q.cgstAmount) : null,
-        sgstAmount: q.sgstAmount != null ? Number(q.sgstAmount) : null,
-        igstAmount: q.igstAmount != null ? Number(q.igstAmount) : null,
-        freightMode: q.freightMode,
-        freightAmount: q.freightAmount != null ? Number(q.freightAmount) : null,
-        paymentTerms: q.paymentTerms,
-        deliveryDays: q.deliveryDays,
-        rating: q.rating != null ? Number(q.rating) : null,
-        lines: q.lines.map((l) => ({
-          purchaseRequestLineId: l.purchaseRequestLineId,
-          itemName: l.itemName,
-          materialId: l.materialId,
-          qty: Number(l.qty),
-          rate: Number(l.rate),
-          amount: Number(l.amount),
-          unitCode: l.unitCode,
-        })),
-      })),
-    });
+      quotations: sheet.quotations.map((q) => {
+        const qx = q as typeof q & {
+          contactPerson?: string | null;
+          contactNumber?: string | null;
+          contactEmail?: string | null;
+          resolvedAddress?: string | null;
+          address?: string | null;
+          comparisonRank?: string | null;
+        };
+        return {
+          quotationNo: q.quotationNo,
+          vendorName: q.vendorName,
+          status: q.status,
+          totalAmount: Number(q.totalAmount),
+          finalAmount: Number(q.finalAmount ?? q.totalAmount),
+          gstNo: q.gstNo,
+          gstMode: q.gstMode,
+          gstTaxType: q.gstTaxType,
+          cgstRate: q.cgstRate != null ? Number(q.cgstRate) : null,
+          sgstRate: q.sgstRate != null ? Number(q.sgstRate) : null,
+          igstRate: q.igstRate != null ? Number(q.igstRate) : null,
+          cgstAmount: q.cgstAmount != null ? Number(q.cgstAmount) : null,
+          sgstAmount: q.sgstAmount != null ? Number(q.sgstAmount) : null,
+          igstAmount: q.igstAmount != null ? Number(q.igstAmount) : null,
+          freightMode: q.freightMode,
+          freightAmount: q.freightAmount != null ? Number(q.freightAmount) : null,
+          paymentTerms: q.paymentTerms,
+          deliveryDays: q.deliveryDays,
+          warrantyMonths: (qx as { warrantyMonths?: number | null }).warrantyMonths ?? null,
+          remarks: q.remarks ?? null,
+          rating: q.rating != null ? Number(q.rating) : null,
+          comparisonRank: qx.comparisonRank ?? null,
+          contactPerson: qx.contactPerson ?? null,
+          contactNumber: qx.contactNumber ?? null,
+          contactEmail: qx.contactEmail ?? null,
+          address: qx.resolvedAddress ?? qx.address ?? null,
+          panNo: q.panNo ?? null,
+          lines: q.lines.map((l) => ({
+            purchaseRequestLineId: l.purchaseRequestLineId,
+            itemName: l.itemName,
+            materialId: l.materialId,
+            qty: Number(l.qty),
+            rate: Number(l.rate),
+            amount: Number(l.amount),
+            unitCode: l.unitCode,
+          })),
+        };
+      }),
+    };
+  },
+
+  async exportComparisonSheet(purchaseRequestId: string) {
+    return buildComparisonSheetXlsx(await this.buildCsExportInput(purchaseRequestId));
+  },
+
+  async exportComparisonSheetPdf(purchaseRequestId: string) {
+    return buildComparisonSheetPdf(await this.buildCsExportInput(purchaseRequestId));
   },
 
   async buildPoExportInput(id: string): Promise<PoExportInput> {
@@ -474,6 +636,8 @@ export const purchaseService = {
         termsAndConditions: po.termsAndConditions,
         shippingAddress: po.shippingAddress ?? null,
         billingAddress: po.billingAddress ?? null,
+        storeContactName: po.storeContactName ?? null,
+        storeContactPhone: po.storeContactPhone ?? null,
       },
       quotation: po.quotation
         ? {
@@ -485,6 +649,9 @@ export const purchaseService = {
             vendorName: po.quotation.vendorName,
             paymentTerms: po.quotation.paymentTerms,
             deliveryDays: po.quotation.deliveryDays,
+            warrantyMonths: po.quotation.warrantyMonths,
+            remarks: po.quotation.remarks,
+            rating: po.quotation.rating != null ? Number(po.quotation.rating) : null,
             gstMode: po.quotation.gstMode,
             gstTaxType: po.quotation.gstTaxType,
             cgstRate: po.quotation.cgstRate != null ? Number(po.quotation.cgstRate) : null,
@@ -564,22 +731,20 @@ export const purchaseService = {
     body: Record<string, unknown>,
     ctx: { userId?: string; employeeId?: number },
   ) {
-    const prNumber = str(body.prNumber);
-    if (!prNumber) throw new Error('PR No. is required');
     const prDate = dateOnly(body.prDate) ?? new Date();
+    const projectId = str(body.projectId);
+    if (!projectId) throw new Error('Project is required for PR numbering');
+
     const linesRaw = Array.isArray(body.lines) ? body.lines : [];
     if (!linesRaw.length) throw new Error('At least one material line is required');
-
-    const existing = await prisma.erpPurchaseRequest.findUnique({ where: { prNumber } });
-    if (existing) throw new Error(`PR No. ${prNumber} already exists`);
 
     const submit = body.submit === true || body.status === 'PENDING';
     let approverEmployeeId: number | null = num(body.approverEmployeeId);
     let status: ErpPurchaseRequestStatus = 'DRAFT';
 
+    const settingsForPriority = await this.getSettings();
     if (submit) {
-      const settings = await this.getSettings();
-      approverEmployeeId = settings.defaultApproverEmployeeId;
+      approverEmployeeId = settingsForPriority.defaultApproverEmployeeId;
       if (approverEmployeeId == null) {
         throw new Error('Set a default Purchase Request approver in Purchase settings before submitting');
       }
@@ -609,7 +774,6 @@ export const purchaseService = {
     });
 
     const requiredByDate = dateOnly(body.requiredByDate);
-    const settingsForPriority = await this.getSettings();
     const priorityCode =
       str(body.priorityCode) ??
       autoPriorityCode(
@@ -618,28 +782,38 @@ export const purchaseService = {
         settingsForPriority.priorityMedWithinDays,
       );
 
-    const row = await prisma.erpPurchaseRequest.create({
-      data: {
-        id: randomUUID(),
-        prNumber,
+    const row = await prisma.$transaction(async (tx) => {
+      const { prNumber } = await allocateNextPrNumber(
+        tx,
+        projectId,
         prDate,
-        prTypeCode: str(body.prTypeCode),
-        projectId: str(body.projectId),
-        activityId: str(body.activityId),
-        vendorId: str(body.vendorId),
-        requestedByEmployeeId: num(body.requestedByEmployeeId) ?? ctx.employeeId ?? null,
-        requestedByUserId: str(body.requestedByUserId) ?? ctx.userId ?? null,
-        requiredByDate,
-        priorityCode,
-        storeId: str(body.storeId),
-        propertyId: str(body.propertyId),
-        status,
-        approverEmployeeId,
-        remarks: str(body.remarks),
-        createdBy: ctx.userId ?? null,
-        lines: { create: linesData },
-      },
-      include: prInclude,
+        settingsForPriority.fyStartMonth ?? 4,
+        settingsForPriority.fyStartDay ?? 1,
+        settingsForPriority.docSequenceStart ?? 1,
+      );
+      return tx.erpPurchaseRequest.create({
+        data: {
+          id: randomUUID(),
+          prNumber,
+          prDate,
+          prTypeCode: str(body.prTypeCode),
+          projectId,
+          activityId: str(body.activityId),
+          vendorId: str(body.vendorId),
+          requestedByEmployeeId: num(body.requestedByEmployeeId) ?? ctx.employeeId ?? null,
+          requestedByUserId: str(body.requestedByUserId) ?? ctx.userId ?? null,
+          requiredByDate,
+          priorityCode,
+          storeId: str(body.storeId),
+          propertyId: str(body.propertyId),
+          status,
+          approverEmployeeId,
+          remarks: str(body.remarks),
+          createdBy: ctx.userId ?? null,
+          lines: { create: linesData },
+        },
+        include: prInclude,
+      });
     });
     emitErpUpdate({ module: 'purchase', id: row.id, action: 'created' });
     const stock = await materialStockMap();
@@ -656,11 +830,7 @@ export const purchaseService = {
     }
 
     const data: Prisma.ErpPurchaseRequestUpdateInput = {};
-    if (body.prNumber !== undefined) {
-      const prNumber = str(body.prNumber);
-      if (!prNumber) throw new Error('PR No. is required');
-      data.prNumber = prNumber;
-    }
+    // PR numbers are system-allocated (Proj/PR/####/MM-FY); do not allow client edits.
     if (body.prDate !== undefined) {
       const d = dateOnly(body.prDate);
       if (!d) throw new Error('Invalid PR date');

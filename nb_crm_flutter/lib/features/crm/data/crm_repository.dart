@@ -1396,12 +1396,14 @@ class CrmRepository {
     );
   }
 
-  /// Record a post-sales ledger payment against an installment.
+  /// Record a post-sales ledger payment against a unit installment or charge line.
   Future<Map<String, dynamic>> recordPaymentEntry(
     String leadId, {
-    required int installmentSeq,
+    int? installmentSeq,
     required double amount,
     required String mode,
+    String category = 'UNIT',
+    String? chargeKey,
     String? reference,
     String? note,
     String? proofUrl,
@@ -1411,7 +1413,9 @@ class CrmRepository {
     return _dio.postEnvelope<Map<String, dynamic>>(
       'crm/leads/$leadId/payment-entries',
       data: {
-        'installmentSeq': installmentSeq,
+        'category': category,
+        if (installmentSeq != null) 'installmentSeq': installmentSeq,
+        if (chargeKey != null && chargeKey.isNotEmpty) 'chargeKey': chargeKey,
         'amount': amount,
         'mode': mode,
         if (reference != null && reference.isNotEmpty) 'reference': reference,
@@ -1422,6 +1426,15 @@ class CrmRepository {
       },
       parse: (raw) => Map<String, dynamic>.from(raw as Map),
     );
+  }
+
+  /// Download the booking application form PDF for a finalized booking.
+  Future<Uint8List> downloadBookingFormPdf(String leadId) async {
+    final response = await _dio.dio.get<List<int>>(
+      'crm/leads/$leadId/booking-form.pdf',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
   }
 
   // ---------------------------------------------------------------------------
@@ -1572,6 +1585,58 @@ class CrmRepository {
       parse: (raw) {
         if (raw is! List) return [];
         return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
+  }
+
+  /// Parse employee codes for Hub admins (preserve leading zeros; reject UUIDs).
+  static List<String> _parseEmployeeCodes(dynamic raw) {
+    if (raw is! List) return <String>[];
+    final out = <String>{};
+    for (final e in raw) {
+      final s = '$e'.trim();
+      if (s.isEmpty) continue;
+      if (RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        caseSensitive: false,
+      ).hasMatch(s)) {
+        continue;
+      }
+      if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(s)) continue;
+      out.add(s);
+    }
+    return out.toList();
+  }
+
+  /// Employees granted NB Hub admin access (keyed by employee_code).
+  Future<({List<String> employeeCodes, List<Map<String, dynamic>> admins})> getHubAdmins() async {
+    return _dio.getEnvelope(
+      'crm/partners/admins',
+      parse: (raw) {
+        final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+        final codes = _parseEmployeeCodes(m['employeeCodes'] ?? m['employee_codes']);
+        final admins = (m['admins'] is List)
+            ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
+            : <Map<String, dynamic>>[];
+        return (employeeCodes: codes, admins: admins);
+      },
+    );
+  }
+
+  Future<({List<String> employeeCodes, List<Map<String, dynamic>> admins})> setHubAdmins(
+    List<String> employeeCodes,
+  ) async {
+    return _dio.putEnvelope(
+      'crm/partners/admins',
+      // employee_code only — never employees.id / Hub admin UUID row ids
+      data: {'employeeCodes': employeeCodes, 'employee_codes': employeeCodes},
+      parse: (raw) {
+        final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+        final codes = _parseEmployeeCodes(m['employeeCodes'] ?? m['employee_codes']);
+        final admins = (m['admins'] is List)
+            ? (m['admins'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
+            : <Map<String, dynamic>>[];
+        return (employeeCodes: codes, admins: admins);
       },
     );
   }

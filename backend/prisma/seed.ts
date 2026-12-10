@@ -38,6 +38,7 @@ const MODULES = [
   { key: 'TRACKING',      name: 'Live Tracking & Trips', category: 'HRMS' },
   { key: 'ADMIN_STORAGE', name: 'Storage & Document Quotas', category: 'HRMS' },
   { key: 'AUDIT',         name: 'Audit Logs', category: 'HRMS' },
+  { key: 'VISITOR_DESK',  name: 'Front Desk · Visitors & Couriers', category: 'HRMS' },
 
   // ERP
   { key: 'PROJECTS',      name: 'Projects & Sites', category: 'ERP' },
@@ -71,6 +72,15 @@ const MODULES = [
   { key: 'CRM_LEAD_TRANSFER', name: 'Allow Transfer Leads', category: 'CRM' },
   { key: 'CRM_VIEW_PHONE_NUMBERS', name: 'Allow See Full Phone Numbers', category: 'CRM' },
   { key: 'CRM_PARTNERS',  name: 'NB Hub Partners', category: 'CRM' },
+
+  // FIN CRM (NB Capital / Finserve scope)
+  { key: 'FIN_CRM_PRE_SALES', name: 'NB Capital · Pre-Sales', category: 'CRM' },
+  { key: 'FIN_CRM_DASHBOARD', name: 'NB Capital · Dashboard', category: 'CRM' },
+  { key: 'FIN_CRM_HEADERS', name: 'NB Capital · Headers', category: 'CRM' },
+  { key: 'FIN_CRM_SALES', name: 'NB Capital · Sales', category: 'CRM' },
+  { key: 'FIN_CRM_POST_SALES', name: 'NB Capital · Post-Sales', category: 'CRM' },
+  { key: 'FIN_CRM_SETTINGS', name: 'NB Capital · Settings', category: 'CRM' },
+  { key: 'FIN_CRM_BIN', name: 'NB Capital · Recycle Bin', category: 'CRM' },
 ];
 
 // ---------------------------------------------------------------------------

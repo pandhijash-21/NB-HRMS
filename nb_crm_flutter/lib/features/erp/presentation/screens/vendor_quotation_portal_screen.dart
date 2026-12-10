@@ -45,13 +45,14 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
   final _igstCtrl = TextEditingController(text: '5');
   final _freightCtrl = TextEditingController();
   final _deliveryCtrl = TextEditingController();
+  final _warrantyCtrl = TextEditingController();
   final _ratingCtrl = TextEditingController();
+  final _paymentTermsCtrl = TextEditingController();
 
   String _gstMode = 'INCLUSIVE';
   String _gstTaxType = 'CGST_SGST';
   String _freightMode = 'INCLUSIVE';
   bool _freightGstApplicable = false;
-  String? _paymentTerms;
   String? _vendorStateCode;
   final Map<String, TextEditingController> _rateCtrls = {};
   String? _submittedNo;
@@ -79,7 +80,9 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     _igstCtrl.dispose();
     _freightCtrl.dispose();
     _deliveryCtrl.dispose();
+    _warrantyCtrl.dispose();
     _ratingCtrl.dispose();
+    _paymentTermsCtrl.dispose();
     for (final c in _rateCtrls.values) {
       c.dispose();
     }
@@ -174,7 +177,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
           _gstTaxType = state == 'GUJARAT' ? 'CGST_SGST' : 'IGST';
         }
         if (vendor['paymentTerms'] != null) {
-          _paymentTerms = vendor['paymentTerms']?.toString();
+          _paymentTermsCtrl.text = vendor['paymentTerms']?.toString() ?? '';
         }
       }
       setState(() {
@@ -260,9 +263,12 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
           'freightAmount': _d(_freightCtrl),
           'freightGstApplicable':
               _freightMode == 'EXCLUSIVE' && _gstMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
-          'paymentTerms': _paymentTerms,
+          'paymentTerms':
+              _paymentTermsCtrl.text.trim().isEmpty ? null : _paymentTermsCtrl.text.trim(),
           'deliveryDays':
               _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
+          'warrantyMonths':
+              _warrantyCtrl.text.trim().isEmpty ? null : int.tryParse(_warrantyCtrl.text.trim()),
           'rating': _ratingCtrl.text.trim().isEmpty ? null : double.tryParse(_ratingCtrl.text.trim()),
           'lines': payloadLines,
         },
@@ -617,29 +623,33 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                     ],
                                   ],
                                   const SizedBox(height: 12),
-                                  DropdownButtonFormField<String>(
-                                    initialValue: () {
-                                      final opts = (_session!['paymentTermsOptions'] as List? ?? const [])
-                                          .map((e) => Map<String, dynamic>.from(e as Map))
-                                          .toList();
-                                      final codes = opts.map((o) => o['code']?.toString()).whereType<String>();
-                                      if (_paymentTerms != null && codes.contains(_paymentTerms)) {
-                                        return _paymentTerms;
-                                      }
-                                      return null;
-                                    }(),
+                                  TextField(
+                                    controller: _paymentTermsCtrl,
                                     decoration: const InputDecoration(
                                       labelText: 'Payment terms',
+                                      hintText: 'Type freely or pick a suggestion below',
                                       border: OutlineInputBorder(),
                                     ),
-                                    items: [
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
                                       for (final o in (_session!['paymentTermsOptions'] as List? ?? const []))
-                                        DropdownMenuItem(
-                                          value: (o as Map)['code']?.toString(),
-                                          child: Text(o['label']?.toString() ?? o['code']?.toString() ?? ''),
+                                        ActionChip(
+                                          label: Text(
+                                            (o as Map)['label']?.toString() ??
+                                                o['code']?.toString() ??
+                                                '',
+                                            style: const TextStyle(fontSize: 12),
+                                          ),
+                                          onPressed: () {
+                                            final v = o['label']?.toString() ?? o['code']?.toString() ?? '';
+                                            setState(() => _paymentTermsCtrl.text = v);
+                                          },
                                         ),
                                     ],
-                                    onChanged: (v) => setState(() => _paymentTerms = v),
                                   ),
                                   const SizedBox(height: 10),
                                   Row(
@@ -648,7 +658,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                         child: TextField(
                                           controller: _deliveryCtrl,
                                           decoration: const InputDecoration(
-                                            labelText: 'Delivery (days)',
+                                            labelText: 'Delivery Day(s) / Work Period',
                                             border: OutlineInputBorder(),
                                           ),
                                           keyboardType: TextInputType.number,
@@ -657,15 +667,24 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: TextField(
-                                          controller: _ratingCtrl,
+                                          controller: _warrantyCtrl,
                                           decoration: const InputDecoration(
-                                            labelText: 'Rating (optional)',
+                                            labelText: 'Warranty (months)',
                                             border: OutlineInputBorder(),
                                           ),
-                                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                          keyboardType: TextInputType.number,
                                         ),
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: _ratingCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Rating (optional)',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                   ),
                                   const SizedBox(height: 10),
                                   TextField(
@@ -674,6 +693,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       labelText: 'Remarks',
                                       border: OutlineInputBorder(),
                                     ),
+                                    maxLines: 3,
                                   ),
                                   const SizedBox(height: 16),
                                   FilledButton(

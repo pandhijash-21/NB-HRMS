@@ -275,6 +275,25 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ),
+                    OutlinedButton.icon(
+                      onPressed: () => showAdminWfhParallelApproversDialog(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: isDark ? Colors.white70 : const Color(0xFF607D8B),
+                        side: BorderSide(
+                          color: isDark ? Colors.white24 : Colors.grey.shade300,
+                          width: 1.2,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      ),
+                      icon: const Icon(Icons.how_to_reg_rounded, size: 16),
+                      label: const Text(
+                        'Manage Parallel Approvers',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -794,7 +813,7 @@ Future<void> showApplyWfhDialog(
                       ],
                       const SizedBox(height: 18),
                       const Text(
-                        'Reason for WFH *',
+                        'Remarks for WFH *',
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                       const SizedBox(height: 6),
@@ -802,7 +821,7 @@ Future<void> showApplyWfhDialog(
                         controller: reasonCtrl,
                         maxLines: 4,
                         decoration: InputDecoration(
-                          hintText: 'Enter reason (e.g. Project delivery, personal emergency, etc.)...',
+                          hintText: 'Enter remarks (e.g. Project delivery, personal emergency, etc.)...',
                           hintStyle: TextStyle(
                             fontSize: 13,
                             color: isDark ? Colors.white38 : Colors.grey.shade400,
@@ -824,7 +843,7 @@ Future<void> showApplyWfhDialog(
                         ),
                         validator: (val) {
                           if (val == null || val.trim().isEmpty) {
-                            return 'Please enter a reason for your WFH request';
+                            return 'Please enter remarks for your WFH request';
                           }
                           return null;
                         },
@@ -1209,6 +1228,316 @@ Future<void> showAdminWfhConfigDialog(BuildContext context, {VoidCallback? onSav
   );
 }
 
+/// Dialog: checkbox-select employees who can finally approve WFH in parallel with reporting chain.
+Future<void> showAdminWfhParallelApproversDialog(BuildContext context, {VoidCallback? onSaved}) async {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  const accentColor = Color(0xFF0D9488);
+
+  final repo = context.read<LeaveRepository>();
+  Map<String, dynamic>? config;
+  bool loading = true;
+  String? error;
+
+  try {
+    config = await repo.getAdminWfhParallelApprovers();
+    loading = false;
+  } catch (e) {
+    error = e.toString();
+    loading = false;
+  }
+
+  if (!context.mounted) return;
+
+  final searchCtrl = TextEditingController();
+  final selectedIds = Set<int>.from(
+    (config?['selectedEmployeeIds'] as List<dynamic>? ?? []).map((e) => (e as num).toInt()),
+  );
+  final allEmployees = List<Map<String, dynamic>>.from(
+    (config?['employees'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+  );
+  bool isSaving = false;
+
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dlgCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          if (loading) {
+            return const AlertDialog(
+              content: SizedBox(
+                height: 120,
+                child: Center(
+                  child: CircularProgressIndicator(color: accentColor),
+                ),
+              ),
+            );
+          }
+
+          if (error != null) {
+            return AlertDialog(
+              title: const Text('Error Loading Parallel Approvers'),
+              content: Text(error),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dlgCtx),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          }
+
+          final query = searchCtrl.text.trim().toLowerCase();
+          final filtered = allEmployees.where((emp) {
+            final name = (emp['fullName'] ?? '').toString().toLowerCase();
+            final code = (emp['employeeCode'] ?? '').toString().toLowerCase();
+            final dept = (emp['department'] ?? '').toString().toLowerCase();
+            final desig = (emp['designation'] ?? '').toString().toLowerCase();
+            return name.contains(query) ||
+                code.contains(query) ||
+                dept.contains(query) ||
+                desig.contains(query);
+          }).toList();
+
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            actionsPadding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.how_to_reg_rounded, color: accentColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'WFH Parallel Approvers',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Select employees who can finally approve WFH alongside 1st/2nd/3rd reporting',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 580,
+              height: 480,
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: searchCtrl,
+                          onChanged: (_) => setDlgState(() {}),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: 'Search employee name, code, department...',
+                            hintStyle: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark ? Colors.white38 : Colors.grey.shade400,
+                            ),
+                            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                            suffixIcon: searchCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () {
+                                      searchCtrl.clear();
+                                      setDlgState(() {});
+                                    },
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: isDark ? const Color(0xFF2B2722) : const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          '${selectedIds.length} of ${allEmployees.length} Selected',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: accentColor,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () {
+                          setDlgState(() {
+                            for (final e in filtered) {
+                              selectedIds.add((e['id'] as num).toInt());
+                            }
+                          });
+                        },
+                        icon: const Icon(Icons.done_all_rounded, size: 14),
+                        label: const Text('Select All Filtered', style: TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 6),
+                      TextButton.icon(
+                        onPressed: () {
+                          setDlgState(() {
+                            for (final e in filtered) {
+                              selectedIds.remove((e['id'] as num).toInt());
+                            }
+                          });
+                        },
+                        icon: const Icon(Icons.remove_done_rounded, size: 14),
+                        label: const Text('Deselect Filtered', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 16),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No employees match your search.',
+                              style: TextStyle(color: isDark ? Colors.white54 : Colors.grey.shade600),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (listCtx, i) {
+                              final emp = filtered[i];
+                              final id = (emp['id'] as num).toInt();
+                              final isSelected = selectedIds.contains(id);
+                              final name = emp['fullName']?.toString() ?? 'Employee #$id';
+                              final code = emp['employeeCode']?.toString() ?? '';
+                              final dept = emp['department']?.toString() ?? '';
+                              final desig = emp['designation']?.toString() ?? '';
+
+                              return CheckboxListTile(
+                                value: isSelected,
+                                activeColor: accentColor,
+                                controlAffinity: ListTileControlAffinity.leading,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                onChanged: (val) {
+                                  setDlgState(() {
+                                    if (val == true) {
+                                      selectedIds.add(id);
+                                    } else {
+                                      selectedIds.remove(id);
+                                    }
+                                  });
+                                },
+                                title: Text(
+                                  name,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                    color: isDark ? Colors.white : const Color(0xFF212F3D),
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  [
+                                    if (code.isNotEmpty) 'ID: $code',
+                                    if (dept.isNotEmpty) dept,
+                                    if (desig.isNotEmpty) desig,
+                                  ].join(' • '),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: isDark ? Colors.white60 : const Color(0xFF607D8B),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(dlgCtx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setDlgState(() => isSaving = true);
+                        try {
+                          await repo.updateAdminWfhParallelApprovers(selectedIds.toList());
+                          if (context.mounted) {
+                            Navigator.pop(dlgCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'WFH parallel approvers updated. ${selectedIds.length} employee${selectedIds.length == 1 ? '' : 's'} selected.',
+                                ),
+                                backgroundColor: accentColor,
+                              ),
+                            );
+                            onSaved?.call();
+                          }
+                        } catch (e) {
+                          setDlgState(() => isSaving = false);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed to save parallel approvers: $e')),
+                            );
+                          }
+                        }
+                      },
+                style: FilledButton.styleFrom(
+                  backgroundColor: accentColor,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Text(
+                        'Save Approvers (${selectedIds.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
 /// Dialog: Show Employee's WFH Requests History & Approval Progress
 Future<void> showMyWfhRequestsDialog(BuildContext context) async {
   final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1342,7 +1671,7 @@ Future<void> showMyWfhRequestsDialog(BuildContext context) async {
                                   if (app.reason.isNotEmpty) ...[
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Reason: ${app.reason}',
+                                      'Remarks: ${app.reason}',
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: isDark ? Colors.white70 : const Color(0xFF607D8B),

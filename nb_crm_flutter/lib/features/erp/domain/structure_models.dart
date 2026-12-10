@@ -467,20 +467,36 @@ double? _asDouble(Object? value) {
 
 String floorLabel(int floorNo) {
   if (floorNo == 0) return 'Ground';
-  if (floorNo < 0) return 'Basement ${floorNo.abs()}';
+  // Basements are structural levels -1, -2, -3 (not living units).
+  if (floorNo < 0) return '$floorNo';
   return 'Floor $floorNo';
 }
 
-/// Floor numbers for a tower — from units when present, else from tower config (matches backend).
-List<int> towerFloorNumbers(ErpProjectTower tower) {
-  if (tower.units.isNotEmpty) {
-    final floors = tower.units.map((u) => u.floorNo).toSet().toList();
-    floors.sort();
-    return floors;
-  }
-  if (tower.floorCount < 1) return [];
+/// Basement floors as -1, -2, … (structure only — not living units).
+List<int> basementFloorNumbers(int basementCount) {
+  final n = basementCount < 0 ? 0 : basementCount;
+  if (n < 1) return const [];
+  return List.generate(n, (i) => -(i + 1));
+}
+
+/// Living floors only (matches backend unit generation).
+List<int> livingFloorNumbers(ErpProjectTower tower) {
+  if (tower.floorCount < 1) return const [];
   if (tower.hasGround) {
     return List.generate(tower.floorCount, (i) => i);
   }
   return List.generate(tower.floorCount, (i) => i + 1);
+}
+
+/// Full structural floor list: basements + living (and any extra floors from units).
+List<int> towerFloorNumbers(ErpProjectTower tower) {
+  final set = <int>{
+    ...basementFloorNumbers(tower.basementCount),
+    ...livingFloorNumbers(tower),
+  };
+  if (tower.units.isNotEmpty) {
+    set.addAll(tower.units.map((u) => u.floorNo));
+  }
+  final floors = set.toList()..sort();
+  return floors;
 }

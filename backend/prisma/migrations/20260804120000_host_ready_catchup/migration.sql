@@ -1,5 +1,5 @@
 -- Catch-up for schema fields used by app but missing from older migrations.
--- Defensive: only alter tables that already exist (fresh Neon may lag mid-history).
+-- Defensive: only alter tables that already exist (older DBs may lag mid-history).
 
 CREATE TABLE IF NOT EXISTS "location_history" (
     "id" TEXT NOT NULL,

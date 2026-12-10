@@ -244,12 +244,18 @@ class _TowerFormScreenState extends State<TowerFormScreen> {
 
     final floors = int.tryParse(_floors.text.trim()) ?? 0;
     final flats = int.tryParse(_flats.text.trim()) ?? 0;
+    final basements = int.tryParse(_basements.text.trim()) ?? 0;
     final total = floors > 0 && flats > 0 ? floors * flats : 0;
     final floorRange = floors < 1
         ? ''
         : _hasGround
             ? 'floors 0–${floors - 1}'
             : 'floors 1–$floors';
+    final basementRange = basements < 1
+        ? ''
+        : basements == 1
+            ? 'basement -1'
+            : 'basements -1…-$basements';
 
     return PopScope(
       canPop: true,
@@ -311,8 +317,10 @@ class _TowerFormScreenState extends State<TowerFormScreen> {
                   const SizedBox(height: 6),
                   Text(
                     total > 0
-                        ? 'This will create $total units ($floors × $flats) on $floorRange. Duplex units (occupying 2 floors) and floor-wise units can be customized under Manage Tower.'
-                        : 'Total units = number of floors × flats per floor. Duplex units and floor-wise customizations can be configured under Manage Tower.',
+                        ? 'This will create $total units ($floors × $flats) on $floorRange'
+                            '${basementRange.isNotEmpty ? ', plus $basementRange in structure (not units)' : ''}'
+                            '. Duplex units (occupying 2 floors) and floor-wise units can be customized under Manage Tower.'
+                        : 'Total units = number of floors × flats per floor. Basements appear as -1, -2, … in structure (not counted as units).',
                     style: TextStyle(
                       fontSize: 13,
                       color: isDark ? Colors.white54 : const Color(0xFF607D8B),

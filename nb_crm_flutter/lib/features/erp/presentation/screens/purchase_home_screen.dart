@@ -8,6 +8,8 @@ import 'package:intl/intl.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/realtime/app_event_bus.dart';
 import '../../../admin/presentation/admin_notifier.dart';
+import '../../../auth/domain/permissions.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/purchase_repository.dart';
 import '../../domain/purchase_models.dart';
 
@@ -28,7 +30,98 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   List<ErpPurchaseRequest> _rejected = [];
   bool _loading = true;
   String? _error;
+  String? _projectFilterId;
+  String? _statusFilter; // null = All (respect tab); else PENDING|APPROVED|REJECTED
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
   StreamSubscription<ErpRealtimeEvent>? _erpSub;
+
+  List<({String id, String name})> get _projectOptions {
+    final map = <String, String>{};
+    for (final pr in [..._pending, ..._approved, ..._rejected]) {
+      final id = pr.projectId;
+      if (id == null || id.isEmpty) continue;
+      map.putIfAbsent(
+        id,
+        () => pr.projectName?.trim().isNotEmpty == true ? pr.projectName! : id,
+      );
+    }
+    final list = map.entries.map((e) => (id: e.key, name: e.value)).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  bool get _hasActiveFilters =>
+      (_projectFilterId != null && _projectFilterId!.isNotEmpty) ||
+      _statusFilter != null ||
+      _dateFrom != null ||
+      _dateTo != null;
+
+  List<ErpPurchaseRequest> _applyFilters(List<ErpPurchaseRequest> items) {
+    var out = items;
+    final id = _projectFilterId;
+    if (id != null && id.isNotEmpty) {
+      out = out.where((pr) => pr.projectId == id).toList();
+    }
+    if (_statusFilter != null && _statusFilter!.isNotEmpty) {
+      out = out.where((pr) => pr.status.toUpperCase() == _statusFilter).toList();
+    }
+    if (_dateFrom != null) {
+      final from = DateTime(_dateFrom!.year, _dateFrom!.month, _dateFrom!.day);
+      out = out.where((pr) {
+        final d = DateTime(pr.prDate.year, pr.prDate.month, pr.prDate.day);
+        return !d.isBefore(from);
+      }).toList();
+    }
+    if (_dateTo != null) {
+      final to = DateTime(_dateTo!.year, _dateTo!.month, _dateTo!.day);
+      out = out.where((pr) {
+        final d = DateTime(pr.prDate.year, pr.prDate.month, pr.prDate.day);
+        return !d.isAfter(to);
+      }).toList();
+    }
+    return out;
+  }
+
+  Future<void> _pickFilterDate({required bool isFrom}) async {
+    final initial = isFrom ? (_dateFrom ?? DateTime.now()) : (_dateTo ?? DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isFrom) {
+        _dateFrom = picked;
+        if (_dateTo != null && _dateTo!.isBefore(picked)) _dateTo = picked;
+      } else {
+        _dateTo = picked;
+        if (_dateFrom != null && _dateFrom!.isAfter(picked)) _dateFrom = picked;
+      }
+    });
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _projectFilterId = null;
+      _statusFilter = null;
+      _dateFrom = null;
+      _dateTo = null;
+    });
+  }
+
+  void _onStatusFilterChanged(String? v) {
+    setState(() => _statusFilter = v);
+    if (v == 'PENDING') {
+      _tabs.animateTo(1);
+    } else if (v == 'APPROVED') {
+      _tabs.animateTo(2);
+    } else if (v == 'REJECTED') {
+      _tabs.animateTo(3);
+    }
+  }
 
   @override
   void initState() {
@@ -155,6 +248,29 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
           );
       if (!mounted) return;
       setState(() => _settings = settings);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _saveFinancialYear({
+    required int month,
+    required int day,
+    required int docSequenceStart,
+  }) async {
+    try {
+      final settings = await context.read<PurchaseRepository>().updateSettings(
+            fyStartMonth: month,
+            fyStartDay: day,
+            docSequenceStart: docSequenceStart,
+            updateFinancialYear: true,
+          );
+      if (!mounted) return;
+      setState(() => _settings = settings);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Financial year / PR-PO numbering saved')),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -346,6 +462,8 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final auth = context.watch<AuthBloc>().state;
+    final canDirectPo = Permissions.canApprovePurchase(auth.permissions, auth.user?.role);
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF1F5F9),
       appBar: AppBar(
@@ -363,44 +481,174 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
           ],
         ),
       ),
+      floatingActionButton: canDirectPo
+          ? FloatingActionButton.extended(
+              onPressed: () async {
+                await context.push('/erp/purchase/direct-po');
+                if (mounted) _load();
+              },
+              icon: const Icon(Icons.post_add),
+              label: const Text('Direct PO'),
+            )
+          : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(child: Text(_error!))
-              : TabBarView(
-                  controller: _tabs,
+              : Column(
                   children: [
-                    _SettingsTab(
-                      settings: _settings,
-                      onSavePrApprover: _savePrApprover,
-                      onSaveCsApprover: _saveCsApprover,
-                      onEditDefaultPoTerms: _editDefaultPoTerms,
-                      onSavePriorityThresholds: _savePriorityThresholds,
-                      onSaveVendorPortal: _saveVendorPortal,
-                    ),
-                    _RequestList(
-                      items: _pending,
-                      emptyLabel: 'No pending purchase requests.',
-                      showStockInSubtitle: true,
-                      onTap: _showRequestDetail,
-                      trailingBuilder: (pr) => Row(
-                        mainAxisSize: MainAxisSize.min,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Column(
                         children: [
-                          TextButton(onPressed: () => _reject(pr), child: const Text('Reject')),
-                          FilledButton(onPressed: () => _approve(pr), child: const Text('Approve')),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  value: _projectFilterId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Project',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All projects'),
+                                    ),
+                                    for (final p in _projectOptions)
+                                      DropdownMenuItem<String?>(
+                                        value: p.id,
+                                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                                      ),
+                                  ],
+                                  onChanged: (v) => setState(() => _projectFilterId = v),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  value: _statusFilter,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Status',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All statuses'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'PENDING',
+                                      child: Text('Pending approval'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'APPROVED',
+                                      child: Text('Approved'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'REJECTED',
+                                      child: Text('Rejected'),
+                                    ),
+                                  ],
+                                  onChanged: _onStatusFilterChanged,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickFilterDate(isFrom: true),
+                                  child: InputDecorator(
+                                    decoration: const InputDecoration(
+                                      labelText: 'From date',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    child: Text(
+                                      _dateFrom == null
+                                          ? 'Any'
+                                          : DateFormat('dd/MM/yyyy').format(_dateFrom!),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _pickFilterDate(isFrom: false),
+                                  child: InputDecorator(
+                                    decoration: const InputDecoration(
+                                      labelText: 'To date',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    child: Text(
+                                      _dateTo == null
+                                          ? 'Any'
+                                          : DateFormat('dd/MM/yyyy').format(_dateTo!),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_hasActiveFilters) ...[
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  tooltip: 'Clear filters',
+                                  onPressed: _clearFilters,
+                                  icon: const Icon(Icons.filter_alt_off_outlined),
+                                ),
+                              ],
+                            ],
+                          ),
                         ],
                       ),
                     ),
-                    _RequestList(
-                      items: _approved,
-                      emptyLabel: 'No approved purchase requests yet.',
-                      onTap: _showRequestDetail,
-                      trailingBuilder: (pr) => const Icon(Icons.chevron_right),
-                    ),
-                    _RequestList(
-                      items: _rejected,
-                      emptyLabel: 'No rejected purchase requests.',
-                      onTap: _showRequestDetail,
+                    Expanded(
+                      child: TabBarView(
+                        controller: _tabs,
+                        children: [
+                          _SettingsTab(
+                            settings: _settings,
+                            onSavePrApprover: _savePrApprover,
+                            onSaveCsApprover: _saveCsApprover,
+                            onEditDefaultPoTerms: _editDefaultPoTerms,
+                            onSavePriorityThresholds: _savePriorityThresholds,
+                            onSaveVendorPortal: _saveVendorPortal,
+                            onSaveFinancialYear: _saveFinancialYear,
+                          ),
+                          _RequestList(
+                            items: _applyFilters(_pending),
+                            emptyLabel: 'No pending purchase requests.',
+                            showStockInSubtitle: true,
+                            onTap: _showRequestDetail,
+                            trailingBuilder: (pr) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TextButton(onPressed: () => _reject(pr), child: const Text('Reject')),
+                                FilledButton(onPressed: () => _approve(pr), child: const Text('Approve')),
+                              ],
+                            ),
+                          ),
+                          _RequestList(
+                            items: _applyFilters(_approved),
+                            emptyLabel: 'No approved purchase requests yet.',
+                            onTap: _showRequestDetail,
+                            trailingBuilder: (pr) => const Icon(Icons.chevron_right),
+                          ),
+                          _RequestList(
+                            items: _applyFilters(_rejected),
+                            emptyLabel: 'No rejected purchase requests.',
+                            onTap: _showRequestDetail,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -416,6 +664,7 @@ class _SettingsTab extends ConsumerWidget {
     required this.onEditDefaultPoTerms,
     required this.onSavePriorityThresholds,
     required this.onSaveVendorPortal,
+    required this.onSaveFinancialYear,
   });
 
   final ErpPurchaseSettings? settings;
@@ -424,6 +673,11 @@ class _SettingsTab extends ConsumerWidget {
   final VoidCallback onEditDefaultPoTerms;
   final void Function(int highDays, int medDays) onSavePriorityThresholds;
   final Future<void> Function({bool? enabled, bool? autoEmail}) onSaveVendorPortal;
+  final Future<void> Function({
+    required int month,
+    required int day,
+    required int docSequenceStart,
+  }) onSaveFinancialYear;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -507,6 +761,51 @@ class _SettingsTab extends ConsumerWidget {
                 ],
                 const SizedBox(height: 28),
                 const Text(
+                  'Financial year & PR/PO number reset',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'PR/PO numbers use format ProjCode/PR|PO/0001/MM-YYYY-YY '
+                  '(e.g. NBLT/PR/0001/12-2026-27). Sequence is per project and resets each FY.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Current financial year: ${settings?.financialYear ?? '—'}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('FY code in numbers: ${settings?.financialYearCode ?? '—'}'),
+                      const SizedBox(height: 4),
+                      Text('PR/PO reset date (FY start): ${settings?.documentNumberResetDate ?? '—'}'),
+                      const SizedBox(height: 4),
+                      Text('Next reset: ${settings?.nextDocumentNumberResetDate ?? '—'}'),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Start PR/PO from: ${(settings?.docSequenceStart ?? 1).toString().padLeft(4, '0')}',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _FinancialYearSection(
+                  month: settings?.fyStartMonth ?? 4,
+                  day: settings?.fyStartDay ?? 1,
+                  docSequenceStart: settings?.docSequenceStart ?? 1,
+                  onSave: onSaveFinancialYear,
+                ),
+                const SizedBox(height: 28),
+                const Text(
                   'Default PO Terms & Conditions',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                 ),
@@ -560,6 +859,129 @@ class _SettingsTab extends ConsumerWidget {
               ],
             );
           },
+        ),
+      ],
+    );
+  }
+}
+
+class _FinancialYearSection extends StatefulWidget {
+  const _FinancialYearSection({
+    required this.month,
+    required this.day,
+    required this.docSequenceStart,
+    required this.onSave,
+  });
+
+  final int month;
+  final int day;
+  final int docSequenceStart;
+  final Future<void> Function({
+    required int month,
+    required int day,
+    required int docSequenceStart,
+  }) onSave;
+
+  @override
+  State<_FinancialYearSection> createState() => _FinancialYearSectionState();
+}
+
+class _FinancialYearSectionState extends State<_FinancialYearSection> {
+  late int _month;
+  late int _day;
+  late TextEditingController _startCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _month = widget.month;
+    _day = widget.day;
+    _startCtrl = TextEditingController(text: widget.docSequenceStart.toString());
+  }
+
+  @override
+  void didUpdateWidget(covariant _FinancialYearSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.month != widget.month) _month = widget.month;
+    if (oldWidget.day != widget.day) _day = widget.day;
+    if (oldWidget.docSequenceStart != widget.docSequenceStart) {
+      _startCtrl.text = widget.docSequenceStart.toString();
+    }
+  }
+
+  @override
+  void dispose() {
+    _startCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                value: _month,
+                decoration: const InputDecoration(
+                  labelText: 'FY start month',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (var m = 1; m <= 12; m++)
+                    DropdownMenuItem(value: m, child: Text('$m')),
+                ],
+                onChanged: (v) => setState(() => _month = v ?? _month),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                value: _day,
+                decoration: const InputDecoration(
+                  labelText: 'FY start day',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (var d = 1; d <= 28; d++)
+                    DropdownMenuItem(value: d, child: Text('$d')),
+                ],
+                onChanged: (v) => setState(() => _day = v ?? _day),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _startCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Start PR/PO number from',
+            hintText: '1 → 0001 on FY renewal if unchanged',
+            helperText:
+                'Applies per project when that project’s first PR/PO is created for the FY',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          keyboardType: TextInputType.number,
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: () {
+              final start = int.tryParse(_startCtrl.text.trim()) ?? 1;
+              widget.onSave(
+                month: _month,
+                day: _day,
+                docSequenceStart: start < 1 ? 1 : start,
+              );
+            },
+            child: const Text('Save FY & numbering'),
+          ),
         ),
       ],
     );

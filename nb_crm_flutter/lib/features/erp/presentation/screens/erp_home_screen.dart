@@ -83,7 +83,7 @@ class ErpHomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                 ],
-                if (canReadWorkOrders || canReadBoq || canReadStore) ...[
+                if (canReadWorkOrders || canReadBoq || canReadStore || canReadPurchase) ...[
                   Text(
                     'Work Orders & Resources',
                     style: TextStyle(

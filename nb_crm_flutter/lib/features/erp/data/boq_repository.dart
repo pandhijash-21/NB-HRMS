@@ -58,6 +58,16 @@ class BoqRepository {
     );
   }
 
+  Future<String> nextMaterialItemCode() async {
+    return _dio.getEnvelope<String>(
+      'erp/resources/materials/next-item-code',
+      parse: (raw) {
+        if (raw is Map) return raw['itemCode']?.toString() ?? '0001';
+        return '0001';
+      },
+    );
+  }
+
   Future<ErpMaterial> createMaterial(Map<String, dynamic> body) async {
     return _dio.postEnvelope<ErpMaterial>(
       'erp/resources/materials',
@@ -308,10 +318,16 @@ class BoqRepository {
     );
   }
 
-  Future<List<ErpPurchaseOrder>> listPurchaseOrders({bool openOnly = true}) async {
+  Future<List<ErpPurchaseOrder>> listPurchaseOrders({
+    bool openOnly = true,
+    String? projectId,
+  }) async {
     return _dio.getEnvelope<List<ErpPurchaseOrder>>(
       'erp/resources/purchase-orders',
-      queryParameters: openOnly ? {'openOnly': 'true'} : null,
+      queryParameters: {
+        if (openOnly) 'openOnly': 'true',
+        if (projectId != null && projectId.isNotEmpty) 'projectId': projectId,
+      },
       parse: (raw) {
         if (raw is! List) return [];
         return raw

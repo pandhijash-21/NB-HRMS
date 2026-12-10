@@ -54,5 +54,5 @@ docker-compose.override.yml
 *.swp
 *.swo
 
-# Prisma — keep SQL migrations tracked for Render/Neon deploy
+# Prisma — keep SQL migrations tracked for Hostinger migrate deploy
 /frontend/app/generated/prisma

@@ -52,6 +52,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _projectId = TextEditingController();
   final _name = TextEditingController();
+  final _purchaseCode = TextEditingController();
   final _rera = TextEditingController();
   final _notes = TextEditingController();
   final _projectArea = TextEditingController(text: '0.00');
@@ -126,6 +127,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     final data = {
       'projectNo': _projectId.text.trim(),
       'name': _name.text.trim(),
+      'purchaseCode': _purchaseCode.text.trim().toUpperCase(),
       'organizationId': _organizationId,
       'instituteId': _instituteId,
       'categoryCode': _categoryCode,
@@ -396,6 +398,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     _autoSaveDraft(immediate: true);
     _projectId.dispose();
     _name.dispose();
+    _purchaseCode.dispose();
     _rera.dispose();
     _notes.dispose();
     _projectArea.dispose();
@@ -413,6 +416,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     _hydrated = true;
     _projectId.text = p.displayId;
     _name.text = p.name;
+    _purchaseCode.text = p.purchaseCode ?? '';
     _organizationId = p.organizationId;
     _instituteId = p.instituteId;
     _categoryCode = p.categoryCode;
@@ -594,6 +598,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     final body = {
       if (!_isEdit && projectNo != null) 'projectNo': projectNo,
       'name': _name.text.trim(),
+      'purchaseCode': _purchaseCode.text.trim().toUpperCase(),
       'organizationId': _organizationId,
       'instituteId': _instituteId,
       'categoryCode': _categoryCode,
@@ -850,6 +855,33 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                   controller: _name,
                   decoration: _dec('Project Name', required: true),
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  onChanged: (v) {
+                    if (_isEdit) return;
+                    if (_purchaseCode.text.trim().isNotEmpty) return;
+                    final parts = v
+                        .trim()
+                        .replaceAll(RegExp(r'[^A-Za-z0-9\s]'), ' ')
+                        .split(RegExp(r'\s+'))
+                        .where((p) => p.isNotEmpty)
+                        .toList();
+                    if (parts.isEmpty) return;
+                    final code = parts.length == 1
+                        ? parts.first.toUpperCase().substring(0, parts.first.length.clamp(0, 6))
+                        : parts
+                            .map((p) => p.length <= 2 ? p.toUpperCase() : p[0].toUpperCase())
+                            .join();
+                    _purchaseCode.text = code.substring(0, code.length.clamp(0, 12));
+                  },
+                ),
+                TextFormField(
+                  controller: _purchaseCode,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: _dec(
+                    'Purchase Code',
+                    required: true,
+                    hint: 'e.g. NBLT — used in PR/PO numbers',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Required for PR/PO numbering' : null,
                 ),
                 dropdownWithAddButton(
                   tooltip: 'Add organization',

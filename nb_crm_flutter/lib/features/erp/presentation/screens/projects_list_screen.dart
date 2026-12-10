@@ -135,7 +135,9 @@ class _ProjectsListView extends StatelessWidget {
                           CircleAvatar(
                             backgroundColor: const Color(0xFF2563eb).withValues(alpha: 0.12),
                             child: Text(
-                              p.displayId,
+                              (p.purchaseCode != null && p.purchaseCode!.isNotEmpty)
+                                  ? p.purchaseCode!
+                                  : p.displayId,
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
@@ -158,6 +160,7 @@ class _ProjectsListView extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   [
+                                    if ((p.purchaseCode ?? '').isNotEmpty) p.purchaseCode,
                                     p.organization?.name,
                                     p.institute?.name,
                                     p.statusCode,

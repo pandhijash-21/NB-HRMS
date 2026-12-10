@@ -226,7 +226,10 @@ class _TowerCard extends StatelessWidget {
                               ? '${tower.sellableUnitsCount} units (${tower.physicalUnitsCount} physical units • ${tower.floorCount} floors × ${tower.flatsPerFloor} flats)'
                               : '${tower.floorCount} floors × ${tower.flatsPerFloor} flats = ${tower.plannedUnits} units',
                           tower.hasGround ? 'GF flats (from 0)' : 'GF parking (from 1)',
-                          if (tower.basementCount > 0) '${tower.basementCount} basement(s)',
+                          if (tower.basementCount > 0)
+                            tower.basementCount == 1
+                                ? 'basement -1'
+                                : 'basements -1…-${tower.basementCount}',
                           tower.statusCode,
                         ].whereType<String>().join(' • '),
                         style: TextStyle(

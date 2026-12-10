@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../logging/app_logger.dart';
 import '../network/app_config.dart';
 import '../services/widget_sync_service.dart';
+import '../widgets/access_denied_screen.dart';
 import 'app_navigation.dart';
 import 'app_navigation_service.dart';
 import 'go_router_refresh_stream.dart';
@@ -115,6 +116,7 @@ import '../../features/erp/presentation/screens/store_masters_config_screen.dart
 import '../../features/erp/presentation/screens/materials_config_screen.dart';
 import '../../features/erp/presentation/screens/inventory_config_screen.dart';
 import '../../features/erp/presentation/screens/purchase_home_screen.dart';
+import '../../features/erp/presentation/screens/direct_purchase_order_screen.dart';
 import '../../features/erp/presentation/screens/purchase_quotation_screen.dart';
 import '../../features/erp/presentation/screens/purchase_request_form_screen.dart';
 import '../../features/erp/presentation/screens/labour_config_screen.dart';
@@ -281,8 +283,9 @@ GoRouter createAppRouter(AuthBloc authBloc) {
             isPrivacyPolicy ||
             isTermsOfService ||
             isContactUs ||
-            isVendorQuotePortal) {
-          next = null; // allow full-screen tracking setup, public pages, vendor quote portal
+            isVendorQuotePortal ||
+            loc.startsWith('/access-denied')) {
+          next = null; // allow full-screen tracking setup, public pages, vendor quote portal, access denied
         } else {
           // Suite access: company license ∩ user permission matrix
           final enabled = auth.user?.enabledModules ?? const ['HRMS', 'CRM', 'ERP'];
@@ -299,7 +302,8 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               loc.startsWith('/reimbursements') ||
               loc.startsWith('/recruitment') ||
               loc.startsWith('/letters') ||
-              loc.startsWith('/lookups');
+              loc.startsWith('/lookups') ||
+              loc.startsWith('/frontdesk');
 
           final defaultRoute = accessible.contains('HRMS')
               ? '/home'
@@ -363,69 +367,80 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               next = defaultRoute;
             } else if (isSalary && !canSalary) {
               next = defaultRoute;
+            } else if (loc.startsWith('/access-denied')) {
+              next = null;
             } else if (loc.startsWith('/erp/projects') && !Permissions.canReadProjects(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=Projects';
             } else if (loc.startsWith('/erp/work-orders') && !Permissions.canReadWorkOrders(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=Work%20Orders';
             } else if (loc.startsWith('/erp/boq') && !Permissions.canReadBoq(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=BOQ';
             } else if (loc.startsWith('/erp/store') && !Permissions.canReadStore(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=Store';
             } else if (loc.startsWith('/erp/materials') && !Permissions.canReadStore(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=Materials';
             } else if (loc.startsWith('/erp/purchase') && !Permissions.canReadPurchase(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=Purchase';
             } else if ((loc.startsWith('/erp/tenders') || loc.startsWith('/erp/tender-applications')) &&
                 !Permissions.canReadTenders(perms, role) &&
                 !Permissions.canReadTenderApplications(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=Tenders';
             } else if (loc.startsWith('/erp/dpr') && !Permissions.canReadDpr(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=DPR';
+            } else if (loc.startsWith('/erp/configurations/vendors') &&
+                !Permissions.canReadContractors(perms, role)) {
+              next = '/access-denied?module=Vendors';
             } else if (loc.startsWith('/erp/configurations') &&
                 !Permissions.canReadErpConfig(perms, role)) {
-              next = '/erp/home';
+              next = '/access-denied?module=ERP%20Configurations';
+            } else if (loc.startsWith('/crm/visitor-desk') &&
+                !Permissions.canReadCrmVisitorDesk(perms, role, auth.user?.subOrganization)) {
+              next = '/access-denied?module=CRM%20Visitor%20Desk';
+            } else if (loc.startsWith('/frontdesk') &&
+                !Permissions.canReadVisitorDesk(perms, role)) {
+              next = '/access-denied?module=Front%20Desk';
             } else if (loc.startsWith('/crm/dashboard') && !Permissions.canReadCrmDashboard(perms, role)) {
               next = Permissions.canReadCrmPreSales(perms, role) ? '/crm/pre-sales' : defaultRoute;
             } else if (loc.startsWith('/crm/pre-sales/headers') && !Permissions.canReadCrmHeaders(perms, role)) {
-              next = '/crm/pre-sales';
+              next = '/access-denied?module=CRM%20Headers';
             } else if (loc.startsWith('/crm/pre-sales') && !Permissions.canReadCrmPreSales(perms, role)) {
               next = Permissions.canReadCrmDashboard(perms, role) ? '/crm/dashboard' : defaultRoute;
             } else if (loc.startsWith('/crm/sales') && !Permissions.canReadCrmSales(perms, role)) {
-              next = '/crm/pre-sales';
+              next = '/access-denied?module=CRM%20Sales';
             } else if (loc.startsWith('/crm/partners') &&
                 !Permissions.canReadCrmPartners(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=Partners';
             } else if (loc.startsWith('/crm/virtual-building') &&
                 (!Permissions.canReadCrmSales(perms, role) && !Permissions.canReadCrmVisitorDesk(perms, role))) {
-              next = '/crm/pre-sales';
+              next = '/access-denied?module=Virtual%20Building';
             } else if (loc.startsWith('/crm/post-sales') && !Permissions.canReadCrmPostSales(perms, role)) {
-              next = '/crm/pre-sales';
+              next = '/access-denied?module=Post%20Sales';
             } else if (loc.startsWith('/crm/bin') && !Permissions.canReadCrmBin(perms, role)) {
-              next = '/crm/pre-sales';
+              next = '/access-denied?module=CRM%20Bin';
             } else if (loc.startsWith('/crm/settings') && !Permissions.canReadCrmSettings(perms, role)) {
-              next = '/crm/pre-sales';
+              next = '/access-denied?module=CRM%20Settings';
             } else if (loc.startsWith('/crm/lead-mine')) {
               final r = (role ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
               final adminOk = Permissions.isAdmin(role) ||
                   const ['ADMIN', 'SUPERADMIN', 'SYSTEMADMIN', 'ITADMIN'].contains(r);
-              if (!adminOk) next = '/crm/dashboard';
+              if (!adminOk) next = '/access-denied?module=Lead%20Mine';
             } else if (loc.startsWith('/crm/ops-health')) {
               final r = (role ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
               final opsOk = Permissions.isAdmin(role) ||
                   const ['ADMIN', 'SUPERADMIN', 'SYSTEMADMIN', 'ITADMIN'].contains(r);
-              if (!opsOk) next = '/crm/dashboard';
+              if (!opsOk) next = '/access-denied?module=Ops%20Health';
             } else if (loc.startsWith('/admin/earth') && !Permissions.canReadGoogleEarth(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=NB%20Earth';
             } else if (loc.startsWith('/admin/roles') && !Permissions.canManageRoles(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=Roles';
             } else if (loc.startsWith('/admin/users') && !Permissions.canManageUsers(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=Users';
             } else if (loc.startsWith('/repository') && !Permissions.canReadRepository(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=Repository';
             } else if (loc.startsWith('/recruitment') && !Permissions.canReadRecruitment(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=Recruitment';
             } else if (loc.startsWith('/reimbursements') && !Permissions.canReadReimbursements(perms, role)) {
-              next = defaultRoute;
+              next = '/access-denied?module=Reimbursements';
             }
           }
         }
@@ -438,6 +453,13 @@ GoRouter createAppRouter(AuthBloc authBloc) {
     },
     routes: [
       GoRoute(path: '/', redirect: (context, state) => '/login'),
+      GoRoute(
+        path: '/access-denied',
+        builder: (context, state) => AccessDeniedScreen(
+          moduleName: state.uri.queryParameters['module'],
+          message: state.uri.queryParameters['message'],
+        ),
+      ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/forgot-password',
@@ -941,6 +963,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/erp/purchase',
             builder: (context, state) => const PurchaseHomeScreen(),
+          ),
+          GoRoute(
+            path: '/erp/purchase/direct-po',
+            builder: (context, state) => const DirectPurchaseOrderScreen(),
           ),
           GoRoute(
             path: '/erp/purchase/requests/:id/quotations',

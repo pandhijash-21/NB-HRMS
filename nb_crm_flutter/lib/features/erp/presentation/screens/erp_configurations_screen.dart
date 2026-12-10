@@ -6,6 +6,8 @@ import '../../../../core/bloc/load_status.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/tour/models/tour_models.dart';
 import '../../../../core/tour/widgets/tour_target.dart';
+import '../../../auth/domain/permissions.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../lookups/presentation/bloc/lookups_bloc.dart';
 import '../../../lookups/presentation/widgets/config_square_tiles.dart';
 import '../../domain/contractor_lookup_keys.dart';
@@ -153,6 +155,11 @@ class _ErpConfigurationsScreenState extends State<ErpConfigurationsScreen> {
                   ),
               ];
 
+              final auth = context.watch<AuthBloc>().state;
+              final canReadVendors = Permissions.canReadContractors(
+                auth.permissions,
+                auth.user?.role,
+              );
               final woStatic = [
                 if (_matches(['Activities', 'Work activities', 'activities']))
                   ConfigSquareItem(
@@ -162,7 +169,8 @@ class _ErpConfigurationsScreenState extends State<ErpConfigurationsScreen> {
                     color: const Color(0xFF1e3a5f),
                     onTap: () => context.go('/erp/configurations/activities'),
                   ),
-                if (_matches(['Contractors', 'Vendors', 'Agencies', 'contractors', 'vendors', 'agencies']))
+                if (canReadVendors &&
+                    _matches(['Contractors', 'Vendors', 'Agencies', 'contractors', 'vendors', 'agencies']))
                   ConfigSquareItem(
                     title: 'Agencies',
                     subtitle: 'Agency / Contractor / Other',

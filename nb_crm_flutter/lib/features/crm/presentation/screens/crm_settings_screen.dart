@@ -78,10 +78,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   bool _kpiShowFreshLeads = true;
   bool _kpiShowConversionRate = true;
   bool _kpiLoaded = false;
+  List<CrmKpiAnalysisEntry> _kpiAnalysisCatalog = [];
+  final Map<String, TextEditingController> _kpiDefCtrls = {};
+  final Map<String, TextEditingController> _kpiCalcCtrls = {};
+  final Map<String, TextEditingController> _kpiActionCtrls = {};
 
   // Pre-Sales & Front Desk Configuration
   bool _presalesConfigLoaded = false;
-  String? _activePresalesSection; // null = Hub Overview; or 'loans_docs', 'application_fields', 'lead_routing', 'workload_queue', 'site_visit', 'lead_sources', 'reference_types', 'not_interested'
+  String? _activePresalesSection; // null = Hub Overview; or 'loans_docs', 'application_fields', 'lead_routing', 'workload_queue', 'site_visit', 'lead_sources', 'reference_types', 'not_interested', 'cnr_remarks'
   int _bankSubTab = 0; // 0 = Loan Products & Document Checklists, 1 = Master Document Pool
   List<String> _notInterestedReasons = [
     'Budget mismatch',
@@ -89,6 +93,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     'Locality mismatch',
     'Others',
   ];
+  List<String> _cnrRemarks = List<String>.from(CrmSettings.defaultCnrRemarks);
   List<String> _leadSources = [
     'Walk IN',
     'Channel Partner',
@@ -102,6 +107,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   int? _siteVisitDeskEmployeeId;
   int? _cpLeadsViewerEmployeeId;
   List<CrmPaymentTermTemplate> _paymentTermTemplates = [];
+  List<String> _bookingFormTncPage1 = List<String>.from(CrmSettings.defaultBookingFormTncPage1);
+  List<String> _bookingFormTncPage2 = List<String>.from(CrmSettings.defaultBookingFormTncPage2);
+  List<String> _bookingFormOtherInfo = List<String>.from(CrmSettings.defaultBookingFormOtherInfo);
+  List<String> _bookingFormDeclaration = List<String>.from(CrmSettings.defaultBookingFormDeclaration);
   List<int> _excelAssignedTelecallerIds = [];
   List<int> _webhookAssignedTelecallerIds = [];
   List<int> _googleAssignedTelecallerIds = [];
@@ -125,6 +134,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   final _newDocNameController = TextEditingController();
   final _newDocMaxMbController = TextEditingController(text: '5');
   final _newReasonController = TextEditingController();
+  final _newCnrRemarkController = TextEditingController();
   final _newSourceController = TextEditingController();
   final _newRefTypeController = TextEditingController();
 
@@ -153,6 +163,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _settingsHydrated = false;
       _kpiLoaded = false;
       _quotationRemarksLoaded = false;
+      _kpiAnalysisCatalog = [];
       _activePresalesSection = null;
       _bankSubTab = 0;
       context.read<CrmSettingsBloc>().add(const CrmSettingsLoadRequested());
@@ -170,13 +181,44 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     _newDocNameController.dispose();
     _newDocMaxMbController.dispose();
     _newReasonController.dispose();
+    _newCnrRemarkController.dispose();
     _newSourceController.dispose();
     _newRefTypeController.dispose();
     _maxWorkloadController.dispose();
     _untouchedTimeoutController.dispose();
     _idleTimeoutController.dispose();
     _quotationGeneralRemarksController.dispose();
+    for (final c in _kpiDefCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiCalcCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiActionCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _hydrateKpiAnalysis(List<CrmKpiAnalysisEntry> catalog) {
+    for (final c in _kpiDefCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiCalcCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _kpiActionCtrls.values) {
+      c.dispose();
+    }
+    _kpiDefCtrls.clear();
+    _kpiCalcCtrls.clear();
+    _kpiActionCtrls.clear();
+    _kpiAnalysisCatalog = List<CrmKpiAnalysisEntry>.from(catalog);
+    for (final e in _kpiAnalysisCatalog) {
+      _kpiDefCtrls[e.key] = TextEditingController(text: e.definition);
+      _kpiCalcCtrls[e.key] = TextEditingController(text: e.calculation);
+      _kpiActionCtrls[e.key] = TextEditingController(text: e.action);
+    }
   }
 
   void _syncSettings(CrmSettings settings) {
@@ -197,6 +239,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _kpiShowTalkTime = settings.kpiShowTalkTime;
       _kpiShowFreshLeads = settings.kpiShowFreshLeads;
       _kpiShowConversionRate = settings.kpiShowConversionRate;
+      _hydrateKpiAnalysis(settings.kpiAnalysisCatalog);
       _kpiLoaded = true;
     }
     if (!_quotationRemarksLoaded) {
@@ -207,11 +250,16 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     }
     if (!_presalesConfigLoaded) {
       _notInterestedReasons = List<String>.from(settings.notInterestedReasons);
+      _cnrRemarks = List<String>.from(settings.cnrRemarks);
       _leadSources = List<String>.from(settings.leadSources);
       _referenceTypes = List<String>.from(settings.referenceTypes);
       _siteVisitDeskEmployeeId = settings.siteVisitDeskEmployeeId;
       _cpLeadsViewerEmployeeId = settings.cpLeadsViewerEmployeeId;
       _paymentTermTemplates = List<CrmPaymentTermTemplate>.from(settings.paymentTermTemplates);
+      _bookingFormTncPage1 = List<String>.from(settings.bookingFormTncPage1);
+      _bookingFormTncPage2 = List<String>.from(settings.bookingFormTncPage2);
+      _bookingFormOtherInfo = List<String>.from(settings.bookingFormOtherInfo);
+      _bookingFormDeclaration = List<String>.from(settings.bookingFormDeclaration);
       _excelAssignedTelecallerIds = List<int>.from(settings.excelAssignedTelecallerIds);
       _webhookAssignedTelecallerIds = List<int>.from(settings.webhookAssignedTelecallerIds);
       _googleAssignedTelecallerIds = List<int>.from(settings.googleAssignedTelecallerIds);
@@ -795,6 +843,95 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                     ),
                   ],
                 ),
+              const SizedBox(height: 28),
+
+              Row(
+                children: [
+                  const Icon(Icons.analytics_outlined, size: 20, color: Color(0xFF6366F1)),
+                  const SizedBox(width: 8),
+                  Text(
+                    'KPI Analysis Copy (Dashboard Info)',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Edit the Definition / Calculation / Action texts shown when users open a KPI card. Use {{totalActiveLeads}}, {{binCount}}, {{interestedDeals}}, etc. for live values.',
+                style: TextStyle(fontSize: 12.5, color: textMuted),
+              ),
+              const SizedBox(height: 12),
+              if (_kpiAnalysisCatalog.isEmpty)
+                Text(
+                  'Analysis catalog will appear after settings load from the server.',
+                  style: TextStyle(fontSize: 13, color: textMuted),
+                )
+              else
+                ..._kpiAnalysisCatalog.map((entry) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ExpansionTile(
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: borderColor),
+                      ),
+                      collapsedShape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: borderColor),
+                      ),
+                      title: Text(
+                        entry.title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: isDark ? Colors.white : const Color(0xFF1E293B),
+                        ),
+                      ),
+                      subtitle: Text(
+                        entry.key,
+                        style: TextStyle(fontSize: 11, color: textMuted),
+                      ),
+                      children: [
+                        TextField(
+                          controller: _kpiDefCtrls[entry.key],
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Definition',
+                            border: OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _kpiCalcCtrls[entry.key],
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Calculation',
+                            border: OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _kpiActionCtrls[entry.key],
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Action / Insight',
+                            border: OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+
               const SizedBox(height: 28),
 
               // Save Button (Responsive)
@@ -1452,6 +1589,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   }
 
   void _saveKpiSettings() {
+    final catalog = _kpiAnalysisCatalog
+        .map(
+          (e) => CrmKpiAnalysisEntry(
+            key: e.key,
+            title: e.title,
+            definition: _kpiDefCtrls[e.key]?.text.trim() ?? e.definition,
+            calculation: _kpiCalcCtrls[e.key]?.text.trim() ?? e.calculation,
+            action: _kpiActionCtrls[e.key]?.text.trim() ?? e.action,
+          ).toJson(),
+        )
+        .toList();
     context.read<CrmSettingsBloc>().add(CrmSettingsSaved({
       'kpi_show_active_leads': _kpiShowActiveLeads.toString(),
       'kpi_show_today_followups': _kpiShowTodayFollowups.toString(),
@@ -1463,6 +1611,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       'kpi_show_talk_time': _kpiShowTalkTime.toString(),
       'kpi_show_fresh_leads': _kpiShowFreshLeads.toString(),
       'kpi_show_conversion_rate': _kpiShowConversionRate.toString(),
+      'kpi_analysis_catalog': catalog,
     }));
   }
 
@@ -2199,6 +2348,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               textMuted: textMuted,
               primaryColor: primaryColor,
             )
+          else if (sectionId == 'booking_form_tnc')
+            _buildBookingFormTncSection(
+              isDark: isDark,
+              cardBg: cardBg,
+              borderColor: borderColor,
+              textMuted: textMuted,
+              primaryColor: primaryColor,
+            )
           else if (sectionId == 'lead_sources')
             _buildLeadSourcesSection(
               isDark: isDark,
@@ -2217,6 +2374,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             )
           else if (sectionId == 'not_interested')
             _buildNotInterestedReasonsSection(
+              isDark: isDark,
+              cardBg: cardBg,
+              borderColor: borderColor,
+              textMuted: textMuted,
+              primaryColor: primaryColor,
+            )
+          else if (sectionId == 'cnr_remarks')
+            _buildCnrRemarksSection(
               isDark: isDark,
               cardBg: cardBg,
               borderColor: borderColor,
@@ -2366,6 +2531,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               : _paymentTermTemplates.take(3).map((t) => t.name).toList(),
         ),
         _PresalesCategoryMeta(
+          id: 'booking_form_tnc',
+          title: 'Booking Form T&C',
+          subtitle: 'Editable terms, other info & declaration printed on the booking form PDF',
+          icon: Icons.gavel_rounded,
+          color: const Color(0xFF7C3AED),
+          badges: [
+            '${_bookingFormTncPage1.length + _bookingFormTncPage2.length} T&C clauses',
+          ],
+          previews: _bookingFormTncPage1.take(2).toList(),
+        ),
+        _PresalesCategoryMeta(
           id: 'not_interested',
           title: 'Not Interested Reasons',
           subtitle: 'Dropdown options displayed to telecallers when marking a lead as cold or dropped',
@@ -2375,6 +2551,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             '${_notInterestedReasons.length} Reasons Defined',
           ],
           previews: _notInterestedReasons.take(3).toList(),
+        ),
+        _PresalesCategoryMeta(
+          id: 'cnr_remarks',
+          title: 'CNR Remarks',
+          subtitle: 'Dropdown options when marking a lead as CNR (Call Not Received)',
+          icon: Icons.phone_missed_rounded,
+          color: const Color(0xFFD97706),
+          badges: [
+            '${_cnrRemarks.length} Remarks Defined',
+          ],
+          previews: _cnrRemarks.take(3).toList(),
         ),
       ];
     }
@@ -2474,6 +2661,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             : _paymentTermTemplates.take(3).map((t) => t.name).toList(),
       ),
       _PresalesCategoryMeta(
+        id: 'booking_form_tnc',
+        title: 'Booking Form T&C',
+        subtitle: 'Editable terms, other info & declaration printed on the booking form PDF',
+        icon: Icons.gavel_rounded,
+        color: const Color(0xFF7C3AED),
+        badges: [
+          '${_bookingFormTncPage1.length + _bookingFormTncPage2.length} T&C clauses',
+        ],
+        previews: _bookingFormTncPage1.take(2).toList(),
+      ),
+      _PresalesCategoryMeta(
         id: 'lead_sources',
         title: 'Front Desk Lead Sources',
         subtitle: 'Channel options during visitor check-in (Walk IN, CP, Reference, etc.)',
@@ -2505,6 +2703,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
           '${_notInterestedReasons.length} Reasons Defined',
         ],
         previews: _notInterestedReasons.take(3).toList(),
+      ),
+      _PresalesCategoryMeta(
+        id: 'cnr_remarks',
+        title: 'CNR Remarks',
+        subtitle: 'Dropdown options when marking a lead as CNR (Call Not Received)',
+        icon: Icons.phone_missed_rounded,
+        color: const Color(0xFFD97706),
+        badges: [
+          '${_cnrRemarks.length} Remarks Defined',
+        ],
+        previews: _cnrRemarks.take(3).toList(),
       ),
     ];
   }
@@ -3689,6 +3898,240 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Booking Form T&C (PDF legal copy)
+  // ---------------------------------------------------------------------------
+  Widget _buildBookingFormTncSection({
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required Color primaryColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF7C3AED).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.gavel_rounded, color: Color(0xFF7C3AED), size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Booking Form Terms & Conditions',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'These clauses print on the booking form PDF. Use {{TOKEN_AMOUNT}} where the booking token should appear.',
+                      style: TextStyle(fontSize: 13, color: textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    _bookingFormTncPage1 = List<String>.from(CrmSettings.defaultBookingFormTncPage1);
+                    _bookingFormTncPage2 = List<String>.from(CrmSettings.defaultBookingFormTncPage2);
+                    _bookingFormOtherInfo = List<String>.from(CrmSettings.defaultBookingFormOtherInfo);
+                    _bookingFormDeclaration = List<String>.from(CrmSettings.defaultBookingFormDeclaration);
+                  });
+                },
+                child: const Text('Reset defaults'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _tncBulletEditor(
+            title: 'Page 1 — Terms & Conditions',
+            lines: _bookingFormTncPage1,
+            onChanged: (next) => setState(() => _bookingFormTncPage1 = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 16),
+          _tncBulletEditor(
+            title: 'Page 2 — Terms & Conditions (continued)',
+            lines: _bookingFormTncPage2,
+            onChanged: (next) => setState(() => _bookingFormTncPage2 = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 16),
+          _tncBulletEditor(
+            title: 'Page 3 — Other Important Information',
+            lines: _bookingFormOtherInfo,
+            onChanged: (next) => setState(() => _bookingFormOtherInfo = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 16),
+          _tncBulletEditor(
+            title: 'Page 3 — Declaration',
+            lines: _bookingFormDeclaration,
+            onChanged: (next) => setState(() => _bookingFormDeclaration = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.save_rounded, size: 16),
+              label: const Text('Save Booking Form T&C'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7C3AED),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _saveBookingFormTnc,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tncBulletEditor({
+    required String title,
+    required List<String> lines,
+    required ValueChanged<List<String>> onChanged,
+    required bool isDark,
+    required Color borderColor,
+    required Color textMuted,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          ...lines.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final value = entry.value;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text('${idx + 1}.', style: TextStyle(color: textMuted, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      key: ValueKey('$title-$idx-${value.hashCode}-${lines.length}'),
+                      initialValue: value,
+                      maxLines: null,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) {
+                        final next = List<String>.from(lines);
+                        next[idx] = v;
+                        onChanged(next);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red),
+                    onPressed: lines.length <= 1
+                        ? null
+                        : () {
+                            final next = List<String>.from(lines)..removeAt(idx);
+                            onChanged(next);
+                          },
+                  ),
+                ],
+              ),
+            );
+          }),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('Add clause'),
+              onPressed: () => onChanged([...lines, '']),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _saveBookingFormTnc() {
+    List<String> clean(List<String> raw) =>
+        raw.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+    final page1 = clean(_bookingFormTncPage1);
+    final page2 = clean(_bookingFormTncPage2);
+    final other = clean(_bookingFormOtherInfo);
+    final declaration = clean(_bookingFormDeclaration);
+
+    if (page1.isEmpty || page2.isEmpty || other.isEmpty || declaration.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Each T&C section needs at least one non-empty clause.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _bookingFormTncPage1 = page1;
+      _bookingFormTncPage2 = page2;
+      _bookingFormOtherInfo = other;
+      _bookingFormDeclaration = declaration;
+    });
+
+    context.read<CrmSettingsBloc>().add(CrmSettingsSaved({
+      'booking_form_tnc_page1': jsonEncode(page1),
+      'booking_form_tnc_page2': jsonEncode(page2),
+      'booking_form_other_info': jsonEncode(other),
+      'booking_form_declaration': jsonEncode(declaration),
+    }));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Booking form T&C saved'),
+        backgroundColor: Color(0xFF16A34A),
+      ),
+    );
+  }
+
   void _savePaymentTermTemplates() {
     for (final plan in _paymentTermTemplates) {
       if (plan.name.trim().isEmpty) {
@@ -4255,6 +4698,107 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
     );
   }
 
+  Widget _buildCnrRemarksSection({
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required Color primaryColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.phone_missed_rounded, color: Color(0xFFD97706), size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pre-Sales: CNR Remarks',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Dropdown options shown when marking a lead as CNR (Call Not Received). Selecting "Other (please specify)" prompts for a manual remark.',
+                      style: TextStyle(fontSize: 13, color: textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _cnrRemarks.map((remark) {
+              final locked = _isProtectedCnrRemark(remark);
+              return Chip(
+                label: Text(remark),
+                deleteIcon: locked ? null : const Icon(Icons.close_rounded, size: 16),
+                onDeleted: locked
+                    ? null
+                    : () {
+                        setState(() {
+                          _cnrRemarks.remove(remark);
+                        });
+                      },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _newCnrRemarkController,
+                  decoration: InputDecoration(
+                    hintText: 'Add new CNR remark (e.g. Ringing no response)...',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onSubmitted: (_) => _addCnrRemark(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                onPressed: _addCnrRemark,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _addLoanType() {
     final text = _newLoanTypeController.text.trim();
     if (text.isEmpty) return;
@@ -4341,6 +4885,22 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         _newReasonController.clear();
       });
     }
+  }
+
+  void _addCnrRemark() {
+    final text = _newCnrRemarkController.text.trim();
+    if (text.isEmpty) return;
+    if (!_cnrRemarks.contains(text)) {
+      setState(() {
+        _cnrRemarks.add(text);
+        _newCnrRemarkController.clear();
+      });
+    }
+  }
+
+  bool _isProtectedCnrRemark(String remark) {
+    final t = remark.trim().toLowerCase();
+    return t == 'other' || t == 'others' || t.startsWith('other (');
   }
 
   void _addSource() {
@@ -4880,12 +5440,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'loan_type_docs_map': jsonEncode(_loanTypeDocsMap),
         'finserve_application_fields': jsonEncode(_finserveApplicationFields.map((f) => f.toJson()).toList()),
         'not_interested_reasons': jsonEncode(_notInterestedReasons),
+        'cnr_remarks': jsonEncode(_cnrRemarks),
         'excel_assigned_telecaller_ids': jsonEncode(_excelAssignedTelecallerIds),
         'webhook_assigned_telecaller_ids': jsonEncode(_webhookAssignedTelecallerIds),
         'google_assigned_telecaller_ids': jsonEncode(_googleAssignedTelecallerIds),
         'crm_number_masking_enabled': _numberMaskingEnabled.toString(),
         'cp_leads_viewer_employee_id': _cpLeadsViewerEmployeeId?.toString() ?? '',
         'payment_term_templates': jsonEncode(_paymentTermTemplates.map((t) => t.toJson()).toList()),
+        'booking_form_tnc_page1': jsonEncode(_bookingFormTncPage1),
+        'booking_form_tnc_page2': jsonEncode(_bookingFormTncPage2),
+        'booking_form_other_info': jsonEncode(_bookingFormOtherInfo),
+        'booking_form_declaration': jsonEncode(_bookingFormDeclaration),
         'max_telecaller_active_workload': _maxWorkloadController.text.trim(),
         'telecaller_max_workload_map': jsonEncode(_telecallerMaxWorkloadMap),
         'untouched_lead_timeout_minutes': _untouchedTimeoutController.text.trim(),
@@ -4895,11 +5460,16 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       context.read<CrmSettingsBloc>().add(CrmSettingsSaved({
         'loan_doc_types': jsonEncode(_loanDocTypes.map((d) => d.toJson()).toList()),
         'not_interested_reasons': jsonEncode(_notInterestedReasons),
+        'cnr_remarks': jsonEncode(_cnrRemarks),
         'lead_sources': jsonEncode(_leadSources),
         'reference_types': jsonEncode(_referenceTypes),
         'site_visit_desk_employee_id': _siteVisitDeskEmployeeId?.toString() ?? '',
         'cp_leads_viewer_employee_id': _cpLeadsViewerEmployeeId?.toString() ?? '',
         'payment_term_templates': jsonEncode(_paymentTermTemplates.map((t) => t.toJson()).toList()),
+        'booking_form_tnc_page1': jsonEncode(_bookingFormTncPage1),
+        'booking_form_tnc_page2': jsonEncode(_bookingFormTncPage2),
+        'booking_form_other_info': jsonEncode(_bookingFormOtherInfo),
+        'booking_form_declaration': jsonEncode(_bookingFormDeclaration),
         'excel_assigned_telecaller_ids': jsonEncode(_excelAssignedTelecallerIds),
         'webhook_assigned_telecaller_ids': jsonEncode(_webhookAssignedTelecallerIds),
         'google_assigned_telecaller_ids': jsonEncode(_googleAssignedTelecallerIds),

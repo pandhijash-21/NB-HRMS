@@ -142,16 +142,25 @@ export const leaveApplicationService = {
     // Create approval workflow steps
     await leaveApprovalWorkflowService.createStepsForApplication(app.id);
 
-    // Notify applicant + first approver
+    // Notify applicant + current reporting tier + WFH parallel finalizers
     leaveNotificationService.notifyApplied(app.id).catch(() => {});
 
-    // Notify first approver (tier 1 if exists, else tier 3)
-    const firstStep = await prisma.leaveApprovalStep.findFirst({
-      where: { applicationId: app.id, isSuperseded: false },
+    const { isWfhParallelRole } = await import('./leaveApprovalWorkflow.service');
+    const openSteps = await prisma.leaveApprovalStep.findMany({
+      where: { applicationId: app.id, isSuperseded: false, action: null },
       orderBy: { stepNumber: 'asc' },
     });
-    if (firstStep) {
-      leaveNotificationService.notifyApproverPendingStep(firstStep.id).catch(() => {});
+    const reportingOpen = openSteps.filter((s) => !isWfhParallelRole(String(s.approverRole)));
+    const minTier = reportingOpen.length
+      ? Math.min(...reportingOpen.map((s) => s.stepNumber))
+      : openSteps[0]?.stepNumber;
+    const toNotify = openSteps.filter(
+      (s) =>
+        isWfhParallelRole(String(s.approverRole)) ||
+        (minTier != null && s.stepNumber === minTier),
+    );
+    for (const step of toNotify) {
+      leaveNotificationService.notifyApproverPendingStep(step.id).catch(() => {});
     }
 
     return app;
@@ -314,12 +323,27 @@ export const leaveApplicationService = {
       orderBy: { appliedAt: 'asc' },
     });
 
-    // Only return apps where this user is on the *current* (lowest pending) tier
+    // Current reporting tier OR WFH parallel finalizer assigned to this user
+    const { isWfhParallelRole } = require('./leaveApprovalWorkflow.service') as typeof import('./leaveApprovalWorkflow.service');
     const filtered = apps.filter((app) => {
       const pending = app.approvalSteps.filter((s) => s.action == null && !s.isSuperseded);
       if (pending.length === 0) return false;
-      const minTier = Math.min(...pending.map((s) => s.stepNumber));
-      return pending.some((s) => s.stepNumber === minTier && s.approverUserId === approverUserId);
+
+      if (
+        pending.some(
+          (s) =>
+            s.approverUserId === approverUserId && isWfhParallelRole(String(s.approverRole)),
+        )
+      ) {
+        return true;
+      }
+
+      const reportingPending = pending.filter((s) => !isWfhParallelRole(String(s.approverRole)));
+      if (reportingPending.length === 0) return false;
+      const minTier = Math.min(...reportingPending.map((s) => s.stepNumber));
+      return reportingPending.some(
+        (s) => s.stepNumber === minTier && s.approverUserId === approverUserId,
+      );
     });
     return enrichApplicationsWithApproverNames(filtered);
   },

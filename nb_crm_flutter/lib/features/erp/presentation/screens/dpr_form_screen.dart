@@ -77,7 +77,8 @@ class _DprFormScreenState extends State<DprFormScreen> {
   FormDraftInfo? _draftInfo;
 
   static const _allTower = '__ALL__';
-  static const _allFloor = -1;
+  /// Sentinel for "ALL floors" — must not collide with basement floors (-1, -2, …).
+  static const _allFloor = -999;
   static const _allUnit = '__ALL__';
 
   void _attachDraftListeners(_PerTaskDraft draft) {
@@ -1519,7 +1520,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
               hint: const Text('Select Floor'),
               items: [
                 const DropdownMenuItem(value: _allFloor, child: Text('ALL')),
-                ...floors.map((f) => DropdownMenuItem(value: f, child: Text('Floor $f'))),
+                ...floors.map((f) => DropdownMenuItem(value: f, child: Text(floorLabel(f)))),
               ],
               onChanged: draft.towerId == null
                   ? null

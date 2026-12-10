@@ -114,6 +114,7 @@ class ErpPurchaseOrder {
     this.vendorId,
     this.vendor,
     this.projectId,
+    this.projectName,
     this.purchaseRequestId,
     this.quotationId,
     required this.orderDate,
@@ -131,6 +132,7 @@ class ErpPurchaseOrder {
   final String? vendorId;
   final ErpPurchaseOrderVendor? vendor;
   final String? projectId;
+  final String? projectName;
   final String? purchaseRequestId;
   final String? quotationId;
   final DateTime orderDate;
@@ -153,6 +155,7 @@ class ErpPurchaseOrder {
           ? ErpPurchaseOrderVendor.fromJson(Map<String, dynamic>.from(vendorRaw))
           : null,
       projectId: json['projectId']?.toString(),
+      projectName: json['projectName']?.toString(),
       purchaseRequestId: json['purchaseRequestId']?.toString(),
       quotationId: json['quotationId']?.toString(),
       orderDate: DateTime.tryParse(json['orderDate']?.toString() ?? '') ?? DateTime.now(),

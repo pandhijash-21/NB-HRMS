@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { hubApiService } from './hub.service';
+import { hubAdminsService } from './hub-admins.service';
 import { ok, fail } from '../../utils/response';
 import { prisma } from '../../config/prisma';
 
@@ -247,6 +248,44 @@ export const hubController = {
     } catch (err: any) {
       console.error('[HubController.getTrash]', err);
       res.status(500).json(fail(err.message || 'Failed to fetch trash records from NB Hub'));
+    }
+  },
+
+  /**
+   * GET /api/crm/partners/admins — employees granted NB Hub admin access (by employee_code).
+   */
+  async getHubAdmins(_req: Request, res: Response) {
+    try {
+      res.json(ok(await hubAdminsService.list()));
+    } catch (err: any) {
+      console.error('[HubController.getHubAdmins]', err);
+      res.status(500).json(fail(err.message || 'Failed to load Hub admins'));
+    }
+  },
+
+  /**
+   * PUT /api/crm/partners/admins — replace Hub admin set from CRM multi-select.
+   * Body: { employeeCodes: string[] } — employee_general_info.employee_code
+   * (preserve leading zeros; not employees.id / Hub admin row UUIDs).
+   */
+  async setHubAdmins(req: Request, res: Response) {
+    try {
+      const employeeCodes =
+        req.body?.employeeCodes ??
+        req.body?.employee_codes ??
+        req.body?.codes ??
+        req.body?.ids ??
+        [];
+      const grantedBy =
+        (req as any).user?.username ||
+        (req as any).user?.id ||
+        (req as any).auth?.userId ||
+        null;
+      const result = await hubAdminsService.setAdmins(employeeCodes, grantedBy);
+      res.json(ok(result));
+    } catch (err: any) {
+      console.error('[HubController.setHubAdmins]', err);
+      res.status(400).json(fail(err.message || 'Failed to update Hub admins'));
     }
   },
 

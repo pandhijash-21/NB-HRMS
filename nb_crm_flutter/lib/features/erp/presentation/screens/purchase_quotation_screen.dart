@@ -5,13 +5,12 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/utils/open_url.dart';
-import '../../../lookups/presentation/lookup_dropdown.dart';
 import '../../data/purchase_repository.dart';
 import '../../data/work_order_repository.dart';
-import '../../domain/contractor_lookup_keys.dart';
 import '../../domain/purchase_models.dart';
 import '../../domain/work_order_models.dart';
 import '../widgets/quick_create_vendor_dialog.dart';
+import '../widgets/store_contact_picker_dialog.dart';
 
 /// Quotations + Comparison Sheet for one approved Purchase Request.
 class PurchaseQuotationScreen extends StatefulWidget {
@@ -113,24 +112,22 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
   }
 
   Future<void> _selectWinner(ErpPurchaseQuotation q) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Approve Comparison Sheet'),
-        content: Text(
-          'Select ${q.vendorName} (${q.quotationNo}) as the winning quotation?\n\n'
-          'This creates the final Purchase Order and rejects other quotations.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Approve & create PO')),
-        ],
-      ),
+    final contact = await showStoreContactPickerDialog(
+      context,
+      title: 'Approve Comparison Sheet',
+      subtitle:
+          'Select ${q.vendorName} (${q.quotationNo}) as winner. This creates the final PO.',
+      confirmLabel: 'Approve & create PO',
     );
-    if (ok != true || !mounted) return;
+    if (contact == null || !mounted) return;
     setState(() => _selecting = true);
     try {
-      final result = await context.read<PurchaseRepository>().selectQuotation(q.id);
+      final result = await context.read<PurchaseRepository>().selectQuotation(
+            q.id,
+            storeContactName: contact.name,
+            storeContactPhone: contact.phone,
+            storeContactEmployeeId: contact.employeeId,
+          );
       await _load();
       if (!mounted) return;
       final po = result['purchaseOrder'];
@@ -158,18 +155,46 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
   }
 
   Future<void> _printCs() async {
+    final format = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Print / Download PDF'),
+              onTap: () => Navigator.pop(ctx, 'pdf'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: const Text('Download Excel'),
+              onTap: () => Navigator.pop(ctx, 'xlsx'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (format == null || !mounted) return;
     try {
-      final bytes =
-          await context.read<PurchaseRepository>().exportComparisonExcel(widget.purchaseRequestId);
+      final repo = context.read<PurchaseRepository>();
+      final bytes = format == 'pdf'
+          ? await repo.exportComparisonPdf(widget.purchaseRequestId)
+          : await repo.exportComparisonExcel(widget.purchaseRequestId);
       final prNo = _sheet?.purchaseRequest.prNumber ?? 'PR';
+      final safe = prNo.replaceAll(RegExp(r'[^\w.-]+'), '_');
       await downloadBytes(
         bytes,
-        'CS_${prNo.replaceAll(RegExp(r'[^\w.-]+'), '_')}.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'CS_$safe.${format == 'pdf' ? 'pdf' : 'xlsx'}',
+        mimeType: format == 'pdf'
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Comparison Sheet downloaded')),
+        SnackBar(content: Text(format == 'pdf' ? 'CS PDF downloaded' : 'CS Excel downloaded')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -963,7 +988,9 @@ class _QuotationsTab extends StatelessWidget {
                 if (q.gstMode == 'EXCLUSIVE') 'GST excl.',
                 if (q.freightMode == 'EXCLUSIVE') 'Freight excl.',
                 if (q.freightGstApplicable) 'GST on freight',
-                if (q.deliveryDays != null) '${q.deliveryDays}d',
+                if (q.deliveryDays != null) '${q.deliveryDays}d work',
+                if (q.warrantyMonths != null) '${q.warrantyMonths}m warranty',
+                if ((q.remarks ?? '').trim().isNotEmpty) 'Has remarks',
                 if (q.rating != null) '★ ${q.rating}',
                 if (q.purchaseOrderNo != null) 'PO ${q.purchaseOrderNo}',
               ].join(' · '),
@@ -1382,7 +1409,12 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Delivery (days)'))),
+                      DataCell(
+                        SizedBox(
+                          width: itemW,
+                          child: const Text('Delivery Day(s) / Work Period'),
+                        ),
+                      ),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1397,14 +1429,49 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Rating'))),
+                      DataCell(SizedBox(width: itemW, child: const Text('Warranty (months)'))),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
                             width: colW,
                             child: Text(
-                              q.rating != null ? q.rating!.toStringAsFixed(1) : '—',
+                              q.warrantyMonths?.toString() ?? '—',
                               textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('Vendor remarks'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              (q.remarks != null && q.remarks!.trim().isNotEmpty)
+                                  ? q.remarks!
+                                  : '—',
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      DataCell(SizedBox(width: itemW, child: const Text('CS Rank'))),
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              (q.comparisonRank != null && q.comparisonRank!.isNotEmpty)
+                                  ? q.comparisonRank!
+                                  : '—',
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
@@ -1445,6 +1512,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   late TextEditingController _igstRateCtrl;
   late TextEditingController _freightAmtCtrl;
   late TextEditingController _deliveryCtrl;
+  late TextEditingController _warrantyCtrl;
   late TextEditingController _ratingCtrl;
   String? _vendorId;
   String? _vendorStateCode;
@@ -1452,7 +1520,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
   String _gstTaxType = 'CGST_SGST'; // CGST_SGST | IGST
   String _freightMode = 'INCLUSIVE';
   bool _freightGstApplicable = false;
-  String? _paymentTerms;
+  late TextEditingController _paymentTermsCtrl;
   List<ErpContractor> _vendors = [];
   late List<ErpPurchaseQuotationLine> _lines;
   bool _saving = false;
@@ -1472,7 +1540,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     _vendorStateCode = e?.vendorStateCode;
     _freightMode = e?.freightMode ?? 'INCLUSIVE';
     _freightGstApplicable = e?.freightGstApplicable ?? false;
-    _paymentTerms = e?.paymentTerms;
+    _paymentTermsCtrl = TextEditingController(text: e?.paymentTerms ?? '');
     _cgstRateCtrl = TextEditingController(
       text: e?.cgstRate != null && e!.cgstRate! > 0 ? e.cgstRate!.toString() : '2.5',
     );
@@ -1487,6 +1555,9 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     );
     _deliveryCtrl = TextEditingController(
       text: e?.deliveryDays != null ? e!.deliveryDays!.toString() : '',
+    );
+    _warrantyCtrl = TextEditingController(
+      text: e?.warrantyMonths != null ? e!.warrantyMonths!.toString() : '',
     );
     _ratingCtrl = TextEditingController(
       text: e?.rating != null ? e!.rating!.toString() : '',
@@ -1534,7 +1605,9 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     _igstRateCtrl.dispose();
     _freightAmtCtrl.dispose();
     _deliveryCtrl.dispose();
+    _warrantyCtrl.dispose();
     _ratingCtrl.dispose();
+    _paymentTermsCtrl.dispose();
     super.dispose();
   }
 
@@ -1643,9 +1716,12 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
         'freightMode': _freightMode,
         'freightAmount': _freightAmt,
         'freightGstApplicable': _freightMode == 'EXCLUSIVE' ? _freightGstApplicable : false,
-        'paymentTerms': _paymentTerms,
+        'paymentTerms':
+            _paymentTermsCtrl.text.trim().isEmpty ? null : _paymentTermsCtrl.text.trim(),
         'deliveryDays':
             _deliveryCtrl.text.trim().isEmpty ? null : int.tryParse(_deliveryCtrl.text.trim()),
+        'warrantyMonths':
+            _warrantyCtrl.text.trim().isEmpty ? null : int.tryParse(_warrantyCtrl.text.trim()),
         'rating':
             _ratingCtrl.text.trim().isEmpty ? null : double.tryParse(_ratingCtrl.text.trim()),
         'lines': _lines.map((l) => l.toJson()).toList(),
@@ -1983,12 +2059,13 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                   ],
                 ],
                 const SizedBox(height: 16),
-                lookupDropdown(
-                  context: context,
-                  category: kPaymentTerms,
-                  value: _paymentTerms,
-                  label: 'Payment terms',
-                  onChanged: (v) => setState(() => _paymentTerms = v),
+                TextFormField(
+                  controller: _paymentTermsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment terms',
+                    hintText: 'Enter payment terms (free text)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -1997,7 +2074,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                       child: TextFormField(
                         controller: _deliveryCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Delivery time (days)',
+                          labelText: 'Delivery Day(s) / Work Period',
                           border: OutlineInputBorder(),
                         ),
                         keyboardType: TextInputType.number,
@@ -2007,18 +2084,28 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextFormField(
-                        controller: _ratingCtrl,
+                        controller: _warrantyCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Rating (optional)',
-                          hintText: '0 – 5',
+                          labelText: 'Warranty (months)',
                           border: OutlineInputBorder(),
                         ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                        ],
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _ratingCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Rating (optional)',
+                    hintText: '0 – 5',
+                    border: OutlineInputBorder(),
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -2057,6 +2144,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                     labelText: 'Remarks',
                     border: OutlineInputBorder(),
                   ),
+                  maxLines: 3,
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 10),
@@ -2086,3 +2174,4 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     );
   }
 }
+

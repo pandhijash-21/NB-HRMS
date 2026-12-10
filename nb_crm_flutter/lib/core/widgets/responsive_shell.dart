@@ -141,15 +141,19 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             context.go('/crm/dashboard');
           },
         ),
-      RadialMenuItem(
-        icon: Icons.badge_outlined,
-        label: 'Visitors',
-        backgroundColor: itemBgColor,
-        foregroundColor: isDark ? goldColor : const Color(0xFFC5A059),
-        onTap: () {
-          context.go('/frontdesk/visitors');
-        },
-      ),
+      if (Permissions.canReadVisitorDesk(
+        context.read<AuthBloc>().state.permissions,
+        context.read<AuthBloc>().state.user?.role,
+      ))
+        RadialMenuItem(
+          icon: Icons.badge_outlined,
+          label: 'Visitors',
+          backgroundColor: itemBgColor,
+          foregroundColor: isDark ? goldColor : const Color(0xFFC5A059),
+          onTap: () {
+            context.go('/frontdesk/visitors');
+          },
+        ),
     ];
 
     if (items.length <= 1) {

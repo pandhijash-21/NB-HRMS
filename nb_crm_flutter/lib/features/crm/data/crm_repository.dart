@@ -1372,12 +1372,14 @@ class CrmRepository {
     );
   }
 
-  /// Record a post-sales ledger payment against an installment.
+  /// Record a post-sales ledger payment against a unit installment or charge line.
   Future<Map<String, dynamic>> recordPaymentEntry(
     String leadId, {
-    required int installmentSeq,
+    int? installmentSeq,
     required double amount,
     required String mode,
+    String category = 'UNIT',
+    String? chargeKey,
     String? reference,
     String? note,
     String? proofUrl,
@@ -1387,7 +1389,9 @@ class CrmRepository {
     return _dio.postEnvelope<Map<String, dynamic>>(
       'crm/leads/$leadId/payment-entries',
       data: {
-        'installmentSeq': installmentSeq,
+        'category': category,
+        if (installmentSeq != null) 'installmentSeq': installmentSeq,
+        if (chargeKey != null && chargeKey.isNotEmpty) 'chargeKey': chargeKey,
         'amount': amount,
         'mode': mode,
         if (reference != null && reference.isNotEmpty) 'reference': reference,
@@ -1398,6 +1402,15 @@ class CrmRepository {
       },
       parse: (raw) => Map<String, dynamic>.from(raw as Map),
     );
+  }
+
+  /// Download the booking application form PDF for a finalized booking.
+  Future<Uint8List> downloadBookingFormPdf(String leadId) async {
+    final response = await _dio.dio.get<List<int>>(
+      'crm/leads/$leadId/booking-form.pdf',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
   }
 
   // ---------------------------------------------------------------------------

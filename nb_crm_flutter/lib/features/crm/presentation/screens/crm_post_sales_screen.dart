@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/router/app_back_button.dart';
+import '../../../../core/utils/open_url.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
@@ -369,6 +370,7 @@ class _BookingDetailPanel extends StatefulWidget {
 
 class _BookingDetailPanelState extends State<_BookingDetailPanel> {
   final _currency = NumberFormat('#,##,###.##');
+  var _downloadingForm = false;
 
   Map<String, dynamic>? get _snap {
     final s = widget.lead.customFields['bookedProposalSnapshot'];
@@ -387,20 +389,92 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
     return raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
   }
 
-  double get _grandTotal {
-    final g = _snap?['grandTotal'];
-    if (g is num) return g.toDouble();
+  Map<String, dynamic> get _breakdown {
+    final raw = widget.lead.customFields['chargeBreakdown'] ?? _snap?['chargeBreakdown'];
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return const {};
+  }
+
+  List<Map<String, dynamic>> _chargeLines(String key) {
+    final raw = _breakdown[key];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+  }
+
+  Map<String, dynamic>? get _coApplicant {
+    final raw = widget.lead.customFields['coApplicant'];
+    return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
+  Map<String, dynamic>? get _broker {
+    final raw = widget.lead.customFields['brokerDetails'];
+    return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
+  Map<String, dynamic>? get _bookingToken {
+    final raw = widget.lead.customFields['bookingToken'];
+    return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
+  String get _approach {
+    final a = widget.lead.customFields['leadApproach'] ??
+        widget.lead.customFields['lead_source_type'] ??
+        widget.lead.customFields['Source'] ??
+        widget.lead.customFields['source'];
+    return a?.toString().trim().isNotEmpty == true ? a.toString() : '—';
+  }
+
+  double get _unitValue {
+    final u = widget.lead.customFields['unitAgreementValue'] ?? _snap?['unitAgreementValue'];
+    if (u is num) return u.toDouble();
     return _schedule.fold<double>(0, (s, r) => s + ((r['amount'] as num?)?.toDouble() ?? 0));
   }
 
-  double get _collected =>
-      _ledger.fold<double>(0, (s, r) => s + ((r['amount'] as num?)?.toDouble() ?? 0));
+  double _linesDue(List<Map<String, dynamic>> lines) =>
+      lines.fold<double>(0, (s, r) => s + ((r['amount'] as num?)?.toDouble() ?? 0));
+
+  double _linesPaid(List<Map<String, dynamic>> lines) =>
+      lines.fold<double>(0, (s, r) => s + ((r['paidAmount'] as num?)?.toDouble() ?? 0));
+
+  double get _unitCollected =>
+      _schedule.fold<double>(0, (s, r) => s + ((r['paidAmount'] as num?)?.toDouble() ?? 0));
+
+  double get _taxesPaid => _linesPaid(_chargeLines('taxes'));
+  double get _maintPaid => _linesPaid(_chargeLines('maintenance'));
+  double get _otherPaid => _linesPaid(_chargeLines('otherCharges'));
+
+  double get _overallDue =>
+      _unitValue +
+      _linesDue(_chargeLines('taxes')) +
+      _linesDue(_chargeLines('maintenance')) +
+      _linesDue(_chargeLines('otherCharges'));
+
+  double get _overallCollected => _unitCollected + _taxesPaid + _maintPaid + _otherPaid;
+
+  bool get _hasAnyPaymentTarget {
+    final pendingUnit = _schedule.any((r) => (r['status']?.toString() ?? '').toUpperCase() != 'PAID');
+    bool pendingCharges(List<Map<String, dynamic>> lines) => lines.any((r) {
+          final amt = (r['amount'] as num?)?.toDouble() ?? 0;
+          final paid = (r['paidAmount'] as num?)?.toDouble() ?? 0;
+          return amt - paid > 0.009;
+        });
+    return pendingUnit ||
+        pendingCharges(_chargeLines('taxes')) ||
+        pendingCharges(_chargeLines('maintenance')) ||
+        pendingCharges(_chargeLines('otherCharges'));
+  }
 
   @override
   Widget build(BuildContext context) {
     final snap = _snap;
     final termName = widget.lead.customFields['selectedPaymentTermName']?.toString() ?? '—';
     final bookingAt = widget.lead.customFields['bookingConfirmedAt']?.toString();
+    final co = _coApplicant;
+    final broker = _broker;
+    final token = _bookingToken;
+    final taxes = _chargeLines('taxes');
+    final maint = _chargeLines('maintenance');
+    final other = _chargeLines('otherCharges');
 
     return Container(
       decoration: BoxDecoration(
@@ -419,6 +493,18 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
               ),
+              OutlinedButton.icon(
+                icon: _downloadingForm
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                label: const Text('Booking Form'),
+                onPressed: _downloadingForm ? null : _downloadBookingForm,
+              ),
+              const SizedBox(width: 8),
               if (widget.canWrite)
                 ElevatedButton.icon(
                   icon: const Icon(Icons.add_card_rounded, size: 18),
@@ -427,7 +513,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                     backgroundColor: const Color(0xFF16A34A),
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: _schedule.isEmpty ? null : () => _showRecordPayment(),
+                  onPressed: !_hasAnyPaymentTarget ? null : () => _showRecordPayment(),
                 ),
             ],
           ),
@@ -444,7 +530,69 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
             ),
           ],
           const SizedBox(height: 16),
-          _sectionTitle('Final Deal / Quotation'),
+          _sectionTitle('Customer & Approach'),
+          const SizedBox(height: 8),
+          _infoGrid([
+            ('Customer', widget.lead.name),
+            ('Phone', displayCrmPhone(widget.lead.phone, showFull: true)),
+            ('Email', snap?['clientEmail']?.toString().isNotEmpty == true ? snap!['clientEmail'].toString() : '—'),
+            ('Approach / Source', _approach),
+            if (widget.lead.referenceType != null || widget.lead.referenceName != null)
+              (
+                'Reference',
+                [
+                  if ((widget.lead.referenceType ?? '').isNotEmpty) widget.lead.referenceType!,
+                  if ((widget.lead.referenceName ?? '').isNotEmpty) widget.lead.referenceName!,
+                ].join(' · '),
+              ),
+            if (co != null) ('Co-applicant', co['name']?.toString() ?? '—'),
+            if (co != null && (co['phone']?.toString() ?? '').isNotEmpty)
+              ('Co-applicant Phone', co['phone'].toString()),
+            if (co != null && (co['email']?.toString() ?? '').isNotEmpty)
+              ('Co-applicant Email', co['email'].toString()),
+          ]),
+          if (broker != null) ...[
+            const SizedBox(height: 16),
+            _sectionTitle('Broker / Channel Partner'),
+            const SizedBox(height: 8),
+            _infoGrid([
+              ('Firm', broker['firmName']?.toString() ?? '—'),
+              ('Authorized Person', broker['authorizedPersonName']?.toString() ?? '—'),
+              ('Email', (broker['email']?.toString().isNotEmpty == true) ? broker['email'].toString() : '—'),
+              ('Contact', broker['contactNo']?.toString() ?? '—'),
+            ]),
+          ],
+          if (token != null) ...[
+            const SizedBox(height: 16),
+            _sectionTitle('Booking Token'),
+            const SizedBox(height: 8),
+            _infoGrid([
+              ('Amount', '₹ ${_currency.format((token['amount'] as num?)?.toDouble() ?? 0)}'),
+              ('Status', token['status']?.toString() ?? '—'),
+              if ((token['promisedDate']?.toString() ?? '').isNotEmpty)
+                ('Promised Date', token['promisedDate'].toString()),
+              if ((token['mode']?.toString() ?? '').isNotEmpty) ('Mode', token['mode'].toString()),
+              if ((token['reference']?.toString() ?? '').isNotEmpty)
+                ('Reference', token['reference'].toString()),
+            ]),
+            if (widget.canWrite && (token['status']?.toString().toUpperCase() == 'PROMISED')) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.payments_outlined, size: 18),
+                  label: const Text('Collect promised token'),
+                  onPressed: () => _showRecordPayment(
+                    forceCategory: 'UNIT',
+                    forceSeq: (_schedule.isNotEmpty ? (_schedule.first['seq'] as num?)?.toInt() : 1) ?? 1,
+                    presetAmount: (token['amount'] as num?)?.toDouble(),
+                  ),
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 16),
+          _sectionTitle('Unit Deal (plan base)'),
           const SizedBox(height: 8),
           _infoGrid([
             ('Project', snap?['projectName']?.toString() ?? '—'),
@@ -453,12 +601,21 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
             ('Type', snap?['unitType']?.toString() ?? '—'),
             ('Carpet', '${snap?['carpetArea'] ?? '—'} ${snap?['areaUnit'] ?? ''}'),
             ('Payment Plan', termName),
-            ('Grand Total', '₹ ${_currency.format(_grandTotal)}'),
-            ('Collected', '₹ ${_currency.format(_collected)}'),
-            ('Balance', '₹ ${_currency.format((_grandTotal - _collected).clamp(0, double.infinity))}'),
+            ('Unit Agreement Value', '₹ ${_currency.format(_unitValue)}'),
+            ('Unit Collected', '₹ ${_currency.format(_unitCollected)}'),
+            (
+              'Unit Balance',
+              '₹ ${_currency.format((_unitValue - _unitCollected).clamp(0, double.infinity))}',
+            ),
+            ('Overall Due', '₹ ${_currency.format(_overallDue)}'),
+            ('Overall Collected', '₹ ${_currency.format(_overallCollected)}'),
+            (
+              'Overall Balance',
+              '₹ ${_currency.format((_overallDue - _overallCollected).clamp(0, double.infinity))}',
+            ),
           ]),
           const SizedBox(height: 20),
-          _sectionTitle('Payment Plan & Due Dates'),
+          _sectionTitle('Payment Plan & Due Dates (Unit only)'),
           const SizedBox(height: 8),
           if (_schedule.isEmpty)
             Text('No payment schedule on this booking.', style: TextStyle(color: widget.textMuted))
@@ -488,24 +645,47 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                     DataCell(Text(r['dueDate']?.toString() ?? r['timing']?.toString() ?? '')),
                     DataCell(Text('₹ ${_currency.format((r['amount'] as num?)?.toDouble() ?? 0)}')),
                     DataCell(Text('₹ ${_currency.format((r['paidAmount'] as num?)?.toDouble() ?? 0)}')),
-                    DataCell(Text('₹ ${_currency.format((r['balance'] as num?)?.toDouble() ?? ((r['amount'] as num?)?.toDouble() ?? 0))}')),
-                    DataCell(Text(status, style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: status == 'PAID'
-                          ? const Color(0xFF16A34A)
-                          : status == 'PARTIAL'
-                              ? const Color(0xFFD97706)
-                              : const Color(0xFFDC2626),
-                    ))),
+                    DataCell(Text(
+                        '₹ ${_currency.format((r['balance'] as num?)?.toDouble() ?? ((r['amount'] as num?)?.toDouble() ?? 0))}')),
+                    DataCell(Text(status,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: status == 'PAID'
+                              ? const Color(0xFF16A34A)
+                              : status == 'PARTIAL'
+                                  ? const Color(0xFFD97706)
+                                  : const Color(0xFFDC2626),
+                        ))),
                   ]);
                 }).toList(),
               ),
             ),
+          const SizedBox(height: 20),
+          _chargeCard(
+            title: 'Taxes (separate from plan)',
+            lines: taxes,
+            category: 'TAX',
+            paid: _taxesPaid,
+          ),
+          const SizedBox(height: 12),
+          _chargeCard(
+            title: 'Maintenance (separate from plan)',
+            lines: maint,
+            category: 'MAINTENANCE',
+            paid: _maintPaid,
+          ),
+          const SizedBox(height: 12),
+          _chargeCard(
+            title: 'Other Charges (separate from plan)',
+            lines: other,
+            category: 'OTHER',
+            paid: _otherPaid,
+          ),
           const SizedBox(height: 22),
           _sectionTitle('Payment Ledger'),
           const SizedBox(height: 4),
           Text(
-            'Running book for this booking — each collection against an installment.',
+            'Collections against unit installments and separate charge categories.',
             style: TextStyle(fontSize: 12, color: widget.textMuted),
           ),
           const SizedBox(height: 8),
@@ -517,7 +697,8 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: widget.borderColor),
               ),
-              child: Text('No collections yet. Record the first payment to start the ledger.', style: TextStyle(color: widget.textMuted)),
+              child: Text('No collections yet. Record the first payment to start the ledger.',
+                  style: TextStyle(color: widget.textMuted)),
             )
           else
             SingleChildScrollView(
@@ -528,6 +709,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                 dataRowMaxHeight: 56,
                 columns: const [
                   DataColumn(label: Text('Date')),
+                  DataColumn(label: Text('Category')),
                   DataColumn(label: Text('Against')),
                   DataColumn(label: Text('Mode')),
                   DataColumn(label: Text('Reference')),
@@ -541,10 +723,13 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                   final proof = e['proofUrl']?.toString();
                   return DataRow(cells: [
                     DataCell(Text(paidAt.length > 16 ? paidAt.substring(0, 16).replaceFirst('T', ' ') : paidAt)),
-                    DataCell(Text(e['installmentName']?.toString() ?? '#${e['installmentSeq']}')),
+                    DataCell(Text(e['category']?.toString() ?? 'UNIT')),
+                    DataCell(Text(e['installmentName']?.toString() ??
+                        (e['chargeKey'] != null ? e['chargeKey'].toString() : '#${e['installmentSeq']}'))),
                     DataCell(Text(e['mode']?.toString() ?? '')),
                     DataCell(Text(e['reference']?.toString().isNotEmpty == true ? e['reference'].toString() : '—')),
-                    DataCell(Text('₹ ${_currency.format((e['amount'] as num?)?.toDouble() ?? 0)}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                    DataCell(Text('₹ ${_currency.format((e['amount'] as num?)?.toDouble() ?? 0)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700))),
                     DataCell(Text('₹ ${_currency.format((e['runningBalanceAfter'] as num?)?.toDouble() ?? 0)}')),
                     DataCell(Text(e['recordedByName']?.toString() ?? '—')),
                     DataCell(
@@ -556,6 +741,77 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                 }).toList(),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chargeCard({
+    required String title,
+    required List<Map<String, dynamic>> lines,
+    required String category,
+    required double paid,
+  }) {
+    final due = _linesDue(lines);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: widget.borderColor),
+        color: Colors.white.withValues(alpha: 0.35),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _sectionTitle(title)),
+              if (widget.canWrite && lines.any((r) {
+                final amt = (r['amount'] as num?)?.toDouble() ?? 0;
+                final p = (r['paidAmount'] as num?)?.toDouble() ?? 0;
+                return amt - p > 0.009;
+              }))
+                TextButton(
+                  onPressed: () => _showRecordPayment(forceCategory: category),
+                  child: const Text('Record'),
+                ),
+            ],
+          ),
+          if (lines.isEmpty)
+            Text('No lines on this booking.', style: TextStyle(color: widget.textMuted, fontSize: 12))
+          else ...[
+            ...lines.map((r) {
+              final amt = (r['amount'] as num?)?.toDouble() ?? 0;
+              final p = (r['paidAmount'] as num?)?.toDouble() ?? 0;
+              final bal = (amt - p).clamp(0, double.infinity);
+              final rate = r['ratePercent'];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${r['name']}${rate is num ? ' (${rate.toStringAsFixed(rate.truncateToDouble() == rate ? 0 : 1)}%)' : ''}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Text('₹ ${_currency.format(amt)}', style: const TextStyle(fontSize: 12)),
+                    const SizedBox(width: 12),
+                    Text('Paid ₹ ${_currency.format(p)}', style: TextStyle(fontSize: 12, color: widget.textMuted)),
+                    const SizedBox(width: 12),
+                    Text('Bal ₹ ${_currency.format(bal)}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              );
+            }),
+            const Divider(height: 16),
+            Text(
+              'Subtotal ₹ ${_currency.format(due)} · Collected ₹ ${_currency.format(paid)} · Balance ₹ ${_currency.format((due - paid).clamp(0, double.infinity))}',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ],
         ],
       ),
     );
@@ -587,19 +843,100 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
     );
   }
 
-  Future<void> _showRecordPayment() async {
-    final pending = _schedule.where((r) => (r['status']?.toString() ?? '').toUpperCase() != 'PAID').toList();
-    if (pending.isEmpty) {
+  Future<void> _downloadBookingForm() async {
+    setState(() => _downloadingForm = true);
+    try {
+      final bytes = await context.read<CrmRepository>().downloadBookingFormPdf(widget.lead.id);
+      final unit = _snap?['unitNo']?.toString() ?? 'unit';
+      await downloadBytes(
+        bytes,
+        'BookingForm_${unit.replaceAll(RegExp(r'[^\w.-]+'), '_')}.pdf',
+        mimeType: 'application/pdf',
+      );
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('All installments are already paid.')),
+        const SnackBar(content: Text('Booking form PDF downloaded'), backgroundColor: Color(0xFF16A34A)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Booking form failed: $e'), backgroundColor: Colors.red),
+      );
+    } finally {
+      if (mounted) setState(() => _downloadingForm = false);
+    }
+  }
+
+  Future<void> _showRecordPayment({
+    String? forceCategory,
+    int? forceSeq,
+    double? presetAmount,
+  }) async {
+    final pendingUnit =
+        _schedule.where((r) => (r['status']?.toString() ?? '').toUpperCase() != 'PAID').toList();
+    List<Map<String, dynamic>> pendingCharge(String key, String category) {
+      return _chargeLines(key)
+          .where((r) {
+            final amt = (r['amount'] as num?)?.toDouble() ?? 0;
+            final paid = (r['paidAmount'] as num?)?.toDouble() ?? 0;
+            return amt - paid > 0.009;
+          })
+          .map((r) => {...r, '_category': category})
+          .toList();
+    }
+
+    final pendingTaxes = pendingCharge('taxes', 'TAX');
+    final pendingMaint = pendingCharge('maintenance', 'MAINTENANCE');
+    final pendingOther = pendingCharge('otherCharges', 'OTHER');
+
+    if (pendingUnit.isEmpty && pendingTaxes.isEmpty && pendingMaint.isEmpty && pendingOther.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('All dues are already paid.')),
       );
       return;
     }
 
-    var selectedSeq = (pending.first['seq'] as num?)?.toInt() ?? 1;
+    var category = forceCategory ??
+        (pendingUnit.isNotEmpty
+            ? 'UNIT'
+            : pendingTaxes.isNotEmpty
+                ? 'TAX'
+                : pendingMaint.isNotEmpty
+                    ? 'MAINTENANCE'
+                    : 'OTHER');
+    var selectedSeq = forceSeq ?? (pendingUnit.isNotEmpty ? (pendingUnit.first['seq'] as num?)?.toInt() ?? 1 : 1);
+    String? selectedChargeKey = category == 'TAX' && pendingTaxes.isNotEmpty
+        ? pendingTaxes.first['key']?.toString()
+        : category == 'MAINTENANCE' && pendingMaint.isNotEmpty
+            ? pendingMaint.first['key']?.toString()
+            : category == 'OTHER' && pendingOther.isNotEmpty
+                ? pendingOther.first['key']?.toString()
+                : null;
+
+    double balForCurrent() {
+      if (category == 'UNIT') {
+        final row = pendingUnit.firstWhere(
+          (r) => (r['seq'] as num?)?.toInt() == selectedSeq,
+          orElse: () => pendingUnit.isNotEmpty ? pendingUnit.first : <String, dynamic>{},
+        );
+        return (row['balance'] as num?)?.toDouble() ?? (row['amount'] as num?)?.toDouble() ?? 0;
+      }
+      final list = category == 'TAX'
+          ? pendingTaxes
+          : category == 'MAINTENANCE'
+              ? pendingMaint
+              : pendingOther;
+      final row = list.firstWhere(
+        (r) => r['key']?.toString() == selectedChargeKey,
+        orElse: () => list.isNotEmpty ? list.first : <String, dynamic>{},
+      );
+      final amt = (row['amount'] as num?)?.toDouble() ?? 0;
+      final paid = (row['paidAmount'] as num?)?.toDouble() ?? 0;
+      return (amt - paid).clamp(0, double.infinity);
+    }
+
     final amountCtrl = TextEditingController(
-      text: ((pending.first['balance'] as num?)?.toDouble() ?? (pending.first['amount'] as num?)?.toDouble() ?? 0)
-          .toStringAsFixed(2),
+      text: (presetAmount ?? balForCurrent()).toStringAsFixed(2),
     );
     var mode = 'UPI';
     final refCtrl = TextEditingController();
@@ -612,9 +949,6 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
       context: context,
       builder: (dlgCtx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          Map<String, dynamic> current() =>
-              pending.firstWhere((r) => (r['seq'] as num?)?.toInt() == selectedSeq, orElse: () => pending.first);
-
           String refLabel() {
             switch (mode) {
               case 'CHEQUE':
@@ -633,10 +967,17 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
             }
           }
 
+          List<Map<String, dynamic>> chargeOptions() {
+            if (category == 'TAX') return pendingTaxes;
+            if (category == 'MAINTENANCE') return pendingMaint;
+            if (category == 'OTHER') return pendingOther;
+            return const [];
+          }
+
           return AlertDialog(
             title: const Text('Record Payment (Ledger)'),
             content: SizedBox(
-              width: 440,
+              width: 460,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -644,34 +985,92 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                   children: [
                     Text('Client: ${widget.lead.name}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<int>(
-                      value: selectedSeq,
+                    DropdownButtonFormField<String>(
+                      value: category,
                       decoration: const InputDecoration(
-                        labelText: 'Against installment *',
+                        labelText: 'Payment against *',
                         border: OutlineInputBorder(),
                       ),
-                      items: pending
-                          .map(
-                            (r) => DropdownMenuItem(
-                              value: (r['seq'] as num?)?.toInt() ?? 0,
-                              child: Text(
-                                '#${r['seq']} ${r['name']} — bal ₹ ${_currency.format((r['balance'] as num?)?.toDouble() ?? (r['amount'] as num?)?.toDouble() ?? 0)}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v == null) return;
-                        setDlg(() {
-                          selectedSeq = v;
-                          final bal = (current()['balance'] as num?)?.toDouble() ??
-                              (current()['amount'] as num?)?.toDouble() ??
-                              0;
-                          amountCtrl.text = bal.toStringAsFixed(2);
-                        });
-                      },
+                      items: [
+                        if (pendingUnit.isNotEmpty)
+                          const DropdownMenuItem(value: 'UNIT', child: Text('Unit installment (plan)')),
+                        if (pendingTaxes.isNotEmpty)
+                          const DropdownMenuItem(value: 'TAX', child: Text('Taxes')),
+                        if (pendingMaint.isNotEmpty)
+                          const DropdownMenuItem(value: 'MAINTENANCE', child: Text('Maintenance')),
+                        if (pendingOther.isNotEmpty)
+                          const DropdownMenuItem(value: 'OTHER', child: Text('Other charges')),
+                      ],
+                      onChanged: forceCategory != null
+                          ? null
+                          : (v) {
+                              if (v == null) return;
+                              setDlg(() {
+                                category = v;
+                                if (category == 'UNIT' && pendingUnit.isNotEmpty) {
+                                  selectedSeq = (pendingUnit.first['seq'] as num?)?.toInt() ?? 1;
+                                  selectedChargeKey = null;
+                                } else {
+                                  final opts = chargeOptions();
+                                  selectedChargeKey =
+                                      opts.isNotEmpty ? opts.first['key']?.toString() : null;
+                                }
+                                amountCtrl.text = balForCurrent().toStringAsFixed(2);
+                              });
+                            },
                     ),
+                    const SizedBox(height: 12),
+                    if (category == 'UNIT')
+                      DropdownButtonFormField<int>(
+                        value: selectedSeq,
+                        decoration: const InputDecoration(
+                          labelText: 'Against installment *',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: pendingUnit
+                            .map(
+                              (r) => DropdownMenuItem(
+                                value: (r['seq'] as num?)?.toInt() ?? 0,
+                                child: Text(
+                                  '#${r['seq']} ${r['name']} — bal ₹ ${_currency.format((r['balance'] as num?)?.toDouble() ?? (r['amount'] as num?)?.toDouble() ?? 0)}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setDlg(() {
+                            selectedSeq = v;
+                            amountCtrl.text = balForCurrent().toStringAsFixed(2);
+                          });
+                        },
+                      )
+                    else
+                      DropdownButtonFormField<String>(
+                        value: selectedChargeKey,
+                        decoration: const InputDecoration(
+                          labelText: 'Charge line *',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: chargeOptions()
+                            .map(
+                              (r) => DropdownMenuItem(
+                                value: r['key']?.toString(),
+                                child: Text(
+                                  '${r['name']} — bal ₹ ${_currency.format((((r['amount'] as num?)?.toDouble() ?? 0) - ((r['paidAmount'] as num?)?.toDouble() ?? 0)).clamp(0, double.infinity))}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          setDlg(() {
+                            selectedChargeKey = v;
+                            amountCtrl.text = balForCurrent().toStringAsFixed(2);
+                          });
+                        },
+                      ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: amountCtrl,
@@ -741,7 +1140,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                                 final res = await context.read<CrmRepository>().uploadLeadDoc(
                                       widget.lead.id,
                                       docTypeId: 'payment_proof',
-                                      docName: 'Payment Proof — ${current()['name']}',
+                                      docName: 'Payment Proof',
                                       bytes: f.bytes!,
                                       filename: f.name,
                                     );
@@ -755,7 +1154,9 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                                 setDlg(() => uploading = false);
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Proof upload failed: $e'), backgroundColor: Colors.red),
+                                    SnackBar(
+                                        content: Text('Proof upload failed: $e'),
+                                        backgroundColor: Colors.red),
                                   );
                                 }
                               }
@@ -782,14 +1183,24 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                   }
                   if ((mode == 'CHEQUE' || mode == 'DD') && refCtrl.text.trim().isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('${mode == 'CHEQUE' ? 'Cheque' : 'DD'} number is required'), backgroundColor: Colors.red),
+                      SnackBar(
+                          content: Text('${mode == 'CHEQUE' ? 'Cheque' : 'DD'} number is required'),
+                          backgroundColor: Colors.red),
+                    );
+                    return;
+                  }
+                  if (category != 'UNIT' && (selectedChargeKey == null || selectedChargeKey!.isEmpty)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Select a charge line'), backgroundColor: Colors.red),
                     );
                     return;
                   }
                   try {
                     await context.read<CrmRepository>().recordPaymentEntry(
                           widget.lead.id,
-                          installmentSeq: selectedSeq,
+                          category: category,
+                          installmentSeq: category == 'UNIT' ? selectedSeq : null,
+                          chargeKey: category == 'UNIT' ? null : selectedChargeKey,
                           amount: amt,
                           mode: mode,
                           reference: refCtrl.text.trim(),

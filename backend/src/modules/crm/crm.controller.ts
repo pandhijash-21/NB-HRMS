@@ -5,6 +5,7 @@ import { crmService } from './crm.service';
 import { ok, fail } from '../../utils/response';
 import { CLIENT_PORTAL_HTML } from './client-portal.template';
 import { isAdminRole } from '../auth/permissions-map';
+import { buildBookingFormPdf } from './booking-form.export';
 import {
   DEFAULT_BROCHURE_PDF_BASE64,
   BOTBIZ_LEGACY_TOWER_PDF,
@@ -1852,7 +1853,10 @@ export const crmController = {
       const result = await crmService.recordPaymentEntry(
         leadId,
         {
-          installmentSeq: Number(req.body.installmentSeq),
+          installmentSeq:
+            req.body.installmentSeq != null && req.body.installmentSeq !== ''
+              ? Number(req.body.installmentSeq)
+              : undefined,
           amount: Number(req.body.amount),
           mode: String(req.body.mode || ''),
           reference: req.body.reference,
@@ -1860,6 +1864,8 @@ export const crmController = {
           proofUrl: req.body.proofUrl,
           proofFileName: req.body.proofFileName,
           paidAt: req.body.paidAt,
+          category: req.body.category,
+          chargeKey: req.body.chargeKey,
         },
         {
           userId: authUser?.id || authUser?.userId,
@@ -1870,6 +1876,45 @@ export const crmController = {
       res.json(ok(result));
     } catch (err: any) {
       res.status(400).json(fail(err.message || 'Failed to record payment'));
+    }
+  },
+
+  async downloadBookingFormPdf(req: Request, res: Response) {
+    try {
+      const leadId = String(req.params.id);
+      const lead = await crmService.getLeadById(leadId);
+      if (String(lead.status || '').toUpperCase() !== 'BOOKING_CONFIRMED') {
+        res.status(400).json(fail('Booking form is available only after booking is confirmed'));
+        return;
+      }
+      const scope = getScope(req);
+      const settings = await crmService.getSettings(scope);
+      const parseList = (raw: unknown): string[] | undefined => {
+        if (Array.isArray(raw)) return raw.map((x) => String(x || '').trim()).filter(Boolean);
+        if (typeof raw === 'string' && raw.trim()) {
+          try {
+            const decoded = JSON.parse(raw);
+            if (Array.isArray(decoded)) {
+              return decoded.map((x) => String(x || '').trim()).filter(Boolean);
+            }
+          } catch (_) {}
+        }
+        return undefined;
+      };
+      const { buffer, fileName } = await buildBookingFormPdf({
+        lead,
+        tnc: {
+          page1: parseList(settings.booking_form_tnc_page1),
+          page2: parseList(settings.booking_form_tnc_page2),
+          otherInfo: parseList(settings.booking_form_other_info),
+          declaration: parseList(settings.booking_form_declaration),
+        },
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.send(buffer);
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to generate booking form PDF'));
     }
   },
 

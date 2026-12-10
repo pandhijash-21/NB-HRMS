@@ -944,16 +944,17 @@ class CrmPaymentTermTemplate {
         'lines': lines.map((l) => l.toJson()).toList(),
       };
 
-  /// Build proposal paymentSchedule rows with amounts + due dates from [grandTotal].
+  /// Build proposal paymentSchedule rows with amounts + due dates from [baseAmount]
+  /// (unit agreement value — excludes taxes / maintenance / other charges).
   List<Map<String, dynamic>> toPaymentSchedule(
-    double grandTotal, {
+    double baseAmount, {
     DateTime? bookingDate,
   }) {
     final base = bookingDate ?? DateTime.now();
     final out = <Map<String, dynamic>>[];
     for (var i = 0; i < lines.length; i++) {
       final amount = double.parse(
-        ((grandTotal * lines[i].percentage) / 100).toStringAsFixed(2),
+        ((baseAmount * lines[i].percentage) / 100).toStringAsFixed(2),
       );
       final due = DateTime(base.year, base.month + lines[i].months, base.day);
       final dueYmd =
@@ -1104,6 +1105,10 @@ class CrmSettings {
   final List<FinserveApplicationField> finserveApplicationFields;
   final String quotationGeneralRemarks;
   final List<CrmPaymentTermTemplate> paymentTermTemplates;
+  final List<String> bookingFormTncPage1;
+  final List<String> bookingFormTncPage2;
+  final List<String> bookingFormOtherInfo;
+  final List<String> bookingFormDeclaration;
 
   static const List<String> defaultCnrRemarks = [
     'Call Rejected',
@@ -1118,6 +1123,35 @@ class CrmSettings {
 
   static const String defaultQuotationGeneralRemarks =
       '1. Prices and availability are subject to change without prior notice.\n2. Applicable Government GST and Stamp Duty charges are subject to statutory revisions.\n3. Booking is subject to clearance of booking token and standard terms of agreement.\n4. All payments to be made via Cheque / Demand Draft / RTGS in favor of NB Infra Projects LTD.';
+
+  /// Use `{{TOKEN_AMOUNT}}` where the booking token should appear on the PDF.
+  static const List<String> defaultBookingFormTncPage1 = [
+    'The Purchaser(s) shall pay Token Amount of {{TOKEN_AMOUNT}} at the time of booking.',
+    'The Purchaser(s) shall pay 30% of the Banakhat Amount within 60 days of booking.',
+    'Thereafter installments shall be paid as per Construction Stage.',
+    'The Developer / Company reserves the right to charge interest if payments are not made as per the construction stage / payment schedule.',
+    'The Purchaser is responsible for getting the loan sanctioned within 30 days of booking and must provide a copy of the sanction letter to the Developer.',
+    'Legal charges, stamp duty, registration fees, GST, development Charges, PLC charges, floor charges, society maintenance expense & deposit and any other charges will be extra.',
+    'The Developer has the liberty to cancel / rescind the booking without notice if the terms & conditions or payment schedule are not followed.',
+  ];
+
+  static const List<String> defaultBookingFormTncPage2 = [
+    'If the booking is cancelled, the Developer reserves the right to forfeit 10% of the original sale price. Any refund (if applicable) shall be issued only after a new customer books the same flat and pays.',
+    'After serving a cancellation notice, the Developer may enter into a fresh booking with a new buyer. The Developer also reserves the right to make changes and charge separately for any additional work.',
+    'The customer shall accept any future increase in government charges. Paid government duties are non-refundable.',
+    'Prices are subject to changes without prior notice.',
+    'Transfer of booking / allotment shall be at the sole discretion of the Developer.',
+    'I / We hereby declare that I / We have read and understood all the terms and conditions stated herein and agree to abide by the same.',
+  ];
+
+  static const List<String> defaultBookingFormOtherInfo = [
+    'No deduction for any removal of partition wall, window, grill and bathroom & any other.',
+    "I/We have read and understood the contents stated hereto and hereunto and spontaneously in free consent and spontaneously applied for booking of the flat described in the booking application form enclosed herewith duly signed by me/us. The said application shall not be as a final 'Agreement for Sale'.",
+  ];
+
+  static const List<String> defaultBookingFormDeclaration = [
+    'I declare that I have fully read, heard and understood the project layout, plot plan and methodology and terms and conditions of the company. I agree with all the terms and conditions of the company.',
+  ];
 
   static const List<CrmLoanDocType> defaultLoanDocTypes = [
     CrmLoanDocType(id: 'pan_card', name: 'PAN Card', maxFileSizeMb: 5),
@@ -1253,6 +1287,10 @@ class CrmSettings {
     this.finserveApplicationFields = defaultFinserveApplicationFields,
     this.quotationGeneralRemarks = defaultQuotationGeneralRemarks,
     this.paymentTermTemplates = const [],
+    this.bookingFormTncPage1 = defaultBookingFormTncPage1,
+    this.bookingFormTncPage2 = defaultBookingFormTncPage2,
+    this.bookingFormOtherInfo = defaultBookingFormOtherInfo,
+    this.bookingFormDeclaration = defaultBookingFormDeclaration,
   });
 
   static List<int> _parseIntList(dynamic raw) {
@@ -1422,6 +1460,10 @@ class CrmSettings {
       finserveApplicationFields: _parseFinserveAppFields(json['finserve_application_fields'] ?? json['application_fields']),
       quotationGeneralRemarks: json['quotation_general_remarks']?.toString() ?? defaultQuotationGeneralRemarks,
       paymentTermTemplates: _parsePaymentTermTemplates(json['payment_term_templates']),
+      bookingFormTncPage1: _parseList(json['booking_form_tnc_page1'], defaultBookingFormTncPage1),
+      bookingFormTncPage2: _parseList(json['booking_form_tnc_page2'], defaultBookingFormTncPage2),
+      bookingFormOtherInfo: _parseList(json['booking_form_other_info'], defaultBookingFormOtherInfo),
+      bookingFormDeclaration: _parseList(json['booking_form_declaration'], defaultBookingFormDeclaration),
     );
   }
 
@@ -2013,6 +2055,87 @@ class CrmProposal {
 
   bool get isRejected => status.toUpperCase() == 'REJECTED';
   bool get isBooked => status.toUpperCase() == 'BOOKED' || status.toUpperCase() == 'BOOKING_CONFIRMED';
+
+  /// Unit value that booking-plan % applies to (excludes taxes / maintenance / other).
+  double get unitAgreementValue {
+    final v = basePrice + plc + frc + developmentCharges + parkingCharges - discountAmount;
+    return v < 0 ? 0.0 : double.parse(v.toStringAsFixed(2));
+  }
+
+  /// Snapshot of statutory / maintenance / other dues tracked separately in Post Sales.
+  Map<String, dynamic> buildChargeBreakdown() {
+    Map<String, dynamic> line({
+      required String key,
+      required String name,
+      required double amount,
+      double? ratePercent,
+      double? ratePerSqft,
+    }) =>
+        {
+          'key': key,
+          'name': name,
+          'amount': double.parse(amount.toStringAsFixed(2)),
+          'paidAmount': 0.0,
+          'balance': double.parse(amount.toStringAsFixed(2)),
+          if (ratePercent != null) 'ratePercent': ratePercent,
+          if (ratePerSqft != null) 'ratePerSqft': ratePerSqft,
+        };
+
+    final taxes = <Map<String, dynamic>>[];
+    if (gstAmount > 0) {
+      taxes.add(line(
+        key: 'gst',
+        name: 'GST',
+        amount: gstAmount,
+        ratePercent: gstPercentage,
+      ));
+    }
+    if (stampDutyAmount > 0) {
+      taxes.add(line(
+        key: 'stamp_duty',
+        name: 'Stamp Duty',
+        amount: stampDutyAmount,
+        ratePercent: stampDutyPercentage,
+      ));
+    }
+    if (registrationCharges > 0) {
+      taxes.add(line(
+        key: 'registration',
+        name: 'Registration Fee',
+        amount: registrationCharges,
+      ));
+    }
+
+    final maintenance = <Map<String, dynamic>>[];
+    if (maintenanceCharges > 0) {
+      maintenance.add(line(
+        key: 'maintenance',
+        name: 'Maintenance',
+        amount: maintenanceCharges,
+      ));
+    }
+
+    final other = <Map<String, dynamic>>[];
+    if (otherChargesAmount > 0) {
+      other.add(line(
+        key: 'other',
+        name: 'Other Charges',
+        amount: otherChargesAmount,
+      ));
+    }
+
+    double sum(List<Map<String, dynamic>> rows) =>
+        rows.fold<double>(0, (s, r) => s + ((r['amount'] as num?)?.toDouble() ?? 0));
+
+    return {
+      'taxes': taxes,
+      'maintenance': maintenance,
+      'otherCharges': other,
+      'taxesSubtotal': sum(taxes),
+      'maintenanceSubtotal': sum(maintenance),
+      'otherChargesSubtotal': sum(other),
+    };
+  }
 
   String get displayStatus {
     if (isBooked) return 'BOOKING CONFIRMED';

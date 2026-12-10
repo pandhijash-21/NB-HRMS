@@ -306,6 +306,7 @@ crmRouter.patch('/leads/:id/bank-queries/:queryId/resolve', generalCrmGuard, crm
 crmRouter.post('/leads/:id/portal-link', generalCrmGuard, crmController.generateClientPortalLink);
 crmRouter.post('/leads/:id/upload-doc', generalCrmGuard, upload.single('document'), crmController.uploadLeadDoc);
 crmRouter.post('/leads/:id/payment-entries', generalCrmGuard, crmController.recordPaymentEntry);
+crmRouter.get('/leads/:id/booking-form.pdf', generalCrmGuard, crmController.downloadBookingFormPdf);
 crmRouter.get('/leads/:id/download-docs-zip', generalCrmGuard, crmController.downloadLeadDocsZip);
 
 // Follow-ups

@@ -107,6 +107,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
   int? _siteVisitDeskEmployeeId;
   int? _cpLeadsViewerEmployeeId;
   List<CrmPaymentTermTemplate> _paymentTermTemplates = [];
+  List<String> _bookingFormTncPage1 = List<String>.from(CrmSettings.defaultBookingFormTncPage1);
+  List<String> _bookingFormTncPage2 = List<String>.from(CrmSettings.defaultBookingFormTncPage2);
+  List<String> _bookingFormOtherInfo = List<String>.from(CrmSettings.defaultBookingFormOtherInfo);
+  List<String> _bookingFormDeclaration = List<String>.from(CrmSettings.defaultBookingFormDeclaration);
   List<int> _excelAssignedTelecallerIds = [];
   List<int> _webhookAssignedTelecallerIds = [];
   List<int> _googleAssignedTelecallerIds = [];
@@ -252,6 +256,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
       _siteVisitDeskEmployeeId = settings.siteVisitDeskEmployeeId;
       _cpLeadsViewerEmployeeId = settings.cpLeadsViewerEmployeeId;
       _paymentTermTemplates = List<CrmPaymentTermTemplate>.from(settings.paymentTermTemplates);
+      _bookingFormTncPage1 = List<String>.from(settings.bookingFormTncPage1);
+      _bookingFormTncPage2 = List<String>.from(settings.bookingFormTncPage2);
+      _bookingFormOtherInfo = List<String>.from(settings.bookingFormOtherInfo);
+      _bookingFormDeclaration = List<String>.from(settings.bookingFormDeclaration);
       _excelAssignedTelecallerIds = List<int>.from(settings.excelAssignedTelecallerIds);
       _webhookAssignedTelecallerIds = List<int>.from(settings.webhookAssignedTelecallerIds);
       _googleAssignedTelecallerIds = List<int>.from(settings.googleAssignedTelecallerIds);
@@ -2340,6 +2348,14 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               textMuted: textMuted,
               primaryColor: primaryColor,
             )
+          else if (sectionId == 'booking_form_tnc')
+            _buildBookingFormTncSection(
+              isDark: isDark,
+              cardBg: cardBg,
+              borderColor: borderColor,
+              textMuted: textMuted,
+              primaryColor: primaryColor,
+            )
           else if (sectionId == 'lead_sources')
             _buildLeadSourcesSection(
               isDark: isDark,
@@ -2515,6 +2531,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
               : _paymentTermTemplates.take(3).map((t) => t.name).toList(),
         ),
         _PresalesCategoryMeta(
+          id: 'booking_form_tnc',
+          title: 'Booking Form T&C',
+          subtitle: 'Editable terms, other info & declaration printed on the booking form PDF',
+          icon: Icons.gavel_rounded,
+          color: const Color(0xFF7C3AED),
+          badges: [
+            '${_bookingFormTncPage1.length + _bookingFormTncPage2.length} T&C clauses',
+          ],
+          previews: _bookingFormTncPage1.take(2).toList(),
+        ),
+        _PresalesCategoryMeta(
           id: 'not_interested',
           title: 'Not Interested Reasons',
           subtitle: 'Dropdown options displayed to telecallers when marking a lead as cold or dropped',
@@ -2632,6 +2659,17 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         previews: _paymentTermTemplates.isEmpty
             ? const ['No plans yet']
             : _paymentTermTemplates.take(3).map((t) => t.name).toList(),
+      ),
+      _PresalesCategoryMeta(
+        id: 'booking_form_tnc',
+        title: 'Booking Form T&C',
+        subtitle: 'Editable terms, other info & declaration printed on the booking form PDF',
+        icon: Icons.gavel_rounded,
+        color: const Color(0xFF7C3AED),
+        badges: [
+          '${_bookingFormTncPage1.length + _bookingFormTncPage2.length} T&C clauses',
+        ],
+        previews: _bookingFormTncPage1.take(2).toList(),
       ),
       _PresalesCategoryMeta(
         id: 'lead_sources',
@@ -3856,6 +3894,240 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Booking Form T&C (PDF legal copy)
+  // ---------------------------------------------------------------------------
+  Widget _buildBookingFormTncSection({
+    required bool isDark,
+    required Color cardBg,
+    required Color borderColor,
+    required Color textMuted,
+    required Color primaryColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF7C3AED).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.gavel_rounded, color: Color(0xFF7C3AED), size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Booking Form Terms & Conditions',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'These clauses print on the booking form PDF. Use {{TOKEN_AMOUNT}} where the booking token should appear.',
+                      style: TextStyle(fontSize: 13, color: textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    _bookingFormTncPage1 = List<String>.from(CrmSettings.defaultBookingFormTncPage1);
+                    _bookingFormTncPage2 = List<String>.from(CrmSettings.defaultBookingFormTncPage2);
+                    _bookingFormOtherInfo = List<String>.from(CrmSettings.defaultBookingFormOtherInfo);
+                    _bookingFormDeclaration = List<String>.from(CrmSettings.defaultBookingFormDeclaration);
+                  });
+                },
+                child: const Text('Reset defaults'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _tncBulletEditor(
+            title: 'Page 1 — Terms & Conditions',
+            lines: _bookingFormTncPage1,
+            onChanged: (next) => setState(() => _bookingFormTncPage1 = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 16),
+          _tncBulletEditor(
+            title: 'Page 2 — Terms & Conditions (continued)',
+            lines: _bookingFormTncPage2,
+            onChanged: (next) => setState(() => _bookingFormTncPage2 = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 16),
+          _tncBulletEditor(
+            title: 'Page 3 — Other Important Information',
+            lines: _bookingFormOtherInfo,
+            onChanged: (next) => setState(() => _bookingFormOtherInfo = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 16),
+          _tncBulletEditor(
+            title: 'Page 3 — Declaration',
+            lines: _bookingFormDeclaration,
+            onChanged: (next) => setState(() => _bookingFormDeclaration = next),
+            isDark: isDark,
+            borderColor: borderColor,
+            textMuted: textMuted,
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.save_rounded, size: 16),
+              label: const Text('Save Booking Form T&C'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7C3AED),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _saveBookingFormTnc,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tncBulletEditor({
+    required String title,
+    required List<String> lines,
+    required ValueChanged<List<String>> onChanged,
+    required bool isDark,
+    required Color borderColor,
+    required Color textMuted,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          ...lines.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final value = entry.value;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text('${idx + 1}.', style: TextStyle(color: textMuted, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      key: ValueKey('$title-$idx-${value.hashCode}-${lines.length}'),
+                      initialValue: value,
+                      maxLines: null,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) {
+                        final next = List<String>.from(lines);
+                        next[idx] = v;
+                        onChanged(next);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red),
+                    onPressed: lines.length <= 1
+                        ? null
+                        : () {
+                            final next = List<String>.from(lines)..removeAt(idx);
+                            onChanged(next);
+                          },
+                  ),
+                ],
+              ),
+            );
+          }),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('Add clause'),
+              onPressed: () => onChanged([...lines, '']),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _saveBookingFormTnc() {
+    List<String> clean(List<String> raw) =>
+        raw.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+    final page1 = clean(_bookingFormTncPage1);
+    final page2 = clean(_bookingFormTncPage2);
+    final other = clean(_bookingFormOtherInfo);
+    final declaration = clean(_bookingFormDeclaration);
+
+    if (page1.isEmpty || page2.isEmpty || other.isEmpty || declaration.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Each T&C section needs at least one non-empty clause.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _bookingFormTncPage1 = page1;
+      _bookingFormTncPage2 = page2;
+      _bookingFormOtherInfo = other;
+      _bookingFormDeclaration = declaration;
+    });
+
+    context.read<CrmSettingsBloc>().add(CrmSettingsSaved({
+      'booking_form_tnc_page1': jsonEncode(page1),
+      'booking_form_tnc_page2': jsonEncode(page2),
+      'booking_form_other_info': jsonEncode(other),
+      'booking_form_declaration': jsonEncode(declaration),
+    }));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Booking form T&C saved'),
+        backgroundColor: Color(0xFF16A34A),
       ),
     );
   }
@@ -5175,6 +5447,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'crm_number_masking_enabled': _numberMaskingEnabled.toString(),
         'cp_leads_viewer_employee_id': _cpLeadsViewerEmployeeId?.toString() ?? '',
         'payment_term_templates': jsonEncode(_paymentTermTemplates.map((t) => t.toJson()).toList()),
+        'booking_form_tnc_page1': jsonEncode(_bookingFormTncPage1),
+        'booking_form_tnc_page2': jsonEncode(_bookingFormTncPage2),
+        'booking_form_other_info': jsonEncode(_bookingFormOtherInfo),
+        'booking_form_declaration': jsonEncode(_bookingFormDeclaration),
         'max_telecaller_active_workload': _maxWorkloadController.text.trim(),
         'telecaller_max_workload_map': jsonEncode(_telecallerMaxWorkloadMap),
         'untouched_lead_timeout_minutes': _untouchedTimeoutController.text.trim(),
@@ -5190,6 +5466,10 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
         'site_visit_desk_employee_id': _siteVisitDeskEmployeeId?.toString() ?? '',
         'cp_leads_viewer_employee_id': _cpLeadsViewerEmployeeId?.toString() ?? '',
         'payment_term_templates': jsonEncode(_paymentTermTemplates.map((t) => t.toJson()).toList()),
+        'booking_form_tnc_page1': jsonEncode(_bookingFormTncPage1),
+        'booking_form_tnc_page2': jsonEncode(_bookingFormTncPage2),
+        'booking_form_other_info': jsonEncode(_bookingFormOtherInfo),
+        'booking_form_declaration': jsonEncode(_bookingFormDeclaration),
         'excel_assigned_telecaller_ids': jsonEncode(_excelAssignedTelecallerIds),
         'webhook_assigned_telecaller_ids': jsonEncode(_webhookAssignedTelecallerIds),
         'google_assigned_telecaller_ids': jsonEncode(_googleAssignedTelecallerIds),

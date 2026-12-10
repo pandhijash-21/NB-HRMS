@@ -477,7 +477,7 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.existing == null ? 'Add institute' : 'Edit institute'),
+      title: Text(widget.existing == null ? 'Add Subsidiary Company' : 'Edit Subsidiary Company'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -516,8 +516,8 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Is a child company?'),
-                subtitle: const Text('Link this institute to a parent organization'),
+                title: const Text('Is a subsidiary / child company?'),
+                subtitle: const Text('Link this subsidiary company to a parent organization'),
                 value: _isChild,
                 onChanged: _saving
                     ? null

@@ -882,7 +882,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                   ),
                 ),
                 dropdownWithAddButton(
-                  tooltip: 'Add institute',
+                  tooltip: 'Add Subsidiary Company',
                   onAdd: () async {
                     final created = await showQuickCreateInstituteDialog(
                       context,

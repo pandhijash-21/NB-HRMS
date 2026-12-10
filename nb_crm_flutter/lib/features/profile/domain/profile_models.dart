@@ -331,7 +331,7 @@ class GeneralInfo {
       firstApproverUserId: json['firstApproverUserId'] as String?,
       secondApproverUserId: json['secondApproverUserId'] as String?,
       thirdApproverUserId: json['thirdApproverUserId'] as String?,
-      employeeCategory: json['employeeCategory'] as String? ?? 'NON_TEACHING',
+      employeeCategory: json['employeeCategory'] as String? ?? 'PERMANENT',
       designation: json['designation'] as String? ?? '',
       designationId: json['designationId'] as String?,
       shift: json['shift'] as String?,

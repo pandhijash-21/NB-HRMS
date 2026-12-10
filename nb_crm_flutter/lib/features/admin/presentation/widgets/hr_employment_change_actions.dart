@@ -34,7 +34,7 @@ Future<void> showInstituteTransferDialog({
     builder: (ctx) => StatefulBuilder(
       builder: (context, setDialogState) => AlertDialog(
         backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
-        title: const Text('Institute Transfer', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text('Subsidiary Company Transfer', style: TextStyle(fontWeight: FontWeight.w800)),
         scrollable: true,
         content: SizedBox(
           width: 420,
@@ -53,7 +53,7 @@ Future<void> showInstituteTransferDialog({
               ),
               const SizedBox(height: 12),
               dropdownWithAddButton(
-                tooltip: 'Add new institute',
+                tooltip: 'Add new subsidiary company',
                 onAdd: () async {
                   final created = await showQuickCreateInstituteDialog(context);
                   if (created == null) return;
@@ -110,7 +110,7 @@ Future<void> showInstituteTransferDialog({
           FilledButton(
             onPressed: () async {
               if (selectedId == null) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select the destination institute')));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select the destination subsidiary company')));
                 return;
               }
               Navigator.pop(ctx);
@@ -123,7 +123,7 @@ Future<void> showInstituteTransferDialog({
                 ref.invalidate(employeeAssignmentsProvider(employeeId));
                 await ref.read(profileProvider.notifier).refresh();
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Institute transfer completed')));
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Subsidiary Company transfer completed')));
                 }
               } catch (e) {
                 if (context.mounted) {
@@ -285,7 +285,7 @@ Widget hrChangeActionButtons({
         OutlinedButton.icon(
           onPressed: () => run(() => showInstituteTransferDialog(context: context, ref: ref, employeeId: employeeId)),
           icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-          label: const Text('Institute transfer'),
+          label: const Text('Subsidiary Company transfer'),
         ),
         OutlinedButton.icon(
           onPressed: () => run(() => showDesignationUpgradeDialog(context: context, ref: ref, employeeId: employeeId)),

@@ -195,7 +195,7 @@ class EmployeeAssignment {
 String assignmentEventLabel(EmployeeAssignment current, EmployeeAssignment? previous) {
   switch (current.changeType) {
     case 'INSTITUTE_TRANSFER':
-      return 'Institute transfer';
+      return 'Subsidiary Company transfer';
     case 'DESIGNATION_UPGRADE':
       return 'Designation upgrade';
     case 'JOINING':
@@ -206,8 +206,8 @@ String assignmentEventLabel(EmployeeAssignment current, EmployeeAssignment? prev
   final previousInst = previous.instituteId ?? previous.subOrganization ?? '';
   final instChanged = currentInst != previousInst;
   final desChanged = current.designation != previous.designation;
-  if (instChanged && desChanged) return 'Institute + designation change';
-  if (instChanged) return 'Institute transfer';
+  if (instChanged && desChanged) return 'Subsidiary Company + designation change';
+  if (instChanged) return 'Subsidiary Company transfer';
   if (desChanged) return 'Designation upgrade';
   return current.reason?.trim().isNotEmpty == true ? current.reason! : 'Assignment update';
 }

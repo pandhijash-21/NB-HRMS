@@ -482,7 +482,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (canManageUsers || canManageInstitutes)
         const _ModuleCardData(
           title: 'Configurations',
-          subtitle: 'Institutes, designations & all dropdowns',
+          subtitle: 'Subsidiary companies, designations & all dropdowns',
           icon: Icons.tune_rounded,
           route: '/admin/configurations',
           enabled: true,

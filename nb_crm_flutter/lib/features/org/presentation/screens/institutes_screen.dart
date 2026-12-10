@@ -63,7 +63,7 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
       return Scaffold(
         body: Center(
           child: Text(
-            'You do not have access to Institutes.',
+            'You do not have access to Subsidiary Companies.',
             style: TextStyle(color: isDark ? Colors.white70 : Colors.black54),
           ),
         ),
@@ -77,7 +77,7 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(
-          'Institutes',
+          'Subsidiary Companies',
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 20,
@@ -108,7 +108,7 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditor(),
         icon: const Icon(Icons.add_business_rounded),
-        label: const Text('Add institute'),
+        label: const Text('Add Subsidiary Company'),
         backgroundColor: const Color(0xFFc2410c),
         foregroundColor: Colors.white,
       ),
@@ -125,7 +125,7 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Failed to load institutes\n$_error', textAlign: TextAlign.center),
+            Text('Failed to load subsidiary companies\n$_error', textAlign: TextAlign.center),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: _loadInstitutes,
@@ -136,7 +136,7 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
       );
     }
     if (_institutes.isEmpty) {
-      return const Center(child: Text('No institutes configured yet.'));
+      return const Center(child: Text('No subsidiary companies configured yet.'));
     }
 
     return ListView.builder(

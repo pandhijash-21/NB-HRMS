@@ -86,8 +86,8 @@ class _ConfigurationsHubScreenState extends State<ConfigurationsHubScreen> {
       ),
       ConfigSquareItem(
         icon: Icons.business_rounded,
-        title: 'Institutes',
-        subtitle: 'Campuses',
+        title: 'Subsidiary Companies',
+        subtitle: 'Child entities',
         color: const Color(0xFFc2410c),
         onTap: () => context.go('/admin/institutes'),
       ),
@@ -139,7 +139,7 @@ class _ConfigurationsHubScreenState extends State<ConfigurationsHubScreen> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
           Text(
-            'Manage organizations, institutes, designations, and every dropdown used across the app.',
+            'Manage organizations, subsidiary companies, designations, and every dropdown used across the app.',
             style: TextStyle(
               fontSize: 13,
               color: isDark ? Colors.white54 : const Color(0xFF607D8B),

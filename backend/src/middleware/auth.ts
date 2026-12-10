@@ -5,7 +5,7 @@ import { redis, connectRedis } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { fail } from '../utils/response';
 import {
-  permissionsForRole,
+  permissionsForUser,
   getLiveUserRole,
   isSystemAdminRole,
   isSuperAdminRole,
@@ -103,8 +103,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
           employeeViewScope = orgLive.employeeViewScope;
           organizationId = orgLive.organizationId;
         }
-      } else {
-        const live = await permissionsForRole(activeRoleId);
+      } else if (activeRoleId) {
+        const live = await permissionsForUser(userId, activeRoleId);
         if (live) {
           permissions = live.permissions;
           employeeViewScope = live.employeeViewScope;

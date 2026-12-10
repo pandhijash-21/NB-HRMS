@@ -180,6 +180,60 @@ class RbacRepository {
     );
   }
 
+  Future<PermissionCatalogTree> getPermissionCatalog() async {
+    return _dio.getEnvelope<PermissionCatalogTree>(
+      'admin/permission-catalog',
+      parse: (raw) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid permission catalog response');
+        }
+        return PermissionCatalogTree.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<UserPermissionMatrix> getUserPermissions(String userId) async {
+    return _dio.getEnvelope<UserPermissionMatrix>(
+      'admin/users/$userId/permissions',
+      parse: (raw) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid user permissions response');
+        }
+        return UserPermissionMatrix.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<UserPermissionMatrix> patchUserPermission(
+    String userId,
+    String moduleKey,
+    Map<String, dynamic> data,
+  ) async {
+    return _dio.patchEnvelope<UserPermissionMatrix>(
+      'admin/users/$userId/permissions/$moduleKey',
+      data: data,
+      parse: (raw) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid patch user permission response');
+        }
+        return UserPermissionMatrix.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<UserPermissionMatrix> resetUserPermissions(String userId) async {
+    return _dio.postEnvelope<UserPermissionMatrix>(
+      'admin/users/$userId/permissions/reset',
+      data: const {},
+      parse: (raw) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid reset user permissions response');
+        }
+        return UserPermissionMatrix.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
   Future<List<SystemModule>> listModules() async {
     return _dio.getEnvelope<List<SystemModule>>(
       'admin/modules',

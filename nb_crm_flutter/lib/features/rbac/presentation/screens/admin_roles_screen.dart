@@ -9,6 +9,7 @@ import '../../../../core/tour/models/tour_models.dart';
 import '../../../../core/tour/widgets/tour_target.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
+import '../../data/rbac_repository.dart';
 import '../../domain/rbac_models.dart';
 import '../bloc/admin_roles_bloc.dart';
 
@@ -19,12 +20,31 @@ class AdminRolesScreen extends StatefulWidget {
   State<AdminRolesScreen> createState() => _AdminRolesScreenState();
 }
 
-class _AdminRolesScreenState extends State<AdminRolesScreen> {
+class _AdminRolesScreenState extends State<AdminRolesScreen>
+    with SingleTickerProviderStateMixin {
   final _searchController = TextEditingController();
+  final _employeeSearchController = TextEditingController();
+  late final TabController _tabController;
+
+  List<UserAccount> _employees = const [];
+  bool _employeesLoading = false;
+  String? _employeesError;
+  String _employeeQuery = '';
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) {
+        setState(() {});
+        if (_tabController.index == 1 &&
+            _employees.isEmpty &&
+            !_employeesLoading) {
+          _loadEmployees();
+        }
+      }
+    });
     final bloc = context.read<AdminRolesBloc>();
     if (bloc.state.status == LoadStatus.initial) {
       bloc.add(const AdminRolesLoadRequested());
@@ -34,7 +54,30 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _employeeSearchController.dispose();
+    _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadEmployees() async {
+    setState(() {
+      _employeesLoading = true;
+      _employeesError = null;
+    });
+    try {
+      final users = await context.read<RbacRepository>().listUsers();
+      if (!mounted) return;
+      setState(() {
+        _employees = users;
+        _employeesLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _employeesLoading = false;
+        _employeesError = e.toString();
+      });
+    }
   }
 
   @override
@@ -79,6 +122,7 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
     final filtered = isSuperAdmin
         ? rawFiltered
         : rawFiltered.where((r) => !Permissions.isSuperAdmin(r.name)).toList();
+    final onEmployeesTab = _tabController.index == 1;
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
@@ -97,22 +141,23 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
         ),
         leading: const AppBackButton(),
         actions: [
-          TourTarget(
-            id: TourIds.step('hrms.roles', 2),
-            child: HeaderActionButton(
-            tooltip: 'Add new custom role',
-            label: 'Add Role',
-            icon: const Icon(
-              Icons.add_moderator_rounded,
-              size: 18,
-              color: Color(0xFFC5A059),
+          if (!onEmployeesTab)
+            TourTarget(
+              id: TourIds.step('hrms.roles', 2),
+              child: HeaderActionButton(
+                tooltip: 'Add new custom role',
+                label: 'Add Role',
+                icon: const Icon(
+                  Icons.add_moderator_rounded,
+                  size: 18,
+                  color: Color(0xFFC5A059),
+                ),
+                onPressed: () {
+                  _showCreateRoleDialog(rolesState.roles);
+                },
+              ),
             ),
-            onPressed: () {
-              _showCreateRoleDialog(rolesState.roles);
-            },
-          ),
-          ),
-          const SizedBox(width: 8),
+          if (!onEmployeesTab) const SizedBox(width: 8),
           HeaderActionButton(
             tooltip: 'Refresh list',
             label: 'Refresh',
@@ -121,17 +166,39 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
               size: 18,
               color: isDark ? Colors.white.withValues(alpha: 0.8) : const Color(0xFF212F3D),
             ),
-            onPressed: () => context.read<AdminRolesBloc>().add(const AdminRolesLoadRequested()),
+            onPressed: () {
+              if (onEmployeesTab) {
+                _loadEmployees();
+              } else {
+                context.read<AdminRolesBloc>().add(const AdminRolesLoadRequested());
+              }
+            },
           ),
           const SizedBox(width: 8),
         ],
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1.5),
-          child: Container(
-            color: isDark
-                ? const Color(0xFFC5A059).withValues(alpha: 0.15)
-                : const Color(0xFFCFD8DC),
-            height: 1.5,
+          preferredSize: const Size.fromHeight(52),
+          child: Column(
+            children: [
+              TabBar(
+                controller: _tabController,
+                indicatorColor: const Color(0xFFC5A059),
+                labelColor: isDark ? const Color(0xFFE2D6BE) : const Color(0xFF5C4818),
+                unselectedLabelColor:
+                    isDark ? Colors.white54 : const Color(0xFF607D8B),
+                labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                tabs: const [
+                  Tab(text: 'Roles'),
+                  Tab(text: 'Employees'),
+                ],
+              ),
+              Container(
+                color: isDark
+                    ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+                    : const Color(0xFFCFD8DC),
+                height: 1.5,
+              ),
+            ],
           ),
         ),
       ),
@@ -146,95 +213,261 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
             _snack(state.errorMessage!.replaceFirst('Exception: ', ''));
           }
         },
-        child: TweenAnimationBuilder<double>(
-          duration: const Duration(milliseconds: 500),
-          curve: Curves.easeOutCubic,
-          tween: Tween(begin: 0.0, end: 1.0),
-          builder: (context, value, child) {
-            return Transform.translate(
-              offset: Offset(0.0, 30.0 * (1.0 - value)),
-              child: Opacity(
-                opacity: value,
-                child: child,
-              ),
-            );
-          },
-          child: Column(
-            children: [
-              _buildSearchBar(context),
-              _buildInfoBanner(context),
-              Expanded(
-                child: Builder(
-                  builder: (context) {
-                    if (rolesState.status == LoadStatus.loading && rolesState.roles.isEmpty) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: Color(0xFFC5A059)),
-                      );
-                    }
-                    if (rolesState.status == LoadStatus.failure && rolesState.roles.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.error_outline_rounded, size: 48, color: Colors.red),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Failed to load roles: ${rolesState.errorMessage ?? "Unknown error"}',
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            TweenAnimationBuilder<double>(
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOutCubic,
+              tween: Tween(begin: 0.0, end: 1.0),
+              builder: (context, value, child) {
+                return Transform.translate(
+                  offset: Offset(0.0, 30.0 * (1.0 - value)),
+                  child: Opacity(
+                    opacity: value,
+                    child: child,
+                  ),
+                );
+              },
+              child: Column(
+                children: [
+                  _buildSearchBar(context),
+                  _buildInfoBanner(context),
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        if (rolesState.status == LoadStatus.loading && rolesState.roles.isEmpty) {
+                          return const Center(
+                            child: CircularProgressIndicator(color: Color(0xFFC5A059)),
+                          );
+                        }
+                        if (rolesState.status == LoadStatus.failure && rolesState.roles.isEmpty) {
+                          return Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.error_outline_rounded, size: 48, color: Colors.red),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Failed to load roles: ${rolesState.errorMessage ?? "Unknown error"}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 16),
+                                FilledButton(
+                                  onPressed: () => context.read<AdminRolesBloc>().add(const AdminRolesLoadRequested()),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: () => context.read<AdminRolesBloc>().add(const AdminRolesLoadRequested()),
-                              child: const Text('Retry'),
+                          );
+                        }
+                        if (filtered.isEmpty) {
+                          return Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.shield_outlined,
+                                  size: 64,
+                                  color: isDark ? Colors.white10 : Colors.black12,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  'No roles found.\nTap "+ Add Role" to create a custom role.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.white30 : const Color(0xFF607D8B).withValues(alpha: 0.6),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    }
-                    if (filtered.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.shield_outlined,
-                              size: 64,
-                              color: isDark ? Colors.white10 : Colors.black12,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'No roles found.\nTap "+ Add Role" to create a custom role.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? Colors.white30 : const Color(0xFF607D8B).withValues(alpha: 0.6),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final role = filtered[index];
-                        return _RoleCard(
-                          role: role,
-                          onMatrix: () => context.go('/admin/roles/${role.id}'),
-                          onEdit: () => _showEditRoleDialog(role),
-                          onDelete: () => _confirmDelete(role),
+                          );
+                        }
+                        return ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final role = filtered[index];
+                            return _RoleCard(
+                              role: role,
+                              onMatrix: () => context.go('/admin/roles/${role.id}'),
+                              onEdit: () => _showEditRoleDialog(role),
+                              onDelete: () => _confirmDelete(role),
+                            );
+                          },
                         );
                       },
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            _buildEmployeesTab(isDark),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _buildEmployeesTab(bool isDark) {
+    final q = _employeeQuery.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? _employees
+        : _employees.where((u) {
+            final hay =
+                '${u.displayName} ${u.displaySubtitle} ${u.role.name} ${u.username ?? ''}'
+                    .toLowerCase();
+            return hay.contains(q);
+          }).toList();
+
+    return Column(
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+            border: Border(
+              bottom: BorderSide(
+                color: isDark
+                    ? const Color(0xFFC5A059).withValues(alpha: 0.12)
+                    : const Color(0xFFCFD8DC),
+                width: 1.5,
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          child: TextField(
+            controller: _employeeSearchController,
+            onChanged: (v) => setState(() => _employeeQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Find employees…',
+              hintStyle: TextStyle(
+                color: isDark
+                    ? Colors.white30
+                    : const Color(0xFF607D8B).withValues(alpha: 0.6),
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: Color(0xFFC5A059),
+                size: 20,
+              ),
+              filled: true,
+              fillColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(
+                  color: isDark
+                      ? const Color(0xFFC5A059).withValues(alpha: 0.2)
+                      : const Color(0xFFCFD8DC),
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(
+                  color: isDark
+                      ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+                      : const Color(0xFFCFD8DC),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(
+                  color: Color(0xFFC5A059),
+                  width: 1.5,
+                ),
+              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+            ),
+            style: TextStyle(
+              color: isDark ? Colors.white : const Color(0xFF212F3D),
+              fontSize: 14,
+            ),
+          ),
+        ),
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(24, 16, 24, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E1B18) : const Color(0xFFF0F4F8),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isDark
+                  ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+                  : const Color(0xFFCFD8DC),
+            ),
+          ),
+          child: Text(
+            'Open any employee to edit their full permission matrix. '
+            'Overrides cycle Inherit → Allow → Deny relative to their role.',
+            style: TextStyle(
+              color: isDark ? Colors.white70 : const Color(0xFF212F3D),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Builder(
+            builder: (context) {
+              if (_employeesLoading && _employees.isEmpty) {
+                return const Center(
+                  child: CircularProgressIndicator(color: Color(0xFFC5A059)),
+                );
+              }
+              if (_employeesError != null && _employees.isEmpty) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _employeesError!.replaceFirst('Exception: ', ''),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _loadEmployees,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              if (filtered.isEmpty) {
+                return Center(
+                  child: Text(
+                    'No employees found.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white38 : const Color(0xFF607D8B),
+                    ),
+                  ),
+                );
+              }
+              return ListView.builder(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                itemCount: filtered.length,
+                itemBuilder: (context, index) {
+                  final user = filtered[index];
+                  return _EmployeePermCard(
+                    user: user,
+                    onOpen: () {
+                      final name = Uri.encodeComponent(user.displayName);
+                      context.go(
+                        '/admin/roles/employees/${user.id}?name=$name',
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -870,6 +1103,108 @@ class _RoleCard extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmployeePermCard extends StatelessWidget {
+  const _EmployeePermCard({
+    required this.user,
+    required this.onOpen,
+  });
+
+  final UserAccount user;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: isDark
+              ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+              : const Color(0xFFCFD8DC),
+          width: 1.5,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor:
+                    const Color(0xFFC5A059).withValues(alpha: 0.18),
+                child: Text(
+                  user.displayName.isNotEmpty
+                      ? user.displayName[0].toUpperCase()
+                      : '?',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFC5A059),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user.displayName,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: isDark ? Colors.white : const Color(0xFF212F3D),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${user.displaySubtitle} · ${user.role.name}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white54 : const Color(0xFF607D8B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: onOpen,
+                icon: const Icon(Icons.tune_rounded, size: 16, color: Color(0xFFC5A059)),
+                label: const Text(
+                  'Matrix',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor:
+                      isDark ? const Color(0xFFE2D6BE) : const Color(0xFF212F3D),
+                  side: BorderSide(
+                    color: isDark
+                        ? const Color(0xFFC5A059).withValues(alpha: 0.4)
+                        : const Color(0xFF263238).withValues(alpha: 0.5),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -73,6 +73,8 @@ export const UpdatePermissionsSchema = z.object({
         canApprove: z.boolean(),
         canDelete:  z.boolean(),
         canExport:  z.boolean(),
+        canAssign:  z.boolean().optional().default(false),
+        canConfig:  z.boolean().optional().default(false),
         employeeViewScope: z.enum(['NONE', 'SELF', 'INSTITUTE', 'UNIVERSITY']).optional(),
       })
     )
@@ -85,7 +87,22 @@ export const PatchPermissionSchema = z.object({
   canApprove: z.boolean().optional(),
   canDelete:  z.boolean().optional(),
   canExport:  z.boolean().optional(),
+  canAssign:  z.boolean().optional(),
+  canConfig:  z.boolean().optional(),
   employeeViewScope: z.enum(['NONE', 'SELF', 'INSTITUTE', 'UNIVERSITY']).optional(),
+});
+
+const OverrideEffectSchema = z.enum(['INHERIT', 'ALLOW', 'DENY']);
+
+export const PatchUserPermissionSchema = z.object({
+  readEffect: OverrideEffectSchema.optional(),
+  writeEffect: OverrideEffectSchema.optional(),
+  approveEffect: OverrideEffectSchema.optional(),
+  deleteEffect: OverrideEffectSchema.optional(),
+  exportEffect: OverrideEffectSchema.optional(),
+  assignEffect: OverrideEffectSchema.optional(),
+  configEffect: OverrideEffectSchema.optional(),
+  employeeViewScope: z.enum(['NONE', 'SELF', 'INSTITUTE', 'UNIVERSITY']).nullable().optional(),
 });
 
 export type CreateUserInput        = z.infer<typeof CreateUserSchema>;
@@ -96,3 +113,4 @@ export type CreateModuleInput      = z.infer<typeof CreateModuleSchema>;
 export type UpdateModuleInput      = z.infer<typeof UpdateModuleSchema>;
 export type UpdatePermissionsInput = z.infer<typeof UpdatePermissionsSchema>;
 export type PatchPermissionInput   = z.infer<typeof PatchPermissionSchema>;
+export type PatchUserPermissionInput = z.infer<typeof PatchUserPermissionSchema>;

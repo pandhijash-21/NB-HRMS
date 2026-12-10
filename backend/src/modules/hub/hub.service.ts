@@ -720,14 +720,27 @@ export class HubApiService {
       ).length;
       const wonClients = currentClients.filter((c) => c.status === 'WON').length;
 
+      const normalizedPartner = this.normalizePartnerResponse(partner);
       return {
-        partner,
+        partner: {
+          ...normalizedPartner,
+          // CRM hierarchy UI aliases
+          firmName: normalizedPartner.company_or_firm_name,
+          fullName: normalizedPartner.contact_person_name,
+          companyOrFirmName: normalizedPartner.company_or_firm_name,
+          contactPersonName: normalizedPartner.contact_person_name,
+          assignedToName: normalizedPartner.assigned_to_name,
+          isNewCp: normalizedPartner.is_new_cp === true,
+        },
         summary: {
           totalClients: allClients.length,
           currentClients: currentClients.length,
           transferredOutClients: transferredOutClients.length,
+          transferredOut: transferredOutClients.length,
           siteVisitsDone,
+          siteVisits: siteVisitsDone,
           wonClients,
+          disbursed: wonClients,
           pendingFollowUps,
           deskVisitsCount: partnerDeskVisits.length,
         },

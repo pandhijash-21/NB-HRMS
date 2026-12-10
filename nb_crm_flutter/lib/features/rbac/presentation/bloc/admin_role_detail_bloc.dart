@@ -60,6 +60,7 @@ class AdminRoleDetailState extends Equatable {
     this.role,
     this.permissions = const [],
     this.modules = const [],
+    this.catalog = const PermissionCatalogTree(),
     this.isActing = false,
     this.errorMessage,
     this.actionMessage,
@@ -69,15 +70,21 @@ class AdminRoleDetailState extends Equatable {
   final RoleSummary? role;
   final List<ModulePermission> permissions;
   final List<SystemModule> modules;
+  final PermissionCatalogTree catalog;
   final bool isActing;
   final String? errorMessage;
   final String? actionMessage;
+
+  Map<String, ModulePermission> get permissionsByKey => {
+        for (final p in permissions) p.moduleKey: p,
+      };
 
   AdminRoleDetailState copyWith({
     LoadStatus? status,
     RoleSummary? role,
     List<ModulePermission>? permissions,
     List<SystemModule>? modules,
+    PermissionCatalogTree? catalog,
     bool? isActing,
     String? errorMessage,
     String? actionMessage,
@@ -87,6 +94,7 @@ class AdminRoleDetailState extends Equatable {
       role: role ?? this.role,
       permissions: permissions ?? this.permissions,
       modules: modules ?? this.modules,
+      catalog: catalog ?? this.catalog,
       isActing: isActing ?? this.isActing,
       errorMessage: errorMessage,
       actionMessage: actionMessage,
@@ -99,6 +107,7 @@ class AdminRoleDetailState extends Equatable {
         role,
         permissions,
         modules,
+        catalog,
         isActing,
         errorMessage,
         actionMessage,
@@ -124,6 +133,7 @@ class AdminRoleDetailBloc extends Bloc<AdminRoleDetailEvent, AdminRoleDetailStat
       _rbacRepository.getRole(roleId),
       _rbacRepository.getRolePermissions(roleId),
       _rbacRepository.listModules(),
+      _rbacRepository.getPermissionCatalog(),
     ]);
 
     emit(state.copyWith(
@@ -131,6 +141,7 @@ class AdminRoleDetailBloc extends Bloc<AdminRoleDetailEvent, AdminRoleDetailStat
       role: results[0] as RoleSummary,
       permissions: results[1] as List<ModulePermission>,
       modules: results[2] as List<SystemModule>,
+      catalog: results[3] as PermissionCatalogTree,
     ));
   }
 
@@ -153,7 +164,6 @@ class AdminRoleDetailBloc extends Bloc<AdminRoleDetailEvent, AdminRoleDetailStat
     RolePermissionPatched event,
     Emitter<AdminRoleDetailState> emit,
   ) async {
-    // Optimistic update
     final previous = state.permissions;
     final updatedList = previous.map((p) {
       if (p.moduleKey != event.moduleKey) return p;
@@ -163,13 +173,37 @@ class AdminRoleDetailBloc extends Bloc<AdminRoleDetailEvent, AdminRoleDetailStat
         canApprove: event.data.containsKey('canApprove') ? event.data['canApprove'] == true : null,
         canDelete: event.data.containsKey('canDelete') ? event.data['canDelete'] == true : null,
         canExport: event.data.containsKey('canExport') ? event.data['canExport'] == true : null,
+        canAssign: event.data.containsKey('canAssign') ? event.data['canAssign'] == true : null,
+        canConfig: event.data.containsKey('canConfig') ? event.data['canConfig'] == true : null,
         employeeViewScope: event.data.containsKey('employeeViewScope')
             ? employeeViewScopeFromJson(event.data['employeeViewScope']?.toString())
             : null,
       );
     }).toList();
 
-    emit(state.copyWith(permissions: updatedList));
+    // If module had no row yet, create optimistic entry.
+    final hasRow = updatedList.any((p) => p.moduleKey == event.moduleKey);
+    final withRow = hasRow
+        ? updatedList
+        : [
+            ...updatedList,
+            ModulePermission.empty(event.moduleKey).copyWith(
+              canRead: event.data['canRead'] == true,
+              canWrite: event.data['canWrite'] == true,
+              canApprove: event.data['canApprove'] == true,
+              canDelete: event.data['canDelete'] == true,
+              canExport: event.data['canExport'] == true,
+              canAssign: event.data['canAssign'] == true,
+              canConfig: event.data['canConfig'] == true,
+              employeeViewScope: event.data.containsKey('employeeViewScope')
+                  ? employeeViewScopeFromJson(
+                      event.data['employeeViewScope']?.toString(),
+                    )
+                  : EmployeeViewScope.none,
+            ),
+          ];
+
+    emit(state.copyWith(permissions: withRow));
 
     try {
       final updated = await _rbacRepository.patchRolePermission(

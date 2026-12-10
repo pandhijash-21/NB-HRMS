@@ -4,6 +4,7 @@ import { permissionService, type PermissionRequester } from './permission.servic
 import {
   UpdatePermissionsSchema,
   PatchPermissionSchema,
+  PatchUserPermissionSchema,
   CreateModuleSchema,
   UpdateModuleSchema,
 } from './types';
@@ -91,6 +92,48 @@ export const permissionController = {
   async deleteModule(req: Request, res: Response) {
     const result = await permissionService.deleteModule(String(req.params.key), req.user!.id);
     if ('error' in result) return res.status(result.status ?? 400).json(fail(result.error ?? 'Error'));
+    return res.json(ok(result));
+  },
+
+  async getCatalog(_req: Request, res: Response) {
+    return res.json(ok(await permissionService.getCatalog()));
+  },
+
+  async getForUser(req: Request, res: Response) {
+    const result = await permissionService.getForUser(
+      String(req.params.userId),
+      requesterFrom(req),
+    );
+    if ('error' in result) return res.status(result.status ?? 400).json(fail(result.error ?? 'Error'));
+    return res.json(ok(result));
+  },
+
+  async patchUserModulePermission(req: Request, res: Response) {
+    const body = PatchUserPermissionSchema.safeParse(req.body);
+    if (!body.success) {
+      return res.status(400).json(fail(body.error.issues[0]?.message ?? 'Validation error'));
+    }
+    const result = await permissionService.patchUserModulePermission(
+      String(req.params.userId),
+      String(req.params.moduleKey),
+      body.data,
+      req.user!.id,
+      requesterFrom(req),
+    );
+    if (result && 'error' in result) {
+      return res.status(result.status ?? 400).json(fail(result.error ?? 'Error'));
+    }
+    return res.json(ok(result));
+  },
+
+  async resetUserPermissions(req: Request, res: Response) {
+    const result = await permissionService.resetUserPermissions(
+      String(req.params.userId),
+      requesterFrom(req),
+    );
+    if (result && 'error' in result) {
+      return res.status(result.status ?? 400).json(fail(result.error ?? 'Error'));
+    }
     return res.json(ok(result));
   },
 };

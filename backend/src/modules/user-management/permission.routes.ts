@@ -55,3 +55,33 @@ permissionRouter.patch(
   requirePermission('ROLE_MGMT', 'WRITE'),
   permissionController.patchModulePermission
 );
+
+// Permission catalog (hierarchical tree)
+permissionRouter.get(
+  '/permission-catalog',
+  requireAuth,
+  requirePermission('ROLE_MGMT', 'READ'),
+  permissionController.getCatalog
+);
+
+// Per-user permission overrides (employee full grid)
+permissionRouter.get(
+  '/users/:userId/permissions',
+  requireAuth,
+  requirePermission('ROLE_MGMT', 'READ'),
+  permissionController.getForUser
+);
+
+permissionRouter.patch(
+  '/users/:userId/permissions/:moduleKey',
+  requireAuth,
+  requirePermission('ROLE_MGMT', 'WRITE'),
+  permissionController.patchUserModulePermission
+);
+
+permissionRouter.post(
+  '/users/:userId/permissions/reset',
+  requireAuth,
+  requirePermission('ROLE_MGMT', 'WRITE'),
+  permissionController.resetUserPermissions
+);

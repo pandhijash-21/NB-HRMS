@@ -91,6 +91,7 @@ import '../../features/rbac/presentation/bloc/admin_role_detail_bloc.dart';
 import '../../features/rbac/presentation/screens/admin_users_screen.dart';
 import '../../features/rbac/presentation/screens/admin_roles_screen.dart';
 import '../../features/rbac/presentation/screens/admin_role_detail_screen.dart';
+import '../../features/rbac/presentation/screens/admin_employee_permission_screen.dart';
 import '../../features/org_tree/presentation/screens/employee_tree_screen.dart';
 import '../../features/visitors/presentation/screens/visitor_desk_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_pass_screen.dart';
@@ -1367,6 +1368,22 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               ),
               child: const AdminRolesScreen(),
             ),
+          ),
+          GoRoute(
+            path: '/admin/roles/employees/:userId',
+            builder: (context, state) {
+              final userId = state.pathParameters['userId'];
+              if (userId == null || userId.isEmpty) {
+                return const Scaffold(
+                  body: Center(child: Text('Invalid User ID')),
+                );
+              }
+              final name = state.uri.queryParameters['name'];
+              return AdminEmployeePermissionScreen(
+                userId: userId,
+                displayName: name,
+              );
+            },
           ),
           GoRoute(
             path: '/admin/roles/:id',

@@ -14,6 +14,8 @@ import 'package:nb_crm_flutter/core/network/app_config.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
 import 'package:nb_crm_flutter/features/admin/domain/admin_models.dart';
+import 'package:nb_crm_flutter/features/auth/domain/permissions.dart';
+import 'package:nb_crm_flutter/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:nb_crm_flutter/features/crm/data/crm_repository.dart';
 import 'package:nb_crm_flutter/features/lookups/presentation/lookup_dropdown.dart';
 import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
@@ -698,6 +700,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Future<void> _submitCheckIn() async {
+    final allowed = _checkInNow ? _canCheckIn : _canPreRegister;
+    if (!allowed) {
+      _showToast(
+        _checkInNow
+            ? 'You do not have DESK_CHECKIN permission'
+            : 'You do not have DESK_PREREGISTER permission',
+        isError: true,
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     EmployeeNameOption? effectiveHost = _selectedHost;
     if (_isChannelPartner) {
@@ -920,6 +932,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Future<void> _handleCheckOut(VisitorLog visitor) async {
+    if (!_canCheckOut) {
+      _showToast('You do not have DESK_CHECKOUT permission', isError: true);
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) {
@@ -1000,78 +1016,209 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   void _showToast(String msg, {bool isError = false}) {
+    if (!mounted) return;
     final p = _VmsPalette.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg, style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w500)),
-        backgroundColor: isError ? p.red : p.toastBg,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: isError ? p.red : p.gold, width: 0.8),
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg, style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w500)),
+          backgroundColor: isError ? p.red : p.toastBg,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: isError ? p.red : p.gold, width: 0.8),
+          ),
+          duration: const Duration(seconds: 3),
         ),
-        duration: const Duration(seconds: 3),
-      ),
-    );
+      );
   }
 
   @override
   Widget build(BuildContext context) {
     final p = _VmsPalette.of(context);
     final width = MediaQuery.of(context).size.width;
-    final isDesktop = width >= 1000;
+    // Two-column desk needs room for check-in + ledger; below this use tabbed layout.
+    final isDesktop = width >= 960;
     final isCompact = width < 720;
 
+    // Do not wrap body in Overlay — it breaks ScaffoldMessenger / dialogs /
+    // in-app notifications that expect the navigator Overlay ancestor.
     return Scaffold(
       backgroundColor: p.bg,
-      body: Overlay(
-        initialEntries: [
-          OverlayEntry(
-            builder: (ctx) => SafeArea(
-              child: Column(
-                children: [
-                  _buildTopAppBar(p, compact: isCompact),
-                  Expanded(
-                    child: _loading
-                        ? Center(child: CircularProgressIndicator(color: p.gold))
-                        : _errorMessage != null
-                            ? _buildErrorView(p)
-                            : isDesktop
-                                ? _buildDesktopLayout(p)
-                                : _buildMobileLayout(p),
-                  ),
-                ],
-              ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildTopAppBar(p, compact: isCompact),
+            Expanded(
+              child: _loading
+                  ? Center(child: CircularProgressIndicator(color: p.gold))
+                  : _errorMessage != null
+                      ? _buildErrorView(p)
+                      : isDesktop
+                          ? _buildDesktopLayout(p)
+                          : _buildMobileLayout(p),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+
+  ({PermissionMap? perms, String? role}) _authPerms() {
+    final auth = context.read<AuthBloc>().state;
+    return (perms: auth.permissions, role: auth.user?.role);
+  }
+
+  bool get _canScan {
+    final a = _authPerms();
+    return Permissions.canDeskScan(a.perms, a.role);
+  }
+
+  bool get _canScannerLink {
+    final a = _authPerms();
+    return _deskScope.isAdmin || Permissions.canDeskScannerLink(a.perms, a.role);
+  }
+
+  bool get _canBuildings {
+    final a = _authPerms();
+    return _deskScope.isAdmin || Permissions.canDeskBuildings(a.perms, a.role);
+  }
+
+  bool get _canPreRegister {
+    final a = _authPerms();
+    return Permissions.canDeskPreRegister(a.perms, a.role);
+  }
+
+  bool get _canCheckIn {
+    final a = _authPerms();
+    return Permissions.canDeskCheckIn(a.perms, a.role);
+  }
+
+  bool get _canCheckOut {
+    final a = _authPerms();
+    return Permissions.canDeskCheckOut(a.perms, a.role);
+  }
+
+  bool get _canCourier {
+    final a = _authPerms();
+    return Permissions.canDeskCourier(a.perms, a.role);
+  }
+
+  bool get _canCpTransfer {
+    final a = _authPerms();
+    return Permissions.canDeskCpTransfer(a.perms, a.role);
+  }
+
+  bool get _canEvacuation {
+    final a = _authPerms();
+    return Permissions.canDeskFeature(a.perms, 'DESK_EVACUATION', 'READ', a.role) ||
+        Permissions.canDeskFeature(a.perms, 'DESK_EVACUATION', 'WRITE', a.role) ||
+        Permissions.canReadVisitorDesk(a.perms, a.role);
+  }
+
+  void _openBuildingsSheet() {
+    ManageBuildingsSheet.show(
+      context,
+      visitorRepo: _visitorRepo,
+      employees: _employees,
+      buildings: _buildings,
+      onBuildingsChanged: (updated) {
+        setState(() {
+          _buildings = updated;
+          if (_selectedBuilding != null &&
+              !updated.any((b) => b.id == _selectedBuilding!.id)) {
+            _selectedBuilding = null;
+          }
+        });
+        _refreshData();
+      },
     );
   }
 
   Widget _buildTopAppBar(_VmsPalette p, {bool compact = false}) {
     final timeStr = DateFormat('hh:mm:ss a').format(_now);
+    final width = MediaQuery.sizeOf(context).width;
+    final showLabeledActions = width >= 1100;
+    final stackActions = width < 900;
 
-    final actions = <Widget>[
+    Widget clockChip() => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: p.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.access_time_filled_rounded, size: 15, color: p.gold),
+              const SizedBox(width: 6),
+              Text(
+                timeStr,
+                style: GoogleFonts.spaceMono(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: p.gold,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    final iconActions = <Widget>[
       IconButton(
         tooltip: _showKpis ? 'Hide KPI row' : 'Show KPI row',
-        icon: Icon(_showKpis ? Icons.insights_rounded : Icons.insights_outlined, color: p.gold),
+        icon: Icon(
+          _showKpis ? Icons.insights_rounded : Icons.insights_outlined,
+          color: p.gold,
+        ),
         onPressed: () => _persistKpiPref(!_showKpis),
       ),
-      IconButton(
-        tooltip: 'Open in-app scanner',
-        icon: Icon(Icons.qr_code_scanner_rounded, color: p.gold),
-        onPressed: _openInAppScanner,
-      ),
-      if (_deskScope.isAdmin)
+      if (_canScan)
+        IconButton(
+          tooltip: 'Open in-app scanner',
+          icon: Icon(Icons.qr_code_scanner_rounded, color: p.gold),
+          onPressed: _openInAppScanner,
+        ),
+      if (_canScannerLink)
         IconButton(
           tooltip: 'Open scanner link',
           icon: Icon(Icons.link_rounded, color: p.gold),
           onPressed: _openScannerLinkDialog,
         ),
-      if (_deskScope.isAdmin && !compact)
+      if (_canBuildings && !showLabeledActions)
+        IconButton(
+          tooltip: 'Buildings & Operators',
+          icon: Icon(Icons.apartment_rounded, color: p.gold),
+          onPressed: _openBuildingsSheet,
+        ),
+      clockChip(),
+      if (_canEvacuation && !showLabeledActions)
+        IconButton(
+          tooltip: 'Evacuation Roll Call',
+          icon: Icon(Icons.warning_amber_rounded, color: p.red),
+          onPressed: _showEmergencyRollCallDialog,
+        ),
+      if (_canPreRegister && !showLabeledActions)
+        IconButton(
+          tooltip: 'Pre-Register',
+          icon: Icon(Icons.schedule_send_rounded, color: p.gold),
+          onPressed: _showPreRegisterDialog,
+        ),
+      IconButton(
+        tooltip: 'Refresh Desk Data',
+        icon: Icon(Icons.refresh_rounded, color: p.textMuted),
+        onPressed: () => _refreshData(),
+      ),
+    ];
+
+    final labeledExtras = <Widget>[
+      if (_canBuildings && showLabeledActions)
         Padding(
-          padding: const EdgeInsets.only(right: 4),
+          padding: const EdgeInsets.only(left: 4),
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: p.gold.withValues(alpha: 0.15),
@@ -1080,196 +1227,211 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            onPressed: () {
-              ManageBuildingsSheet.show(
-                context,
-                visitorRepo: _visitorRepo,
-                employees: _employees,
-                buildings: _buildings,
-                onBuildingsChanged: (updated) {
-                  setState(() {
-                    _buildings = updated;
-                    if (_selectedBuilding != null && !updated.any((b) => b.id == _selectedBuilding!.id)) {
-                      _selectedBuilding = null;
-                    }
-                  });
-                  _refreshData();
-                },
-              );
-            },
+            onPressed: _openBuildingsSheet,
             icon: const Icon(Icons.apartment_rounded, size: 18),
-            label: Text('Buildings', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13)),
-          ),
-        ),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: p.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.access_time_filled_rounded, size: 16, color: p.gold),
-            const SizedBox(width: 8),
-            Text(
-              timeStr,
-              style: GoogleFonts.spaceMono(fontSize: 13, fontWeight: FontWeight.w700, color: p.gold),
+            label: Text(
+              'Buildings',
+              style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
             ),
-          ],
-        ),
-      ),
-      if (!compact) ...[
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: p.red,
-            side: BorderSide(color: p.red, width: 1.2),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           ),
-          onPressed: _showEmergencyRollCallDialog,
-          icon: const Icon(Icons.warning_amber_rounded, size: 18),
-          label: Text('Evacuation', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13)),
         ),
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: p.gold,
-            side: BorderSide(color: p.gold, width: 1.2),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      if (_canEvacuation && showLabeledActions)
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: p.red,
+              side: BorderSide(color: p.red, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: _showEmergencyRollCallDialog,
+            icon: const Icon(Icons.warning_amber_rounded, size: 18),
+            label: Text(
+              'Evacuation',
+              style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
           ),
-          onPressed: _showPreRegisterDialog,
-          icon: const Icon(Icons.schedule_send_rounded, size: 18),
-          label: Text('Pre-Register', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
         ),
-      ],
-      IconButton(
-        tooltip: 'Refresh Desk Data',
-        icon: Icon(Icons.refresh_rounded, color: p.textMuted),
-        onPressed: () => _refreshData(),
-      ),
-      if (compact)
-        PopupMenuButton<String>(
-          icon: Icon(Icons.more_vert_rounded, color: p.textMuted),
-          onSelected: (v) {
-            if (v == 'buildings' && _deskScope.isAdmin) {
-              ManageBuildingsSheet.show(
-                context,
-                visitorRepo: _visitorRepo,
-                employees: _employees,
-                buildings: _buildings,
-                onBuildingsChanged: (updated) {
-                  setState(() => _buildings = updated);
-                  _refreshData();
-                },
-              );
-            } else if (v == 'evac') {
-              _showEmergencyRollCallDialog();
-            } else if (v == 'prereg') {
-              _showPreRegisterDialog();
-            } else if (v == 'scanner-link') {
-              _openScannerLinkDialog();
-            }
-          },
-          itemBuilder: (_) => [
-            if (_deskScope.isAdmin) const PopupMenuItem(value: 'buildings', child: Text('Buildings & Operators')),
-            if (_deskScope.isAdmin) const PopupMenuItem(value: 'scanner-link', child: Text('Open scanner link')),
-            const PopupMenuItem(value: 'prereg', child: Text('Pre-Register')),
-            const PopupMenuItem(value: 'evac', child: Text('Evacuation Roll Call')),
-          ],
+      if (_canPreRegister && showLabeledActions)
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: p.gold,
+              side: BorderSide(color: p.gold, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: _showPreRegisterDialog,
+            icon: const Icon(Icons.schedule_send_rounded, size: 18),
+            label: Text(
+              'Pre-Register',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ),
         ),
     ];
 
+    final titleBlock = Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: p.gold.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: p.gold.withValues(alpha: 0.3)),
+          ),
+          child: Icon(Icons.badge_rounded, color: p.gold, size: 22),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(
+                    compact ? 'Visitor Terminal' : 'Front Desk Visitor Terminal',
+                    style: GoogleFonts.inter(
+                      fontSize: compact ? 15 : 18,
+                      fontWeight: FontWeight.bold,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: p.green.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(
+                      'LIVE',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: p.green,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (_deskScope.isAdmin)
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<String?>(
+                    value: _selectedBuilding?.id,
+                    isDense: true,
+                    isExpanded: true,
+                    hint: Text(
+                      'All Buildings',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: p.gold,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    icon: Icon(Icons.arrow_drop_down_rounded, color: p.gold, size: 18),
+                    dropdownColor: p.card,
+                    style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          'All Buildings (Overview)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: p.gold,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      ..._buildings.map(
+                        (b) => DropdownMenuItem<String?>(
+                          value: b.id,
+                          child: Text(
+                            b.displayName,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary),
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        _selectedBuilding =
+                            val == null ? null : _buildings.firstWhere((b) => b.id == val);
+                      });
+                      _refreshData();
+                    },
+                  ),
+                )
+              else
+                Text(
+                  'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
+                  style: GoogleFonts.inter(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.gold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 20, vertical: 12),
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 20, vertical: 10),
       decoration: BoxDecoration(
         color: p.card,
         border: Border(bottom: BorderSide(color: p.border)),
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: p.gold.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.gold.withValues(alpha: 0.3)),
-            ),
-            child: Icon(Icons.badge_rounded, color: p.gold, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: stackActions
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                titleBlock,
+                const SizedBox(height: 8),
                 Wrap(
+                  spacing: 2,
+                  runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
                   children: [
-                    Text(
-                      compact ? 'Visitor Terminal' : 'Front Desk Visitor Terminal',
-                      style: GoogleFonts.inter(fontSize: compact ? 15 : 18, fontWeight: FontWeight.bold, color: p.textPrimary),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: p.green.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.green.withValues(alpha: 0.4)),
-                      ),
-                      child: Text('LIVE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.green)),
-                    ),
+                    ...iconActions,
+                    ...labeledExtras,
                   ],
                 ),
-                const SizedBox(height: 4),
-                if (_deskScope.isAdmin)
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<String?>(
-                      value: _selectedBuilding?.id,
-                      isDense: true,
-                      hint: Text('All Buildings', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.w600)),
-                      icon: Icon(Icons.arrow_drop_down_rounded, color: p.gold, size: 18),
-                      dropdownColor: p.card,
-                      style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary),
-                      items: [
-                        DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('All Buildings (Overview)', style: GoogleFonts.inter(fontSize: 12, color: p.gold, fontWeight: FontWeight.bold)),
-                        ),
-                        ..._buildings.map((b) => DropdownMenuItem<String?>(
-                              value: b.id,
-                              child: Text(b.displayName, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 12, color: p.textPrimary)),
-                            )),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: titleBlock),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      spacing: 2,
+                      runSpacing: 4,
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        // Prefer icon strip so actions never clip off-screen.
+                        ...iconActions,
+                        if (showLabeledActions) ...labeledExtras,
                       ],
-                      onChanged: (val) {
-                        setState(() {
-                          _selectedBuilding = val == null ? null : _buildings.firstWhere((b) => b.id == val);
-                        });
-                        _refreshData();
-                      },
                     ),
-                  )
-                else
-                  Text(
-                    'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
-                    style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.gold),
-                    overflow: TextOverflow.ellipsis,
                   ),
+                ),
               ],
             ),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
-              child: Row(children: actions),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1358,9 +1520,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   Widget _buildMobileLayout(_VmsPalette p) {
     return Column(
       children: [
-        if (_showKpis) _buildKpiMetricsRow(p),
+        if (_showKpis)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: _buildKpiMetricsRow(p),
+          ),
         Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: p.card,
@@ -1416,7 +1582,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: _mobileTab == 0 ? _buildCheckInTerminalCard(p) : _buildLedgerWorkspace(p),
           ),
         ),
@@ -1425,13 +1591,82 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Interactive KPI Row ───────────────────────────────────────────────────
+  void _showKpiInfoDialog({
+    required _VmsPalette p,
+    required String title,
+    required String explanation,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            Icon(Icons.info_outline_rounded, color: p.gold, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.w800,
+                  color: p.textPrimary,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          explanation,
+          style: GoogleFonts.inter(
+            fontSize: 13.5,
+            height: 1.45,
+            color: p.textMuted,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(
+              'Got it',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: p.gold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildKpiMetricsRow(_VmsPalette p) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _buildKpiCard(
-            p,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 1180;
+        Widget card({
+          required String title,
+          required int count,
+          required String subtitle,
+          required IconData icon,
+          required Color accentColor,
+          required bool isSelected,
+          required VoidCallback onTap,
+          required String explanation,
+        }) =>
+            _buildKpiCard(
+              p,
+              title: title,
+              count: count,
+              subtitle: subtitle,
+              icon: icon,
+              accentColor: accentColor,
+              isSelected: isSelected,
+              onTap: onTap,
+              explanation: explanation,
+              expand: wide,
+            );
+
+        final cards = [
+          card(
             title: 'In-Building',
             count: _stats.inBuilding,
             subtitle: 'Active now',
@@ -1439,10 +1674,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             accentColor: p.green,
             isSelected: _activeTab == _VmsLedgerTab.inBuilding,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.inBuilding),
+            explanation:
+                'Visitors who have completed check-in and have not yet checked out. '
+                'Use this view for who is physically on site right now — evacuation roll-call '
+                'and host lookups start from this list.',
           ),
-          const SizedBox(width: 12),
-          _buildKpiCard(
-            p,
+          card(
             title: 'Expected Today',
             count: _stats.expectedToday,
             subtitle: 'Pre-registered',
@@ -1450,10 +1687,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             accentColor: p.amber,
             isSelected: _activeTab == _VmsLedgerTab.expected,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.expected),
+            explanation:
+                'Pre-registered visits scheduled for today that have not arrived yet. '
+                'When the guest arrives, scan their QR or open the visit from Expected to '
+                'complete check-in without re-typing details.',
           ),
-          const SizedBox(width: 12),
-          _buildKpiCard(
-            p,
+          card(
             title: "Today's Arrivals",
             count: _stats.totalToday,
             subtitle: 'Checked in today',
@@ -1461,10 +1700,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             accentColor: p.blue,
             isSelected: false,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.inBuilding),
+            explanation:
+                'Total check-ins completed today (including people who already left). '
+                'Useful for daily footfall reporting; tap to jump to the live in-building ledger.',
           ),
-          const SizedBox(width: 12),
-          _buildKpiCard(
-            p,
+          card(
             title: 'Checked Out',
             count: _stats.checkedOutToday,
             subtitle: 'Departed safely',
@@ -1472,10 +1712,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             accentColor: p.slate,
             isSelected: _activeTab == _VmsLedgerTab.checkedOut,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.checkedOut),
+            explanation:
+                'Visitors who completed check-out today via desk, QR scan, or scanner link. '
+                'Confirms they left the building and closes their visit session.',
           ),
-          const SizedBox(width: 12),
-          _buildKpiCard(
-            p,
+          card(
             title: 'Overstay Alerts',
             count: _stats.overstayCount,
             subtitle: '> ${_config.overstayThresholdHours} hours',
@@ -1483,10 +1724,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             accentColor: p.red,
             isSelected: _activeTab == _VmsLedgerTab.overstay,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.overstay),
+            explanation:
+                'In-building visitors whose visit length exceeds the configured overstay '
+                'threshold (${_config.overstayThresholdHours} hours). Review these first — '
+                'confirm with the host, then check them out or escalate if needed.',
           ),
-          const SizedBox(width: 12),
-          _buildKpiCard(
-            p,
+          card(
             title: 'Courier Packages',
             count: _stats.couriersPending,
             subtitle: 'Pending pickup',
@@ -1494,9 +1737,36 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             accentColor: p.purple,
             isSelected: _activeTab == _VmsLedgerTab.couriers,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.couriers),
+            explanation:
+                'Courier / package logs waiting for pickup or handoff. Use Log Courier to '
+                'record a delivery, then mark packages collected when the recipient takes them.',
           ),
-        ],
-      ),
+        ];
+
+        if (wide) {
+          return Row(
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(child: cards[i]),
+              ],
+            ],
+          );
+        }
+
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Row(
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                cards[i],
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1509,14 +1779,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     required Color accentColor,
     required bool isSelected,
     required VoidCallback onTap,
+    required String explanation,
+    bool expand = false,
   }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        width: 195,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        width: expand ? null : 210,
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
         decoration: BoxDecoration(
           color: p.card,
           borderRadius: BorderRadius.circular(12),
@@ -1544,7 +1816,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               ),
               child: Icon(icon, color: accentColor, size: 22),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1580,9 +1852,47 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 ],
               ),
             ),
+            IconButton(
+              tooltip: 'What does $title mean?',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              icon: Icon(Icons.info_outline_rounded, size: 18, color: p.textMuted),
+              onPressed: () => _showKpiInfoDialog(
+                p: p,
+                title: title,
+                explanation: explanation,
+              ),
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  /// Side-by-side on wide panes; stacks vertically when the check-in column is narrow.
+  Widget _responsiveFieldPair(Widget left, Widget right, {double gap = 10}) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 360) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              left,
+              SizedBox(height: gap),
+              right,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: left),
+            SizedBox(width: gap),
+            Expanded(child: right),
+          ],
+        );
+      },
     );
   }
 
@@ -1715,7 +2025,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                 icon: const Icon(Icons.flash_on_rounded, size: 14),
                                 label: const Text('Autofill Visitor Profile', style: TextStyle(fontSize: 12)),
                               ),
-                              if (_returningProfile!.canTransferCustomerToCp)
+                              if (_returningProfile!.canTransferCustomerToCp && _canCpTransfer)
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: p.purple,
@@ -1778,39 +2088,32 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('COMPANY / ORG', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            TextFormField(
-                              controller: _companyCtrl,
-                              style: GoogleFonts.inter(color: p.textPrimary),
-                              decoration: _inputDecoration(p, hint: 'e.g. L&T Infra', prefixIcon: Icons.business_rounded),
-                            ),
-                          ],
+                  _responsiveFieldPair(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('COMPANY / ORG', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _companyCtrl,
+                          style: GoogleFonts.inter(color: p.textPrimary),
+                          decoration: _inputDecoration(p, hint: 'e.g. L&T Infra', prefixIcon: Icons.business_rounded),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('EMAIL (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            TextFormField(
-                              controller: _emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
-                              style: GoogleFonts.inter(color: p.textPrimary),
-                              decoration: _inputDecoration(p, hint: 'email@example.com', prefixIcon: Icons.email_rounded),
-                            ),
-                          ],
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('EMAIL (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          style: GoogleFonts.inter(color: p.textPrimary),
+                          decoration: _inputDecoration(p, hint: 'email@example.com', prefixIcon: Icons.email_rounded),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
 
@@ -1995,102 +2298,88 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ],
 
                   // Purpose & Meeting Room (Dynamic lookups with inline +)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('PURPOSE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            lookupDropdown(
-                              category: kVisitorPurpose,
-                              label: 'Purpose',
-                              value: _selectedPurpose,
-                              fallback: kDefaultVisitorPurposes,
-                              required: true,
-                              showLabel: false,
-                              dropdownColor: p.card,
-                              iconColor: p.gold,
-                              textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                              decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
-                              onChanged: (v) {
-                                setState(() => _selectedPurpose = v);
-                              },
-                            ),
-                          ],
+                  _responsiveFieldPair(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('PURPOSE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        lookupDropdown(
+                          category: kVisitorPurpose,
+                          label: 'Purpose',
+                          value: _selectedPurpose,
+                          fallback: kDefaultVisitorPurposes,
+                          required: true,
+                          showLabel: false,
+                          dropdownColor: p.card,
+                          iconColor: p.gold,
+                          textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                          decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
+                          onChanged: (v) {
+                            setState(() => _selectedPurpose = v);
+                          },
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('MEETING ROOM', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            lookupDropdown(
-                              category: kVisitorMeetingLocation,
-                              label: 'Meeting Room',
-                              value: _selectedMeetingLocation,
-                              fallback: kDefaultVisitorMeetingLocations,
-                              showLabel: false,
-                              dropdownColor: p.card,
-                              iconColor: p.gold,
-                              textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                              decoration: _inputDecoration(p, hint: 'Select room', prefixIcon: Icons.meeting_room_outlined),
-                              onChanged: (v) {
-                                setState(() => _selectedMeetingLocation = v);
-                              },
-                            ),
-                          ],
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('MEETING ROOM', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        lookupDropdown(
+                          category: kVisitorMeetingLocation,
+                          label: 'Meeting Room',
+                          value: _selectedMeetingLocation,
+                          fallback: kDefaultVisitorMeetingLocations,
+                          showLabel: false,
+                          dropdownColor: p.card,
+                          iconColor: p.gold,
+                          textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                          decoration: _inputDecoration(p, hint: 'Select room', prefixIcon: Icons.meeting_room_outlined),
+                          onChanged: (v) {
+                            setState(() => _selectedMeetingLocation = v);
+                          },
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
 
                   // ID Proof Type & ID Number
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('GOVT ID PROOF', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            lookupDropdown(
-                              category: kVisitorIdType,
-                              label: 'ID Proof Type',
-                              value: _selectedIdType,
-                              fallback: kDefaultVisitorIdTypes,
-                              showLabel: false,
-                              dropdownColor: p.card,
-                              iconColor: p.gold,
-                              textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                              decoration: _inputDecoration(p, hint: 'Select ID proof', prefixIcon: Icons.credit_card_rounded),
-                              onChanged: (v) {
-                                setState(() => _selectedIdType = v);
-                              },
-                            ),
-                          ],
+                  _responsiveFieldPair(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('GOVT ID PROOF', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        lookupDropdown(
+                          category: kVisitorIdType,
+                          label: 'ID Proof Type',
+                          value: _selectedIdType,
+                          fallback: kDefaultVisitorIdTypes,
+                          showLabel: false,
+                          dropdownColor: p.card,
+                          iconColor: p.gold,
+                          textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                          decoration: _inputDecoration(p, hint: 'Select ID proof', prefixIcon: Icons.credit_card_rounded),
+                          onChanged: (v) {
+                            setState(() => _selectedIdType = v);
+                          },
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('ID NUMBER (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            TextFormField(
-                              controller: _idNumberCtrl,
-                              style: GoogleFonts.inter(color: p.textPrimary),
-                              decoration: _inputDecoration(p, hint: 'Last 4 digits / ID', prefixIcon: Icons.pin_rounded),
-                            ),
-                          ],
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('ID NUMBER (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _idNumberCtrl,
+                          style: GoogleFonts.inter(color: p.textPrimary),
+                          decoration: _inputDecoration(p, hint: 'Last 4 digits / ID', prefixIcon: Icons.pin_rounded),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
 
@@ -2143,47 +2432,38 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('MEMBERS COUNT *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            TextFormField(
-                              controller: _membersCountCtrl,
-                              keyboardType: TextInputType.number,
-                              style: GoogleFonts.inter(color: p.textPrimary),
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                              validator: (v) {
-                                final n = int.tryParse((v ?? '').trim());
-                                if (n == null || n < 1) return 'Min 1';
-                                return null;
-                              },
-                              decoration: _inputDecoration(p, hint: '1', prefixIcon: Icons.groups_rounded),
-                            ),
-                          ],
+                  _responsiveFieldPair(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('MEMBERS COUNT *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _membersCountCtrl,
+                          keyboardType: TextInputType.number,
+                          style: GoogleFonts.inter(color: p.textPrimary),
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          validator: (v) {
+                            final n = int.tryParse((v ?? '').trim());
+                            if (n == null || n < 1) return 'Min 1';
+                            return null;
+                          },
+                          decoration: _inputDecoration(p, hint: '1', prefixIcon: Icons.groups_rounded),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 5,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('MEMBER NAMES (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                            const SizedBox(height: 6),
-                            TextFormField(
-                              controller: _memberNamesCtrl,
-                              style: GoogleFonts.inter(color: p.textPrimary),
-                              decoration: _inputDecoration(p, hint: 'e.g. Riya, Amit', prefixIcon: Icons.badge_outlined),
-                            ),
-                          ],
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('MEMBER NAMES (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _memberNamesCtrl,
+                          style: GoogleFonts.inter(color: p.textPrimary),
+                          decoration: _inputDecoration(p, hint: 'e.g. Riya, Amit', prefixIcon: Icons.badge_outlined),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 12),
 
@@ -2206,28 +2486,29 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   const SizedBox(height: 12),
 
                   // Large Check-In Action Button
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: p.gold,
-                        foregroundColor: p.onGold,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        elevation: 3,
-                      ),
-                      onPressed: _submittingCheckIn ? null : _submitCheckIn,
-                      icon: _submittingCheckIn
-                          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
-                          : const Icon(Icons.qr_code_2_rounded, size: 20),
-                      label: Text(
-                        _submittingCheckIn
-                            ? 'Processing…'
-                            : (_checkInNow ? 'Issue Badge & Check In' : 'Pre-Register & Generate QR'),
-                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14),
+                  if (_checkInNow ? _canCheckIn : _canPreRegister)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: p.gold,
+                          foregroundColor: p.onGold,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          elevation: 3,
+                        ),
+                        onPressed: _submittingCheckIn ? null : _submitCheckIn,
+                        icon: _submittingCheckIn
+                            ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
+                            : const Icon(Icons.qr_code_2_rounded, size: 20),
+                        label: Text(
+                          _submittingCheckIn
+                              ? 'Processing…'
+                              : (_checkInNow ? 'Issue Badge & Check In' : 'Pre-Register & Generate QR'),
+                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -2274,45 +2555,82 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13),
-                    decoration: InputDecoration(
-                      hintText: 'Search by visitor name, phone, pass #, company, or host...',
-                      hintStyle: GoogleFonts.inter(color: p.textMuted, fontSize: 13),
-                      prefixIcon: Icon(Icons.search_rounded, color: p.gold, size: 20),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(Icons.close_rounded, size: 18, color: p.textMuted),
-                              onPressed: () => _searchCtrl.clear(),
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: p.surface,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.gold)),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stackSearch = constraints.maxWidth < 420;
+                final searchField = TextField(
+                  controller: _searchCtrl,
+                  style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: stackSearch
+                        ? 'Search visitors…'
+                        : 'Search by visitor name, phone, pass #, company, or host...',
+                    hintStyle: GoogleFonts.inter(color: p.textMuted, fontSize: 13),
+                    prefixIcon: Icon(Icons.search_rounded, color: p.gold, size: 20),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(Icons.close_rounded, size: 18, color: p.textMuted),
+                            onPressed: () => _searchCtrl.clear(),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: p.surface,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: p.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: p.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: p.gold),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: p.purple.withValues(alpha: 0.14),
-                    foregroundColor: p.purple,
-                    side: BorderSide(color: p.purple, width: 1),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  onPressed: _showNewCourierDialog,
-                  icon: const Icon(Icons.local_shipping_rounded, size: 18),
-                  label: Text('Log Courier', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13)),
-                ),
-              ],
+                );
+                final courierBtn = !_canCourier
+                    ? null
+                    : ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: p.purple.withValues(alpha: 0.14),
+                          foregroundColor: p.purple,
+                          side: BorderSide(color: p.purple, width: 1),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: _showNewCourierDialog,
+                        icon: const Icon(Icons.local_shipping_rounded, size: 18),
+                        label: Text(
+                          'Log Courier',
+                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      );
+
+                if (stackSearch) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      searchField,
+                      if (courierBtn != null) ...[
+                        const SizedBox(height: 10),
+                        Align(alignment: Alignment.centerRight, child: courierBtn),
+                      ],
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: searchField),
+                    if (courierBtn != null) ...[
+                      const SizedBox(width: 12),
+                      courierBtn,
+                    ],
+                  ],
+                );
+              },
             ),
           ),
           Container(
@@ -2563,7 +2881,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 icon: Icon(Icons.qr_code_rounded, size: 18, color: p.gold),
                 onPressed: () => _showBadgeDialog(visitor),
               ),
-              if (visitor.isCheckedIn)
+              if (visitor.isCheckedIn && _canCheckOut)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: p.amber,

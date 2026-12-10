@@ -14,6 +14,8 @@ const FULL = {
   canApprove: true,
   canDelete: true,
   canExport: true,
+  canAssign: true,
+  canConfig: true,
 } as const;
 
 function inferCategory(
@@ -27,12 +29,22 @@ function inferCategory(
   const k = key.trim().toUpperCase();
   if (
     k.startsWith('COLLAB_') ||
+    k.startsWith('CHAT_') ||
+    k.startsWith('MEETINGS_') ||
+    k.startsWith('TASKS_') ||
+    k.startsWith('SUPPORT_') ||
     ['CHAT', 'MEETINGS', 'TASKS', 'ORG_TREE', 'SUPPORT', 'COLLABORATION'].includes(k)
   ) {
     return 'COLLABORATION';
   }
   if (
     k.startsWith('ERP_') ||
+    k.startsWith('PROJECTS_') ||
+    k.startsWith('WORK_ORDERS_') ||
+    k.startsWith('DPR_') ||
+    k.startsWith('STORE_') ||
+    k.startsWith('TENDERS_') ||
+    k.startsWith('PURCHASE_') ||
     [
       'PROJECTS',
       'WORK_ORDERS',
@@ -42,6 +54,7 @@ function inferCategory(
       'TENDERS',
       'TENDER_APPLICATIONS',
       'CONTRACTORS',
+      'PURCHASE',
       'ERP_CONFIGURATIONS',
     ].includes(k)
   ) {
@@ -75,6 +88,8 @@ export type OrgAdminPatchInput = {
   canApprove?: boolean;
   canDelete?: boolean;
   canExport?: boolean;
+  canAssign?: boolean;
+  canConfig?: boolean;
   employeeViewScope?: 'NONE' | 'SELF' | 'INSTITUTE' | 'UNIVERSITY';
 };
 
@@ -85,6 +100,8 @@ function normalizePermissionFlags(
     canApprove: boolean;
     canDelete: boolean;
     canExport: boolean;
+    canAssign: boolean;
+    canConfig: boolean;
   },
   explicitCanRead?: boolean,
 ) {
@@ -94,16 +111,25 @@ function normalizePermissionFlags(
     flags.canApprove = false;
     flags.canDelete = false;
     flags.canExport = false;
+    flags.canAssign = false;
+    flags.canConfig = false;
     return flags;
   }
   const hasElevated =
-    flags.canWrite || flags.canApprove || flags.canDelete || flags.canExport;
+    flags.canWrite ||
+    flags.canApprove ||
+    flags.canDelete ||
+    flags.canExport ||
+    flags.canAssign ||
+    flags.canConfig;
   if (hasElevated) flags.canRead = true;
   if (!flags.canRead) {
     flags.canWrite = false;
     flags.canApprove = false;
     flags.canDelete = false;
     flags.canExport = false;
+    flags.canAssign = false;
+    flags.canConfig = false;
   }
   return flags;
 }
@@ -180,11 +206,15 @@ export const orgAdminPermissionService = {
           category,
           sortOrder: mod.sortOrder ?? 0,
           licensed: isCategoryLicensed(category, enabledModules),
+          parentKey: mod.parentKey ?? null,
+          isFeature: mod.isFeature ?? false,
           canRead: p?.canRead ?? false,
           canWrite: p?.canWrite ?? false,
           canApprove: p?.canApprove ?? false,
           canDelete: p?.canDelete ?? false,
           canExport: p?.canExport ?? false,
+          canAssign: p?.canAssign ?? false,
+          canConfig: p?.canConfig ?? false,
           employeeViewScope: p?.employeeViewScope ?? 'NONE',
         };
       })
@@ -224,6 +254,8 @@ export const orgAdminPermissionService = {
         canApprove: input.canApprove ?? existing?.canApprove ?? false,
         canDelete: input.canDelete ?? existing?.canDelete ?? false,
         canExport: input.canExport ?? existing?.canExport ?? false,
+        canAssign: input.canAssign ?? existing?.canAssign ?? false,
+        canConfig: input.canConfig ?? existing?.canConfig ?? false,
       },
       input.canRead,
     );
@@ -271,6 +303,8 @@ export const orgAdminPermissionService = {
       canApprove: false,
       canDelete: false,
       canExport: false,
+      canAssign: false,
+      canConfig: false,
     };
 
     for (const mod of modules) {
@@ -357,6 +391,8 @@ export const orgAdminPermissionService = {
       canApprove: r.canApprove,
       canDelete: r.canDelete,
       canExport: r.canExport,
+      canAssign: r.canAssign,
+      canConfig: r.canConfig,
       employeeViewScope: r.employeeViewScope,
     }));
   },
@@ -374,6 +410,8 @@ export const orgAdminPermissionService = {
       canApprove?: boolean;
       canDelete?: boolean;
       canExport?: boolean;
+      canAssign?: boolean;
+      canConfig?: boolean;
     },
   ): { error: string; status: number } | null {
     const held = granterMap[moduleKey] ?? [];
@@ -383,6 +421,8 @@ export const orgAdminPermissionService = {
       ['canApprove', 'APPROVE'],
       ['canDelete', 'DELETE'],
       ['canExport', 'EXPORT'],
+      ['canAssign', 'ASSIGN'],
+      ['canConfig', 'CONFIG'],
     ];
     for (const [flag, action] of checks) {
       if (desired[flag] === true && !held.includes(action)) {

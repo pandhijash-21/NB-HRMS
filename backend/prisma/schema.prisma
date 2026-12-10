@@ -1035,13 +1035,20 @@ model SystemModule {
   name        String
   description String?
   category    String   @default("HRMS") @map("category")
+  /// Parent module key for feature rows (null = top-level module / section).
+  parentKey   String?  @map("parent_key")
+  /// When true, row is a fine-grained feature under [parentKey].
+  isFeature   Boolean  @default(false) @map("is_feature")
   sortOrder   Int      @default(0) @map("sort_order")
   isActive    Boolean  @default(true) @map("is_active")
   createdAt   DateTime @default(now()) @map("created_at")
 
   permissions                 RolePermission[]
   organizationAdminPermissions OrganizationAdminPermission[]
+  userPermissions             UserPermission[]
 
+  @@index([parentKey, sortOrder])
+  @@index([category, isActive, sortOrder])
   @@map("system_modules")
 }
 
@@ -1083,6 +1090,8 @@ model RolePermission {
   canApprove        Boolean           @default(false) @map("can_approve")
   canDelete         Boolean           @default(false) @map("can_delete")
   canExport         Boolean           @default(false) @map("can_export")
+  canAssign         Boolean           @default(false) @map("can_assign")
+  canConfig         Boolean           @default(false) @map("can_config")
   /// Workforce directory visibility (PERSONAL_INFO module). Edit scope follows this.
   employeeViewScope EmployeeViewScope @default(NONE) @map("employee_view_scope")
 
@@ -1094,6 +1103,41 @@ model RolePermission {
 
   @@unique([roleId, moduleKey])
   @@map("role_permissions")
+}
+
+/// Per-action override relative to the user's role matrix.
+enum PermissionOverrideEffect {
+  INHERIT
+  ALLOW
+  DENY
+}
+
+/// Employee/user-level permission overrides (full grid; cells may INHERIT/ALLOW/DENY).
+model UserPermission {
+  id        String @id @default(uuid())
+  userId    String @map("user_id")
+  moduleKey String @map("module_key")
+
+  readEffect    PermissionOverrideEffect @default(INHERIT) @map("read_effect")
+  writeEffect   PermissionOverrideEffect @default(INHERIT) @map("write_effect")
+  approveEffect PermissionOverrideEffect @default(INHERIT) @map("approve_effect")
+  deleteEffect  PermissionOverrideEffect @default(INHERIT) @map("delete_effect")
+  exportEffect  PermissionOverrideEffect @default(INHERIT) @map("export_effect")
+  assignEffect  PermissionOverrideEffect @default(INHERIT) @map("assign_effect")
+  configEffect  PermissionOverrideEffect @default(INHERIT) @map("config_effect")
+
+  /// Null = inherit role PERSONAL_INFO scope.
+  employeeViewScope EmployeeViewScope? @map("employee_view_scope")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module SystemModule @relation(fields: [moduleKey], references: [key])
+
+  @@unique([userId, moduleKey])
+  @@index([userId])
+  @@map("user_permissions")
 }
 
 // One user account per employee
@@ -1129,9 +1173,10 @@ model User {
   updatedBy         String?   @map("updated_by")
   deletedAt         DateTime? @map("deleted_at")
 
-  role         Role          @relation(fields: [roleId], references: [id])
-  employee     Employee?     @relation(fields: [employeeId], references: [id])
-  positionSlot PositionSlot?
+  role              Role             @relation(fields: [roleId], references: [id])
+  employee          Employee?        @relation(fields: [employeeId], references: [id])
+  positionSlot      PositionSlot?
+  userPermissions   UserPermission[]
 
   firstApproverFor  EmployeeGeneralInfo[] @relation("FirstApproverUser")
   secondApproverFor EmployeeGeneralInfo[] @relation("SecondApproverUser")
@@ -1292,6 +1337,8 @@ model OrganizationAdminPermission {
   canApprove        Boolean           @default(false) @map("can_approve")
   canDelete         Boolean           @default(false) @map("can_delete")
   canExport         Boolean           @default(false) @map("can_export")
+  canAssign         Boolean           @default(false) @map("can_assign")
+  canConfig         Boolean           @default(false) @map("can_config")
   employeeViewScope EmployeeViewScope @default(NONE) @map("employee_view_scope")
 
   updatedAt DateTime @updatedAt @map("updated_at")

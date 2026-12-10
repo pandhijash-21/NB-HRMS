@@ -192,21 +192,55 @@ class _AdminLiveTrackingScreenState
   }
 
   Widget _buildDutyAvailabilityPanel(List<dynamic> employees) {
+    final gpsOffCount = employees.where((raw) {
+      if (raw is! Map) return false;
+      return !isLocationCurrentlyOn(Map<String, dynamic>.from(raw));
+    }).length;
+    final panelHeight = MediaQuery.sizeOf(context).height < 700 ? 156.0 : 188.0;
+
     return Material(
       elevation: 12,
       color: Theme.of(context).colorScheme.surface,
       child: SizedBox(
-        height: 188,
+        height: panelHeight,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: Text(
-                'On-duty location availability',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'On-duty location availability',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                  ),
+                  if (gpsOffCount > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFB71C1C).withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFFB71C1C).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Text(
+                        '$gpsOffCount GPS off',
+                        style: const TextStyle(
+                          color: Color(0xFFE57373),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             Expanded(
@@ -473,12 +507,14 @@ class _AdminLiveTrackingScreenState
               if (activeLocationAlerts(boardAlerts).isNotEmpty)
                 Positioned(
                   left: 12,
-                  right: 12,
                   top: 12,
-                  child: ActiveLocationAlertsBanner(
-                    alerts: boardAlerts,
-                    dense: true,
-                    onTapEmployee: _openEmployeeLive,
+                  child: SafeArea(
+                    child: ActiveLocationAlertsBanner(
+                      alerts: boardAlerts,
+                      dense: true,
+                      mapOverlay: true,
+                      onTapEmployee: _openEmployeeLive,
+                    ),
                   ),
                 ),
               if (dutyEmployees.isNotEmpty)

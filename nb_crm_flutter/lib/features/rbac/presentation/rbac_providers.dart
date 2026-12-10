@@ -217,6 +217,10 @@ class RolePermissionsNotifier extends AsyncNotifier<List<ModulePermission>> {
                 data.containsKey('canDelete') ? data['canDelete'] == true : null,
             canExport:
                 data.containsKey('canExport') ? data['canExport'] == true : null,
+            canAssign:
+                data.containsKey('canAssign') ? data['canAssign'] == true : null,
+            canConfig:
+                data.containsKey('canConfig') ? data['canConfig'] == true : null,
             employeeViewScope: data.containsKey('employeeViewScope')
                 ? employeeViewScopeFromJson(data['employeeViewScope']?.toString())
                 : null,

@@ -90,3 +90,56 @@ hubBridgeRouter.get('/my-clients', async (req: Request, res: Response) => {
     res.status(500).json({ success: false, message: err.message || 'Failed to fetch CP client data' });
   }
 });
+
+/**
+ * Hub app: resolve an admin's granted profiles (CP / CA / MEMBER).
+ * Admins must only show Hub sections matching these profiles.
+ */
+hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
+  try {
+    const code = String(req.query.employeeCode || req.query.employee_code || '').trim();
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'employeeCode is required' });
+    }
+    const { prisma } = await import('../../config/prisma');
+    const row = await prisma.app2HubAdmin.findFirst({
+      where: { employeeCode: code, isActive: true },
+    });
+    if (!row) {
+      return res.json({
+        success: true,
+        data: {
+          isAdmin: false,
+          employeeCode: code,
+          profiles: [] as string[],
+        },
+      });
+    }
+    const allowed = new Set(['CP', 'CA', 'MEMBER']);
+    const profiles = (row.profiles || [])
+      .map((p) => String(p || '').trim().toUpperCase())
+      .filter((p) => allowed.has(p));
+    res.json({
+      success: true,
+      data: {
+        isAdmin: true,
+        employeeCode: row.employeeCode,
+        fullName: row.fullName,
+        email: row.email,
+        profiles: profiles.length ? profiles : ['CP', 'CA', 'MEMBER'],
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to resolve Hub admin access' });
+  }
+});
+
+/** Hub app: list all active CRM-managed admins with profiles. */
+hubBridgeRouter.get('/admins', async (_req: Request, res: Response) => {
+  try {
+    const { hubAdminsService } = await import('./hub-admins.service');
+    res.json({ success: true, data: await hubAdminsService.list() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to list Hub admins' });
+  }
+});

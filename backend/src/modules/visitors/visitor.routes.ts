@@ -1,10 +1,32 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../../middleware/auth';
-import { requirePermission } from '../../middleware/rbac';
+import { requireAnyPermission, requireFeatureOrParent, type PermissionAction } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
 import { visitorService, VisitorScanError } from './visitor.service';
 import { hubApiService } from '../hub/hub.service';
+
+const DESK_FEATURE_KEYS = [
+  'DESK_CHECKIN',
+  'DESK_CHECKOUT',
+  'DESK_PREREGISTER',
+  'DESK_SCANNER',
+  'DESK_SCANNER_LINK',
+  'DESK_BUILDINGS',
+  'DESK_CP_TRANSFER',
+  'DESK_COURIER',
+  'DESK_EVACUATION',
+  'DESK_MEMBERS',
+] as const;
+
+function deskAction(req: Request): PermissionAction {
+  return req.method === 'GET' || req.method === 'HEAD' ? 'READ' : 'WRITE';
+}
+
+/** Parent VISITOR_DESK or any DESK_* feature unlocks the desk router. */
+function requireDeskAccess(req: Request, res: Response, next: NextFunction) {
+  return requireAnyPermission(['VISITOR_DESK', ...DESK_FEATURE_KEYS], deskAction(req))(req, res, next);
+}
 
 function paramId(req: Request, key = 'id'): string {
   const raw = req.params[key];
@@ -76,10 +98,7 @@ visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Resp
 
 export const visitorRouter = Router();
 visitorRouter.use(requireAuth);
-visitorRouter.use((req, res, next) => {
-  const action = req.method === 'GET' || req.method === 'HEAD' ? 'READ' : 'WRITE';
-  return requirePermission('VISITOR_DESK', action)(req, res, next);
-});
+visitorRouter.use(requireDeskAccess);
 
 async function resolveBuildingScope(req: Request) {
   const user = (req as any).user;
@@ -95,16 +114,6 @@ async function resolveBuildingScope(req: Request) {
   }
 
   return { isAdmin, isOperator, assignment, effectiveBuildingId };
-}
-
-function requireAdmin(req: Request, res: Response): boolean {
-  const user = (req as any).user;
-  const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
-  if (!isAdmin) {
-    res.status(403).json(fail('Only administrators or HR managers can perform this action'));
-    return false;
-  }
-  return true;
 }
 
 // ── Building & Desk Operator Management ────────────────────────────────────
@@ -123,7 +132,10 @@ visitorRouter.get('/my-desk', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.get('/buildings', async (req: Request, res: Response) => {
+visitorRouter.get(
+  '/buildings',
+  requireFeatureOrParent('DESK_BUILDINGS', 'VISITOR_DESK', 'READ'),
+  async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const includeInactive = String(req.query.includeInactive || '') === 'true';
@@ -137,9 +149,11 @@ visitorRouter.get('/buildings', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.post('/buildings', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/buildings',
+  requireFeatureOrParent('DESK_BUILDINGS', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const user = (req as any).user;
     const subOrg = req.body.subOrganization || user?.subOrganization;
     const building = await visitorService.createBuilding({ ...req.body, subOrganization: subOrg });
@@ -149,9 +163,11 @@ visitorRouter.post('/buildings', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.patch('/buildings/:id', async (req: Request, res: Response) => {
+visitorRouter.patch(
+  '/buildings/:id',
+  requireFeatureOrParent('DESK_BUILDINGS', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const building = await visitorService.updateBuilding(paramId(req), req.body);
     return res.json(ok(building));
   } catch (e: any) {
@@ -159,9 +175,11 @@ visitorRouter.patch('/buildings/:id', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.delete('/buildings/:id', async (req: Request, res: Response) => {
+visitorRouter.delete(
+  '/buildings/:id',
+  requireFeatureOrParent('DESK_BUILDINGS', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const building = await visitorService.deleteBuilding(paramId(req));
     return res.json(ok(building));
   } catch (e: any) {
@@ -171,9 +189,11 @@ visitorRouter.delete('/buildings/:id', async (req: Request, res: Response) => {
 
 // ── Scanner links (admin / desk) ───────────────────────────────────────────
 
-visitorRouter.get('/scanner-links', async (req: Request, res: Response) => {
+visitorRouter.get(
+  '/scanner-links',
+  requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'READ'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const buildingId = req.query.buildingId as string | undefined;
     const includeRevoked = String(req.query.includeRevoked || '') === 'true';
     const links = await visitorService.listScannerLinks({ buildingId, includeRevoked });
@@ -183,9 +203,11 @@ visitorRouter.get('/scanner-links', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.post('/scanner-links', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/scanner-links',
+  requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const user = (req as any).user;
     const link = await visitorService.createScannerLink({
       pin: req.body?.pin,
@@ -199,9 +221,11 @@ visitorRouter.post('/scanner-links', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.delete('/scanner-links/:id', async (req: Request, res: Response) => {
+visitorRouter.delete(
+  '/scanner-links/:id',
+  requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const link = await visitorService.revokeScannerLink(paramId(req));
     return res.json(ok(link));
   } catch (e: any) {
@@ -274,7 +298,10 @@ visitorRouter.post('/cp-match', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.post('/cp-transfer', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/cp-transfer',
+  requireFeatureOrParent('DESK_CP_TRANSFER', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const leadId = String(req.body?.leadId || req.body?.crmLeadId || '').trim();
     const toCpId = String(req.body?.toCpId || req.body?.hubPartnerId || '').trim();
@@ -311,7 +338,10 @@ visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
 });
 
 /** Desk / authenticated QR scan: EXPECTED → check-in, CHECKED_IN → check-out */
-visitorRouter.post('/scan', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/scan',
+  requireFeatureOrParent(['DESK_SCANNER', 'DESK_CHECKIN', 'DESK_CHECKOUT'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const code = req.body?.code || req.body?.token || req.body?.entryCode || req.body?.qrToken || '';
     if (!code) return res.status(400).json(fail('Scan code is required'));
@@ -334,7 +364,10 @@ visitorRouter.get('/pass/:qrToken', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.post('/check-in', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/check-in',
+  requireFeatureOrParent('DESK_CHECKIN', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const subOrg = req.body.subOrganization || (req as any).user?.subOrganization;
@@ -357,7 +390,10 @@ visitorRouter.post('/check-in', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.patch('/:id/check-out', async (req: Request, res: Response) => {
+visitorRouter.patch(
+  '/:id/check-out',
+  requireFeatureOrParent('DESK_CHECKOUT', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const visitor = await visitorService.checkOut(paramId(req), req.body.remarks);
     return res.json(ok(visitor));
@@ -367,7 +403,10 @@ visitorRouter.patch('/:id/check-out', async (req: Request, res: Response) => {
 });
 
 /** Desk check-in of a pre-registered EXPECTED visitor (no QR scan). */
-visitorRouter.patch('/:id/check-in', async (req: Request, res: Response) => {
+visitorRouter.patch(
+  '/:id/check-in',
+  requireFeatureOrParent('DESK_CHECKIN', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const visitor = await visitorService.checkInExpected(paramId(req), req.body?.via || 'DESK');
     return res.json(ok(visitor));
@@ -376,7 +415,10 @@ visitorRouter.patch('/:id/check-in', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.post('/pre-register', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/pre-register',
+  requireFeatureOrParent('DESK_PREREGISTER', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const subOrg = req.body.subOrganization || (req as any).user?.subOrganization;
@@ -401,7 +443,10 @@ visitorRouter.post('/pre-register', async (req: Request, res: Response) => {
 
 // ── Couriers ─────────────────────────────────────────────────────────────────
 
-visitorRouter.get('/couriers', async (req: Request, res: Response) => {
+visitorRouter.get(
+  '/couriers',
+  requireFeatureOrParent('DESK_COURIER', 'VISITOR_DESK', 'READ'),
+  async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
@@ -417,7 +462,10 @@ visitorRouter.get('/couriers', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.post('/couriers', async (req: Request, res: Response) => {
+visitorRouter.post(
+  '/couriers',
+  requireFeatureOrParent('DESK_COURIER', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const subOrg = req.body.subOrganization || (req as any).user?.subOrganization;
@@ -436,7 +484,10 @@ visitorRouter.post('/couriers', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.patch('/couriers/:id/collect', async (req: Request, res: Response) => {
+visitorRouter.patch(
+  '/couriers/:id/collect',
+  requireFeatureOrParent('DESK_COURIER', 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
     const courier = await visitorService.collectCourier(paramId(req), req.body.remarks);
     return res.json(ok(courier));
@@ -457,9 +508,11 @@ visitorRouter.get('/config', async (req: Request, res: Response) => {
   }
 });
 
-visitorRouter.patch('/config', async (req: Request, res: Response) => {
+visitorRouter.patch(
+  '/config',
+  requireFeatureOrParent(['DESK_BUILDINGS', 'DESK_MEMBERS'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
   try {
-    if (!requireAdmin(req, res)) return;
     const user = (req as any).user;
     const subOrg = (req.query.subOrganization as string | undefined) || user?.subOrganization;
     const config = await visitorService.updateConfig(subOrg, req.body);

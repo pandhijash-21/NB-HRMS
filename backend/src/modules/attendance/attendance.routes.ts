@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../middleware/auth';
-import { requirePermission, requireSelfEmployeeOrPermission } from '../../middleware/rbac';
+import { requirePermission, requireSelfEmployeeOrPermission, requireAnyPermission } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { attendanceService } from './attendance.service';
 
@@ -525,9 +525,17 @@ attendanceRouter.post('/admin/device/backfill', requireAuth, requirePermission('
 
 // --- Attendance Location Management ---
 
-attendanceRouter.get('/admin/locations', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req, res) => {
+const locationReadGuard = requireAnyPermission(
+  ['ATTENDANCE_LOCATIONS', 'ATTENDANCE_ADMIN', 'ATTENDANCE'],
+  'READ',
+);
+const locationWriteGuard = requireAnyPermission(
+  ['ATTENDANCE_LOCATIONS', 'ATTENDANCE_ADMIN', 'ATTENDANCE'],
+  'WRITE',
+);
+
+attendanceRouter.get('/admin/locations', requireAuth, locationReadGuard, async (req, res) => {
   try {
-    if (!requireAttendanceAdmin(req, res)) return;
     const includeDeleted =
       String(req.query.includeDeleted || '') === 'true' ||
       String(req.query.include_deleted || '') === 'true';
@@ -538,9 +546,8 @@ attendanceRouter.get('/admin/locations', requireAuth, requirePermission('ATTENDA
   }
 });
 
-attendanceRouter.post('/admin/locations', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req, res) => {
+attendanceRouter.post('/admin/locations', requireAuth, locationWriteGuard, async (req, res) => {
   try {
-    if (!requireAttendanceAdmin(req, res)) return;
     const { name, latitude, longitude, radiusKm, isUnique, isActive } = req.body;
     const data = await attendanceService.createLocation({
       name: String(name),
@@ -556,9 +563,8 @@ attendanceRouter.post('/admin/locations', requireAuth, requirePermission('ATTEND
   }
 });
 
-attendanceRouter.patch('/admin/locations/:id', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req, res) => {
+attendanceRouter.patch('/admin/locations/:id', requireAuth, locationWriteGuard, async (req, res) => {
   try {
-    if (!requireAttendanceAdmin(req, res)) return;
     const { name, latitude, longitude, radiusKm, isUnique, isActive } = req.body;
     const data = await attendanceService.updateLocation(req.params.id as string, {
       name: name !== undefined ? String(name) : undefined,
@@ -574,9 +580,8 @@ attendanceRouter.patch('/admin/locations/:id', requireAuth, requirePermission('A
   }
 });
 
-attendanceRouter.delete('/admin/locations/:id', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req, res) => {
+attendanceRouter.delete('/admin/locations/:id', requireAuth, locationWriteGuard, async (req, res) => {
   try {
-    if (!requireAttendanceAdmin(req, res)) return;
     const confirmRaw = req.query.confirmCount ?? req.body?.confirmCount ?? req.query.confirm_count ?? req.body?.confirm_count;
     const confirmCount = confirmRaw != null && confirmRaw !== '' ? Number(confirmRaw) : 0;
     const deletedBy =
@@ -603,9 +608,8 @@ attendanceRouter.delete('/admin/locations/:id', requireAuth, requirePermission('
   }
 });
 
-attendanceRouter.post('/admin/locations/:id/restore', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req, res) => {
+attendanceRouter.post('/admin/locations/:id/restore', requireAuth, locationWriteGuard, async (req, res) => {
   try {
-    if (!requireAttendanceAdmin(req, res)) return;
     const data = await attendanceService.restoreLocation(req.params.id as string);
     return res.json(ok(data));
   } catch (e: any) {

@@ -42,7 +42,7 @@ class _LeaveHubView extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthBloc>().state;
     final canApprove = Permissions.canApproveLeave(auth.permissions) ||
-        Permissions.canReadLeave(auth.permissions);
+        Permissions.isAdmin(auth.user?.role);
     final canAdmin = Permissions.canAdminLeave(
       auth.permissions,
       auth.user?.role ?? '',

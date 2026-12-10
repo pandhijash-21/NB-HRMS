@@ -124,6 +124,55 @@ export function requireAnyPermission(moduleKeys: string[], action: PermissionAct
   };
 }
 
+/**
+ * Fine-grained feature key with parent-module fallback (backward compatible).
+ * Example: requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'WRITE')
+ */
+export function requireFeatureOrParent(
+  featureKey: string | string[],
+  parentKey: string,
+  action: PermissionAction,
+) {
+  const features = Array.isArray(featureKey) ? featureKey : [featureKey];
+  return requireAnyPermission([...features, parentKey], action);
+}
+
+/**
+ * Allow when the user has ANY of the actions on ANY of the modules
+ * (e.g. PURCHASE_PR|PURCHASE with APPROVE|WRITE).
+ */
+export function requireAnyModuleAnyAction(moduleKeys: string[], actions: PermissionAction[]) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) return res.status(401).json(fail('Unauthenticated'));
+
+    if (isSuperAdminRole(req.user.roleName ?? req.user.role)) {
+      return next();
+    }
+
+    const has = (keys: string[]) => {
+      for (const k of keys) {
+        const owned = req.user?.permissions?.[k] ?? [];
+        if (actions.some((a) => owned.includes(a))) return true;
+      }
+      return false;
+    };
+
+    if (!has(moduleKeys)) {
+      await refreshUserPermissions(req);
+    }
+    if (!has(moduleKeys)) {
+      return res
+        .status(403)
+        .json(
+          fail(
+            `You do not have ${actions.join('/')} permission on ${moduleKeys.join(' or ')}`,
+          ),
+        );
+    }
+    return next();
+  };
+}
+
 /** Enforce that the user has module permission, and either accesses their own record or has elevated role/scope. */
 export function requireSelfEmployeeOrPermission(
   paramName: string,

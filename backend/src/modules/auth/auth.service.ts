@@ -28,6 +28,7 @@ import {
   effectiveCompanyAdminRoleName,
   isSuperAdminRole,
   isSystemAdminRole,
+  permissionsForUser,
   resolveSystemAdminPermissions,
 } from './permissions-map';
 import { parseModules } from '../platform/platform.service';
@@ -406,10 +407,14 @@ export const authService = {
       employeeViewScope = orgLive?.employeeViewScope ?? 'NONE';
       organizationId = orgLive?.organizationId ?? null;
     } else {
-      const rolePermissions = user.role?.permissions ?? [];
-      permissions = buildPermissionsMap(rolePermissions);
-      const personalPerm = rolePermissions.find((p) => p.moduleKey === 'PERSONAL_INFO');
-      employeeViewScope = personalPerm?.employeeViewScope ?? 'NONE';
+      const roleId = user.roleId ?? user.role?.id ?? '';
+      if (roleId) {
+        const live = await permissionsForUser(user.id, roleId);
+        permissions = live?.permissions ?? buildPermissionsMap(user.role?.permissions ?? []);
+        employeeViewScope = live?.employeeViewScope ?? 'NONE';
+      } else {
+        permissions = buildPermissionsMap(user.role?.permissions ?? []);
+      }
       if (isSuperAdminRole(effectiveRoleName)) {
         if (employeeViewScope === 'NONE' || employeeViewScope === 'SELF') {
           employeeViewScope = 'UNIVERSITY';
@@ -596,10 +601,14 @@ export const authService = {
       employeeViewScope = orgLive?.employeeViewScope ?? 'NONE';
       organizationId = orgLive?.organizationId ?? null;
     } else {
-      const rolePermissions = targetUser.role?.permissions ?? [];
-      permissions = buildPermissionsMap(rolePermissions);
-      const personalPerm = rolePermissions.find((p) => p.moduleKey === 'PERSONAL_INFO');
-      employeeViewScope = personalPerm?.employeeViewScope ?? 'NONE';
+      const roleId = targetUser.roleId ?? targetUser.role?.id ?? '';
+      if (roleId) {
+        const live = await permissionsForUser(targetUser.id, roleId);
+        permissions = live?.permissions ?? buildPermissionsMap(targetUser.role?.permissions ?? []);
+        employeeViewScope = live?.employeeViewScope ?? 'NONE';
+      } else {
+        permissions = buildPermissionsMap(targetUser.role?.permissions ?? []);
+      }
       if (isSuperAdminRole(effectiveRoleName)) {
         if (employeeViewScope === 'NONE' || employeeViewScope === 'SELF') {
           employeeViewScope = 'UNIVERSITY';
@@ -872,10 +881,10 @@ export const authService = {
       permissions = orgLive?.permissions ?? {};
       employeeViewScope = orgLive?.employeeViewScope ?? 'NONE';
       organizationId = orgLive?.organizationId ?? null;
-    } else if (dbUser?.role) {
-      permissions = buildPermissionsMap(dbUser.role.permissions);
-      const personalPerm = dbUser.role.permissions.find((p) => p.moduleKey === 'PERSONAL_INFO');
-      employeeViewScope = personalPerm?.employeeViewScope ?? user.employeeViewScope ?? 'NONE';
+    } else if (dbUser?.roleId) {
+      const live = await permissionsForUser(user.id, dbUser.roleId);
+      permissions = live?.permissions ?? buildPermissionsMap(dbUser.role?.permissions ?? []);
+      employeeViewScope = live?.employeeViewScope ?? user.employeeViewScope ?? 'NONE';
       if (isSuperAdminRole(effectiveRoleName)) {
         if (employeeViewScope === 'NONE' || employeeViewScope === 'SELF') {
           employeeViewScope = 'UNIVERSITY';

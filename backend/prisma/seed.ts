@@ -4,97 +4,86 @@ import { seedSalaryCatalog, seedCompanyRolesAndDesignations } from './seeds/desi
 import { seedSystemLookups } from './seeds/lookups.seed';
 import { seedInstitutes } from './seeds/institutes.seed';
 import { seedOrganizations } from './seeds/organizations.seed';
+import { MODULES } from '../src/modules/auth/permission-catalog';
 
 const prisma = new PrismaClient();
 
 // ---------------------------------------------------------------------------
-// Module definitions
+// Helper permission sets (ASSIGN/CONFIG default false unless FULL)
 // ---------------------------------------------------------------------------
-const MODULES = [
-  // HRMS
-  { key: 'PERSONAL_INFO', name: 'Profile › General & Workforce', category: 'HRMS' },
-  { key: 'PROFILE_GENERAL', name: 'Profile › General', category: 'HRMS' },
-  { key: 'PROFILE_PERSONAL', name: 'Profile › Personal', category: 'HRMS' },
-  { key: 'PROFILE_ADDRESS', name: 'Profile › Address', category: 'HRMS' },
-  { key: 'PROFILE_OTHER', name: 'Profile › Other', category: 'HRMS' },
-  { key: 'PROFILE_FAMILY', name: 'Profile › Family', category: 'HRMS' },
-  { key: 'EDUCATION',     name: 'Profile › Academic', category: 'HRMS' },
-  { key: 'EXPERIENCE',    name: 'Profile › Experience', category: 'HRMS' },
-  { key: 'DOCUMENTS',     name: 'Profile › Documents', category: 'HRMS' },
-  { key: 'BANK_DETAILS',  name: 'Profile › Bank', category: 'HRMS' },
-  { key: 'SALARY',        name: 'Profile › Salary', category: 'HRMS' },
-  { key: 'PROFILE_ATTENDANCE', name: 'Profile › Attendance', category: 'HRMS' },
-  { key: 'LEAVE',         name: 'Leave Management', category: 'HRMS' },
-  { key: 'ATTENDANCE',    name: 'Attendance Management', category: 'HRMS' },
-  { key: 'PAYROLL',       name: 'Payroll Processing', category: 'HRMS' },
-  { key: 'REIMBURSEMENTS', name: 'Reimbursements', category: 'HRMS' },
-  { key: 'RECRUITMENT',   name: 'Recruitment & ATS', category: 'HRMS' },
-  { key: 'REPORTS',       name: 'Reports & Analytics', category: 'HRMS' },
-  { key: 'USER_MGMT',     name: 'User Management', category: 'HRMS' },
-  { key: 'ROLE_MGMT',     name: 'Roles & Permission Matrix', category: 'HRMS' },
-  { key: 'FIELD_MGMT',    name: 'Configurations & Lookups', category: 'HRMS' },
-  { key: 'REPOSITORY',    name: 'Company Repository', category: 'HRMS' },
-  { key: 'GOOGLE_EARTH',  name: 'NB Earth', category: 'HRMS' },
-  { key: 'TRACKING',      name: 'Live Tracking & Trips', category: 'HRMS' },
-  { key: 'ADMIN_STORAGE', name: 'Storage & Document Quotas', category: 'HRMS' },
-  { key: 'AUDIT',         name: 'Audit Logs', category: 'HRMS' },
-  { key: 'VISITOR_DESK',  name: 'Front Desk · Visitors & Couriers', category: 'HRMS' },
+const FULL = {
+  canRead: true,
+  canWrite: true,
+  canApprove: true,
+  canDelete: true,
+  canExport: true,
+  canAssign: true,
+  canConfig: true,
+};
+const RO = {
+  canRead: true,
+  canWrite: false,
+  canApprove: false,
+  canDelete: false,
+  canExport: false,
+  canAssign: false,
+  canConfig: false,
+};
+const RW = {
+  canRead: true,
+  canWrite: true,
+  canApprove: false,
+  canDelete: false,
+  canExport: false,
+  canAssign: false,
+  canConfig: false,
+};
+const RA = {
+  canRead: true,
+  canWrite: false,
+  canApprove: true,
+  canDelete: false,
+  canExport: false,
+  canAssign: false,
+  canConfig: false,
+};
+const RX = {
+  canRead: true,
+  canWrite: false,
+  canApprove: false,
+  canDelete: false,
+  canExport: true,
+  canAssign: false,
+  canConfig: false,
+};
+const RAX = {
+  canRead: true,
+  canWrite: false,
+  canApprove: true,
+  canDelete: false,
+  canExport: true,
+  canAssign: false,
+  canConfig: false,
+};
+const RWAX = {
+  canRead: true,
+  canWrite: true,
+  canApprove: true,
+  canDelete: false,
+  canExport: true,
+  canAssign: false,
+  canConfig: false,
+};
 
-  // ERP
-  { key: 'PROJECTS',      name: 'Projects & Sites', category: 'ERP' },
-  { key: 'WORK_ORDERS',   name: 'Work Orders', category: 'ERP' },
-  { key: 'DPR',           name: 'Daily Progress Reports (DPR)', category: 'ERP' },
-  { key: 'STORE',         name: 'Store & Inventory', category: 'ERP' },
-  { key: 'BOQ',           name: 'Bill of Quantities (BOQ)', category: 'ERP' },
-  { key: 'TENDERS',       name: 'Tenders & Bidding', category: 'ERP' },
-  { key: 'TENDER_APPLICATIONS', name: 'Tender Applications', category: 'ERP' },
-  { key: 'CONTRACTORS',   name: 'Vendors', category: 'ERP' },
-  { key: 'PURCHASE',      name: 'Purchase', category: 'ERP' },
-  { key: 'ERP_CONFIGURATIONS', name: 'ERP Configurations', category: 'ERP' },
-
-  // COLLABORATION
-  { key: 'TASKS',         name: 'Tasks & Projects Hub', category: 'COLLABORATION' },
-  { key: 'CHAT',          name: 'Chat & Collaboration', category: 'COLLABORATION' },
-  { key: 'MEETINGS',      name: 'Meetings & Video Calls', category: 'COLLABORATION' },
-  { key: 'ORG_TREE',      name: 'Org Chart & Tree', category: 'COLLABORATION' },
-  { key: 'SUPPORT',       name: 'IT Support Tickets', category: 'COLLABORATION' },
-
-  // CRM
-  { key: 'CRM',           name: 'Pre-Sales & Leads', category: 'CRM' },
-  { key: 'CRM_PRE_SALES', name: 'Pre-Sales (Nav)', category: 'CRM' },
-  { key: 'CRM_DASHBOARD', name: 'Analytics Dashboard', category: 'CRM' },
-  { key: 'CRM_HEADERS',   name: 'Pipeline Stages & Headers', category: 'CRM' },
-  { key: 'CRM_SALES',     name: 'Sales Management', category: 'CRM' },
-  { key: 'CRM_VISITOR_DESK', name: 'Visitor Check-In Desk', category: 'CRM' },
-  { key: 'CRM_POST_SALES', name: 'Post-Sales & Bookings', category: 'CRM' },
-  { key: 'CRM_SETTINGS',  name: 'Settings & Integrations', category: 'CRM' },
-  { key: 'CRM_BIN',       name: 'Recycle Bin', category: 'CRM' },
-  { key: 'CRM_LEAD_TRANSFER', name: 'Allow Transfer Leads', category: 'CRM' },
-  { key: 'CRM_VIEW_PHONE_NUMBERS', name: 'Allow See Full Phone Numbers', category: 'CRM' },
-  { key: 'CRM_PARTNERS',  name: 'NB Hub Partners', category: 'CRM' },
-
-  // FIN CRM (NB Capital / Finserve scope)
-  { key: 'FIN_CRM_PRE_SALES', name: 'NB Capital · Pre-Sales', category: 'CRM' },
-  { key: 'FIN_CRM_DASHBOARD', name: 'NB Capital · Dashboard', category: 'CRM' },
-  { key: 'FIN_CRM_HEADERS', name: 'NB Capital · Headers', category: 'CRM' },
-  { key: 'FIN_CRM_SALES', name: 'NB Capital · Sales', category: 'CRM' },
-  { key: 'FIN_CRM_POST_SALES', name: 'NB Capital · Post-Sales', category: 'CRM' },
-  { key: 'FIN_CRM_SETTINGS', name: 'NB Capital · Settings', category: 'CRM' },
-  { key: 'FIN_CRM_BIN', name: 'NB Capital · Recycle Bin', category: 'CRM' },
-];
-
-// ---------------------------------------------------------------------------
-// Helper permission sets
-// ---------------------------------------------------------------------------
-const FULL    = { canRead: true,  canWrite: true,  canApprove: true,  canDelete: true,  canExport: true  };
-const RO      = { canRead: true,  canWrite: false, canApprove: false, canDelete: false, canExport: false };
-const RW      = { canRead: true,  canWrite: true,  canApprove: false, canDelete: false, canExport: false };
-const RA      = { canRead: true,  canWrite: false, canApprove: true,  canDelete: false, canExport: false };
-const RX      = { canRead: true,  canWrite: false, canApprove: false, canDelete: false, canExport: true  };
-const RAX     = { canRead: true,  canWrite: false, canApprove: true,  canDelete: false, canExport: true  };
-const RWAX    = { canRead: true,  canWrite: true,  canApprove: true,  canDelete: false, canExport: true  };
-
-type PermSet = { canRead: boolean; canWrite: boolean; canApprove: boolean; canDelete: boolean; canExport: boolean };
+type PermSet = {
+  canRead: boolean;
+  canWrite: boolean;
+  canApprove: boolean;
+  canDelete: boolean;
+  canExport: boolean;
+  canAssign: boolean;
+  canConfig: boolean;
+};
 
 const ALL_KEYS = MODULES.map((m) => m.key);
 
@@ -131,10 +120,18 @@ const PERMISSION_MATRIX: PermissionMatrix = {
 async function main() {
   console.log('⏳  Seeding system modules…');
   for (const mod of MODULES) {
+    const data = {
+      name: mod.name,
+      category: mod.category,
+      description: mod.description ?? null,
+      parentKey: mod.parentKey ?? null,
+      isFeature: mod.isFeature ?? false,
+      sortOrder: mod.sortOrder ?? 0,
+    };
     await prisma.systemModule.upsert({
-      where:  { key: mod.key },
-      update: { name: mod.name, category: mod.category },
-      create: mod,
+      where: { key: mod.key },
+      update: data,
+      create: { key: mod.key, ...data },
     });
   }
   console.log(`✅  ${MODULES.length} modules seeded`);

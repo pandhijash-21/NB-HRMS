@@ -156,15 +156,40 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     }
   }
 
-  Future<void> _saveHubAdmins(
-    List<String> codes, {
-    List<String> profiles = const ['CP', 'CA', 'MEMBER'],
-  }) async {
+  List<String> _parseHubProfiles(dynamic raw) {
+    if (raw is! List || raw.isEmpty) return const ['CP', 'CA', 'MEMBER'];
+    final cleaned = raw
+        .map((e) => e.toString().trim().toUpperCase())
+        .where((p) => p == 'CP' || p == 'CA' || p == 'MEMBER')
+        .toSet()
+        .toList();
+    return cleaned.isEmpty ? const ['CP', 'CA', 'MEMBER'] : cleaned;
+  }
+
+  Map<String, List<String>> _hubProfilesByCode() {
+    final out = <String, List<String>>{};
+    for (final a in _hubAdmins) {
+      final code = (a['employeeCode'] ?? a['employee_code'] ?? a['id'])
+          ?.toString()
+          .trim();
+      if (code == null || code.isEmpty) continue;
+      out[code] = _parseHubProfiles(a['profiles'] ?? a['profile']);
+    }
+    return out;
+  }
+
+  Future<void> _saveHubAdminsSelection(
+    List<Map<String, dynamic>> admins,
+  ) async {
     setState(() => _savingHubAdmins = true);
     try {
+      final codes = admins
+          .map((a) => (a['employeeCode'] ?? '').toString().trim())
+          .where((c) => c.isNotEmpty)
+          .toList();
       final res = await context.read<CrmRepository>().setHubAdmins(
             codes,
-            profiles: profiles,
+            admins: admins,
           );
       if (!mounted) return;
       setState(() {
@@ -190,22 +215,28 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     }
   }
 
+  Future<void> _removeHubAdmin(String code) async {
+    final byCode = _hubProfilesByCode();
+    byCode.remove(code);
+    await _saveHubAdminsSelection(
+      byCode.entries
+          .map((e) => {'employeeCode': e.key, 'profiles': e.value})
+          .toList(),
+    );
+  }
+
   void _openHubAdminsPicker() {
     final selectable = _crmSalesEmployees
         .where((e) => (e.employeeCode ?? '').trim().isNotEmpty)
         .toList();
-    var temp = List<String>.from(_hubAdminCodes);
-    var query = '';
-    // Global Hub profiles applied to all selected admins (CP / CA / MEMBER).
-    final profiles = <String>{'CP', 'CA', 'MEMBER'};
-    if (_hubAdmins.isNotEmpty) {
-      final existing = _hubAdmins.first['profiles'] ?? _hubAdmins.first['profile'];
-      if (existing is List && existing.isNotEmpty) {
-        profiles
-          ..clear()
-          ..addAll(existing.map((e) => e.toString().toUpperCase()).where((p) => p == 'CP' || p == 'CA' || p == 'MEMBER'));
-      }
+    final selection = <String, Set<String>>{};
+    for (final entry in _hubProfilesByCode().entries) {
+      selection[entry.key] = entry.value.toSet();
     }
+    var query = '';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const gold = Color(0xFFC5A059);
+
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -220,17 +251,38 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 code.contains(q) ||
                 'code $code'.contains(q);
           }).toList();
-          Widget profileChip(String code, String label) {
-            final selected = profiles.contains(code);
+
+          Widget profileChip(String empCode, String profile) {
+            final selected = selection[empCode]?.contains(profile) == true;
             return FilterChip(
-              label: Text(label),
+              label: Text(
+                profile,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: selected
+                      ? (isDark ? const Color(0xFF1A1510) : Colors.white)
+                      : (isDark ? const Color(0xFFE7E0D4) : const Color(0xFF334155)),
+                ),
+              ),
               selected: selected,
+              selectedColor: gold,
+              checkmarkColor: isDark ? const Color(0xFF1A1510) : Colors.white,
+              backgroundColor: isDark ? const Color(0xFF2A2622) : const Color(0xFFF1F5F9),
+              side: BorderSide(
+                color: selected
+                    ? gold
+                    : (isDark ? const Color(0xFF4A433C) : const Color(0xFFCBD5E1)),
+              ),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               onSelected: (v) {
                 setLocal(() {
+                  final set = selection.putIfAbsent(empCode, () => {'CP', 'CA', 'MEMBER'});
                   if (v) {
-                    profiles.add(code);
-                  } else if (profiles.length > 1) {
-                    profiles.remove(code);
+                    set.add(profile);
+                  } else if (set.length > 1) {
+                    set.remove(profile);
                   }
                 });
               },
@@ -238,78 +290,99 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           }
 
           return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E1B18) : null,
             title: const Text('Select NB Hub admins'),
             content: SizedBox(
-              width: 480,
-              height: 520,
+              width: MediaQuery.sizeOf(ctx).width < 560 ? double.maxFinite : 560,
+              height: 560,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(
+                    'Assign CP / CA / MEMBER per admin. Hub only shows sections granted here.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      color: isDark ? const Color(0xFFB3ADA0) : const Color(0xFF64748B),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
                       hintText: 'Search by name or employee code…',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                       isDense: true,
+                      filled: true,
+                      fillColor: isDark ? const Color(0xFF252220) : const Color(0xFFF8FAFC),
                     ),
                     onChanged: (v) => setLocal(() => query = v.trim()),
                   ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Hub profiles (multi-select)',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      profileChip('CP', 'CP'),
-                      profileChip('CA', 'CA'),
-                      profileChip('MEMBER', 'MEMBER'),
-                    ],
-                  ),
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '${temp.length} selected · keyed by employee code',
-                      style: Theme.of(ctx).textTheme.bodySmall,
-                    ),
+                  Text(
+                    '${selection.length} selected · keyed by employee code',
+                    style: Theme.of(ctx).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
                   Expanded(
                     child: filtered.isEmpty
                         ? const Center(child: Text('No employees with employee code found'))
-                        : ListView.builder(
+                        : ListView.separated(
                             itemCount: filtered.length,
+                            separatorBuilder: (_, __) => Divider(
+                              height: 1,
+                              color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200,
+                            ),
                             itemBuilder: (_, i) {
                               final e = filtered[i];
                               final code = e.employeeCode!.trim();
-                              final selected = temp.contains(code);
-                              return CheckboxListTile(
-                                value: selected,
-                                dense: true,
-                                controlAffinity: ListTileControlAffinity.leading,
-                                title: Text(e.fullName),
-                                subtitle: Text(
-                                  [
-                                    'Code $code',
-                                    if (e.designation != null) e.designation,
-                                    if (e.role != null) e.role,
-                                  ].whereType<String>().join(' · '),
+                              final selected = selection.containsKey(code);
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    CheckboxListTile(
+                                      value: selected,
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      controlAffinity: ListTileControlAffinity.leading,
+                                      title: Text(
+                                        e.fullName,
+                                        style: const TextStyle(fontWeight: FontWeight.w700),
+                                      ),
+                                      subtitle: Text(
+                                        [
+                                          'Code $code',
+                                          if (e.designation != null) e.designation,
+                                          if (e.role != null) e.role,
+                                        ].whereType<String>().join(' · '),
+                                      ),
+                                      onChanged: (v) {
+                                        setLocal(() {
+                                          if (v == true) {
+                                            selection[code] = {'CP', 'CA', 'MEMBER'};
+                                          } else {
+                                            selection.remove(code);
+                                          }
+                                        });
+                                      },
+                                    ),
+                                    if (selected)
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 40, bottom: 6),
+                                        child: Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: [
+                                            profileChip(code, 'CP'),
+                                            profileChip(code, 'CA'),
+                                            profileChip(code, 'MEMBER'),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                onChanged: (v) {
-                                  setLocal(() {
-                                    if (v == true) {
-                                      temp = [...temp, code];
-                                    } else {
-                                      temp = temp.where((c) => c != code).toList();
-                                    }
-                                  });
-                                },
                               );
                             },
                           ),
@@ -322,7 +395,16 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               FilledButton(
                 onPressed: () {
                   Navigator.pop(ctx);
-                  _saveHubAdmins(temp, profiles: profiles.toList());
+                  _saveHubAdminsSelection(
+                    selection.entries
+                        .map(
+                          (e) => {
+                            'employeeCode': e.key,
+                            'profiles': e.value.toList()..sort(),
+                          },
+                        )
+                        .toList(),
+                  );
                 },
                 child: const Text('Save Hub admins'),
               ),
@@ -331,6 +413,43 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         },
       ),
     );
+  }
+
+  String _hierarchyPartnerTitle(Map partner) {
+    final firm = (partner['firmName'] ??
+            partner['companyOrFirmName'] ??
+            partner['company_or_firm_name'] ??
+            '')
+        .toString()
+        .trim();
+    final name = (partner['fullName'] ??
+            partner['contactPersonName'] ??
+            partner['contact_person_name'] ??
+            partner['name'] ??
+            '')
+        .toString()
+        .trim();
+    if (firm.isNotEmpty) return firm;
+    if (name.isNotEmpty) return name;
+    return 'Channel Partner';
+  }
+
+  String _hierarchyPartnerPerson(Map partner) {
+    return (partner['fullName'] ??
+            partner['contactPersonName'] ??
+            partner['contact_person_name'] ??
+            partner['name'] ??
+            '')
+        .toString()
+        .trim();
+  }
+
+  int _summaryInt(Map summary, List<String> keys) {
+    for (final key in keys) {
+      final v = summary[key];
+      if (v is num) return v.toInt();
+    }
+    return 0;
   }
 
   List<HubPartner> get _filteredPartners {
@@ -1366,7 +1485,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             return Column(
               children: [
                 _buildHeader(isCompact),
-                if (!_isCpUser) _buildHubAdminsBar(),
+                if (!_isCpUser) _buildHubAdminsBar(isCompact),
                 _buildStatKpiStrip(isCompact),
                 _buildFilterBar(isCompact),
                 Expanded(
@@ -1521,11 +1640,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       int totalDisbursed = 0;
       int totalTransfers = 0;
       for (final node in _hierarchyData) {
-        final s = node['summary'] as Map? ?? {};
-        totalClients += (s['currentClients'] as num?)?.toInt() ?? 0;
-        totalVisits += (s['siteVisits'] as num?)?.toInt() ?? 0;
-        totalDisbursed += (s['disbursed'] as num?)?.toInt() ?? 0;
-        totalTransfers += (s['transferredOut'] as num?)?.toInt() ?? 0;
+        final s = Map<String, dynamic>.from(node['summary'] as Map? ?? {});
+        totalClients += _summaryInt(s, const ['currentClients']);
+        totalVisits += _summaryInt(s, const ['siteVisits', 'siteVisitsDone']);
+        totalDisbursed += _summaryInt(s, const ['disbursed', 'wonClients']);
+        totalTransfers +=
+            _summaryInt(s, const ['transferredOut', 'transferredOutClients']);
       }
       cards = [
         _buildKpiCard(_isCpUser ? 'My Active Clients' : 'CP Clients', '$totalClients', Icons.people_alt_outlined, const Color(0xFF2563EB), isCompact),
@@ -1615,8 +1735,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     );
   }
 
-  Widget _buildHubAdminsBar() {
+  Widget _buildHubAdminsBar(bool isCompact) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    const gold = Color(0xFFC5A059);
+    final profilesByCode = _hubProfilesByCode();
     final selected = _crmSalesEmployees
         .where((e) => _hubAdminCodes.contains((e.employeeCode ?? '').trim()))
         .toList();
@@ -1646,8 +1768,8 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             .toList();
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-      padding: const EdgeInsets.all(14),
+      margin: EdgeInsets.fromLTRB(isCompact ? 14 : 24, 0, isCompact ? 14 : 24, 8),
+      padding: EdgeInsets.all(isCompact ? 12 : 14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1B18) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(12),
@@ -1658,12 +1780,20 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.admin_panel_settings_outlined, size: 20, color: Color(0xFF1E3A5F)),
+              Icon(
+                Icons.admin_panel_settings_outlined,
+                size: 20,
+                color: isDark ? gold : const Color(0xFF1E3A5F),
+              ),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'NB Hub admins',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: isDark ? const Color(0xFFF5F0E8) : null,
+                  ),
                 ),
               ),
               if (_savingHubAdmins)
@@ -1686,9 +1816,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Employees you check here get admin access to NB Hub (keyed by employee code, e.g. 035). Managed only from CRM.',
+            'Grant Hub access per employee code, then choose CP / CA / MEMBER for each admin. Hub only shows those profiles.',
             style: TextStyle(
               fontSize: 12,
+              height: 1.35,
               color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
             ),
           ),
@@ -1702,10 +1833,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 suffixIcon: const Icon(Icons.arrow_drop_down),
                 isDense: true,
+                filled: true,
+                fillColor: isDark ? const Color(0xFF252220) : Colors.white,
               ),
               child: Text(
                 labels.isEmpty
-                    ? 'Select employees (checkbox dropdown)…'
+                    ? 'Tap to select admins & profiles…'
                     : labels.map((e) => e.fullName).join(', '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -1713,7 +1846,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                   fontSize: 13,
                   color: labels.isEmpty
                       ? (isDark ? const Color(0xFF78716C) : Colors.grey)
-                      : null,
+                      : (isDark ? const Color(0xFFF5F0E8) : null),
                 ),
               ),
             ),
@@ -1723,24 +1856,89 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: labels
-                  .map(
-                    (e) {
-                      final code = (e.employeeCode ?? '').trim();
-                      return InputChip(
-                        label: Text(
-                          '${e.fullName} · Code $code',
-                          style: const TextStyle(fontSize: 12),
+              children: labels.map((e) {
+                final code = (e.employeeCode ?? '').trim();
+                final profiles = profilesByCode[code] ?? const ['CP', 'CA', 'MEMBER'];
+                return Container(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF252220) : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF4A433C) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: isCompact ? 140 : 200),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.fullName,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: isDark ? const Color(0xFFF5F0E8) : null,
+                              ),
+                            ),
+                            Text(
+                              'Code $code',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: profiles
+                                  .map(
+                                    (p) => Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: gold.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: gold.withValues(alpha: 0.4)),
+                                      ),
+                                      child: Text(
+                                        p,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: isDark ? gold : const Color(0xFF8B6914),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
                         ),
-                        onDeleted: _savingHubAdmins || code.isEmpty
+                      ),
+                      IconButton(
+                        tooltip: 'Remove admin',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _savingHubAdmins || code.isEmpty
                             ? null
-                            : () => _saveHubAdmins(
-                                  _hubAdminCodes.where((c) => c != code).toList(),
-                                ),
-                      );
-                    },
-                  )
-                  .toList(),
+                            : () => _removeHubAdmin(code),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: isDark ? const Color(0xFFA8A29E) : Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
             ),
           ],
         ],
@@ -1839,24 +2037,32 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   }
 
   Widget _buildFilterChip(String key, String label) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isSelected = _selectedRoleFilter == key;
+    final selectedBg = isDark ? const Color(0xFFC5A059) : AppColors.primaryBlue;
     return ChoiceChip(
       label: Text(
         label,
         style: TextStyle(
           fontSize: 12,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          color: isSelected ? Colors.white : Colors.grey.shade700,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+          color: isSelected
+              ? (isDark ? const Color(0xFF1A1510) : Colors.white)
+              : (isDark ? const Color(0xFFE7E0D4) : const Color(0xFF334155)),
         ),
       ),
       selected: isSelected,
-      selectedColor: AppColors.primaryBlue,
-      backgroundColor: Colors.grey.shade100,
+      selectedColor: selectedBg,
+      backgroundColor: isDark ? const Color(0xFF2A2622) : Colors.grey.shade100,
       showCheckmark: false,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: isSelected ? AppColors.primaryBlue : Colors.grey.shade300),
+        side: BorderSide(
+          color: isSelected
+              ? selectedBg
+              : (isDark ? const Color(0xFF4A433C) : Colors.grey.shade300),
+        ),
       ),
       onSelected: (selected) {
         if (selected) {
@@ -2143,7 +2349,16 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final filteredNodes = _hierarchyData.where((node) {
       if (q.isEmpty) return true;
       final partner = node['partner'] as Map? ?? {};
-      final pStr = '${partner['fullName'] ?? ''} ${partner['firmName'] ?? ''} ${partner['phone'] ?? ''} ${partner['email'] ?? ''}'.toLowerCase();
+      final pStr = [
+        partner['fullName'],
+        partner['firmName'],
+        partner['companyOrFirmName'],
+        partner['company_or_firm_name'],
+        partner['contactPersonName'],
+        partner['contact_person_name'],
+        partner['phone'],
+        partner['email'],
+      ].where((v) => v != null).join(' ').toLowerCase();
       if (pStr.contains(q)) return true;
       final clients = node['clients'] as List? ?? [];
       return clients.any((c) {
@@ -2184,10 +2399,19 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
     final cpId = (partner['id'] ?? '').toString();
     final isExpanded = _isCpUser || _expandedPartnerIds.contains(cpId);
-    final firm = (partner['firmName'] ?? '').toString().trim();
-    final name = (partner['fullName'] ?? '').toString().trim();
-    final title = firm.isNotEmpty ? firm : (name.isNotEmpty ? name : 'Channel Partner');
-    final isNewCp = partner['isNewCp'] == true;
+    final firm = (partner['firmName'] ??
+            partner['companyOrFirmName'] ??
+            partner['company_or_firm_name'] ??
+            '')
+        .toString()
+        .trim();
+    final name = _hierarchyPartnerPerson(partner);
+    final title = _hierarchyPartnerTitle(partner);
+    final isNewCp = partner['isNewCp'] == true || partner['is_new_cp'] == true;
+    final visits = _summaryInt(summary, const ['siteVisits', 'siteVisitsDone']);
+    final disbursed = _summaryInt(summary, const ['disbursed', 'wonClients']);
+    final transferred =
+        _summaryInt(summary, const ['transferredOut', 'transferredOutClients']);
 
     return Container(
       decoration: BoxDecoration(
@@ -2243,7 +2467,14 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                Text(
+                                  title,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: isDark ? const Color(0xFFF5F0E8) : null,
+                                  ),
+                                ),
                                 if (isNewCp)
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -2260,7 +2491,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                               [
                                 if (name.isNotEmpty && firm.isNotEmpty) name,
                                 if ((partner['phone'] ?? '').toString().isNotEmpty) partner['phone'].toString(),
-                                if ((partner['assignedToName'] ?? '').toString().isNotEmpty) 'Staff: ${partner['assignedToName']}',
+                                if ((partner['assignedToName'] ?? partner['assigned_to_name'] ?? '')
+                                    .toString()
+                                    .isNotEmpty)
+                                  'Staff: ${partner['assignedToName'] ?? partner['assigned_to_name']}',
                               ].join(' • '),
                               style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600),
                             ),
@@ -2268,7 +2502,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         ),
                       ),
                       if (!_isCpUser)
-                        Icon(isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+                        Icon(
+                          isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                          color: isDark ? const Color(0xFFB3ADA0) : null,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -2277,10 +2514,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                     runSpacing: 6,
                     children: [
                       _miniMetricPill('Clients: ${summary['currentClients'] ?? 0}', const Color(0xFF2563EB)),
-                      _miniMetricPill('Visits: ${summary['siteVisits'] ?? 0}', const Color(0xFF0D9488)),
-                      _miniMetricPill('Disbursed: ${summary['disbursed'] ?? 0}', const Color(0xFF16A34A)),
-                      if (((summary['transferredOut'] as num?)?.toInt() ?? 0) > 0)
-                        _miniMetricPill('Transferred Out: ${summary['transferredOut']}', const Color(0xFF7C3AED)),
+                      _miniMetricPill('Visits: $visits', const Color(0xFF0D9488)),
+                      _miniMetricPill('Disbursed: $disbursed', const Color(0xFF16A34A)),
+                      if (transferred > 0)
+                        _miniMetricPill('Transferred Out: $transferred', const Color(0xFF7C3AED)),
                     ],
                   ),
                 ],

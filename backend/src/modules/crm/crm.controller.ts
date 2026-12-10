@@ -549,9 +549,14 @@ export const crmController = {
       const authUser = (req as any).user;
       const role = String(authUser?.roleName || authUser?.role?.name || (typeof authUser?.role === 'string' ? authUser?.role : '')).toUpperCase();
       const perms = authUser?.permissions ?? {};
-      const canTransfer = isAdminRole(role) ||
-        (Array.isArray(perms['CRM_LEAD_TRANSFER']) && perms['CRM_LEAD_TRANSFER'].length > 0) ||
-        (Array.isArray(perms['CRM_TRANSFER_LEADS']) && perms['CRM_TRANSFER_LEADS'].length > 0);
+      const hasActions = (key: string) =>
+        Array.isArray(perms[key]) &&
+        (perms[key] as string[]).some((a) => a === 'READ' || a === 'WRITE' || a === 'APPROVE');
+      const canTransfer =
+        isAdminRole(role) ||
+        hasActions('CRM_LEAD_TRANSFER') ||
+        hasActions('CRM_TRANSFER_LEADS') ||
+        hasActions('CRM');
       if (!canTransfer) {
         return res.status(403).json(fail('You do not have permission to transfer leads. Contact your administrator.'));
       }
@@ -583,13 +588,19 @@ export const crmController = {
       );
       const roleUpper = String(role || '').toUpperCase();
       const roleCompact = roleUpper.replace(/[\s_-]+/g, '');
+      const perms = authUser?.permissions ?? {};
+      const hasActions = (key: string) =>
+        Array.isArray(perms[key]) &&
+        (perms[key] as string[]).some((a) => a === 'READ' || a === 'WRITE' || a === 'APPROVE');
       const bulkAdmin =
         isAdminRole(role) ||
+        hasActions('CRM_LEAD_TRANSFER') ||
+        hasActions('CRM') ||
         ['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'SYSTEM_ADMIN', 'SYSTEMADMIN', 'ITADMIN'].some(
           (r) => roleUpper === r || roleCompact === r.replace(/_/g, '') || roleUpper.includes(r),
         );
       if (!bulkAdmin) {
-        return res.status(403).json(fail('Bulk lead transfer is restricted to Admins only.'));
+        return res.status(403).json(fail('Bulk lead transfer requires CRM_LEAD_TRANSFER (or CRM) permission.'));
       }
       const { leadIds, targetTelecallerId, remarks } = req.body || {};
       if (!Array.isArray(leadIds) || leadIds.length === 0) {

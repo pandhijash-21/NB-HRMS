@@ -1518,8 +1518,8 @@ export const crmService = {
     }
     const settings = await this.getSettings(opts.scope || 'NB_DEVELOPER');
     if (String(settings.crm_number_masking_enabled) !== 'true') return false;
-    const actions = opts.permissions?.['CRM_VIEW_PHONE_NUMBERS'] ?? [];
-    if (actions.includes('READ') || actions.includes('WRITE')) return false;
+    const phoneActions = opts.permissions?.['CRM_VIEW_PHONE_NUMBERS'] ?? [];
+    if (phoneActions.includes('READ') || phoneActions.includes('WRITE')) return false;
     return true;
   },
 

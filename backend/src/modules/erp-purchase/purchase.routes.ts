@@ -1,6 +1,20 @@
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../middleware/auth';
-import { requireAnyAction, requireAnyPermission, requirePermission } from '../../middleware/rbac';
+import {
+  requireAnyModuleAnyAction,
+  requireAnyPermission,
+  type PermissionAction,
+} from '../../middleware/rbac';
+
+/** PURCHASE_* feature with parent PURCHASE (and optional STORE for PR create/list). */
+function purchaseFeature(
+  featureKey: string | string[],
+  action: PermissionAction,
+  extraParents: string[] = [],
+) {
+  const features = Array.isArray(featureKey) ? featureKey : [featureKey];
+  return requireAnyPermission([...features, 'PURCHASE', ...extraParents], action);
+}
 import { ok, fail } from '../../utils/response';
 import { prisma } from '../../config/prisma';
 import { purchaseService } from './purchase.service';
@@ -22,7 +36,7 @@ async function resolveEmployeeId(userId?: string): Promise<number | undefined> {
 }
 
 // Settings
-purchaseRouter.get('/settings', requireAuth, requirePermission('PURCHASE', 'READ'), async (_req, res) => {
+purchaseRouter.get('/settings', requireAuth, purchaseFeature('PURCHASE_CONFIG', 'READ'), async (_req, res) => {
   try {
     return res.json(ok(await purchaseService.getSettings()));
   } catch (e: unknown) {
@@ -30,7 +44,7 @@ purchaseRouter.get('/settings', requireAuth, requirePermission('PURCHASE', 'READ
   }
 });
 
-purchaseRouter.patch('/settings', requireAuth, requirePermission('PURCHASE', 'WRITE'), async (req: Request, res: Response) => {
+purchaseRouter.patch('/settings', requireAuth, purchaseFeature('PURCHASE_CONFIG', 'WRITE'), async (req: Request, res: Response) => {
   try {
     return res.json(ok(await purchaseService.updateSettings(req.body ?? {})));
   } catch (e: unknown) {
@@ -42,7 +56,7 @@ purchaseRouter.patch('/settings', requireAuth, requirePermission('PURCHASE', 'WR
 purchaseRouter.get(
   '/requests',
   requireAuth,
-  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  purchaseFeature('PURCHASE_PR', 'READ', ['STORE']),
   async (req: Request, res: Response) => {
     try {
       const status = String(req.query.status ?? '') || undefined;
@@ -69,7 +83,7 @@ purchaseRouter.get(
 purchaseRouter.get(
   '/requests/preview-number',
   requireAuth,
-  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  purchaseFeature('PURCHASE_PR', 'READ', ['STORE']),
   async (req: Request, res: Response) => {
     try {
       const projectId = String(req.query.projectId ?? '').trim();
@@ -97,7 +111,7 @@ purchaseRouter.get(
 purchaseRouter.get(
   '/requests/:id',
   requireAuth,
-  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  purchaseFeature('PURCHASE_PR', 'READ', ['STORE']),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await purchaseService.getById(p(req.params.id))));
@@ -107,7 +121,11 @@ purchaseRouter.get(
   },
 );
 
-purchaseRouter.post('/requests', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
+purchaseRouter.post(
+  '/requests',
+  requireAuth,
+  purchaseFeature('PURCHASE_PR', 'WRITE', ['STORE']),
+  async (req: Request, res: Response) => {
   try {
     const employeeId = await resolveEmployeeId(req.user?.id);
     return res.status(201).json(
@@ -123,7 +141,11 @@ purchaseRouter.post('/requests', requireAuth, requirePermission('STORE', 'WRITE'
   }
 });
 
-purchaseRouter.patch('/requests/:id', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
+purchaseRouter.patch(
+  '/requests/:id',
+  requireAuth,
+  purchaseFeature('PURCHASE_PR', 'WRITE', ['STORE']),
+  async (req: Request, res: Response) => {
   try {
     return res.json(ok(await purchaseService.update(p(req.params.id), req.body ?? {})));
   } catch (e: unknown) {
@@ -131,7 +153,11 @@ purchaseRouter.patch('/requests/:id', requireAuth, requirePermission('STORE', 'W
   }
 });
 
-purchaseRouter.post('/requests/:id/submit', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
+purchaseRouter.post(
+  '/requests/:id/submit',
+  requireAuth,
+  purchaseFeature('PURCHASE_PR', 'WRITE', ['STORE']),
+  async (req: Request, res: Response) => {
   try {
     return res.json(ok(await purchaseService.submit(p(req.params.id))));
   } catch (e: unknown) {
@@ -139,10 +165,12 @@ purchaseRouter.post('/requests/:id/submit', requireAuth, requirePermission('STOR
   }
 });
 
+const prApproveGuard = requireAnyModuleAnyAction(['PURCHASE_PR', 'PURCHASE'], ['APPROVE', 'WRITE']);
+
 purchaseRouter.post(
   '/requests/:id/approve',
   requireAuth,
-  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  prApproveGuard,
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);
@@ -156,7 +184,7 @@ purchaseRouter.post(
 purchaseRouter.post(
   '/requests/:id/reject',
   requireAuth,
-  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  prApproveGuard,
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);
@@ -169,7 +197,11 @@ purchaseRouter.post(
   },
 );
 
-purchaseRouter.delete('/requests/:id', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
+purchaseRouter.delete(
+  '/requests/:id',
+  requireAuth,
+  purchaseFeature('PURCHASE_PR', 'WRITE', ['STORE']),
+  async (req: Request, res: Response) => {
   try {
     return res.json(ok(await purchaseService.remove(p(req.params.id))));
   } catch (e: unknown) {
@@ -181,7 +213,7 @@ purchaseRouter.delete('/requests/:id', requireAuth, requirePermission('STORE', '
 purchaseRouter.patch(
   '/requests/:id/line-remarks',
   requireAuth,
-  requirePermission('PURCHASE', 'WRITE'),
+  purchaseFeature(['PURCHASE_PR', 'PURCHASE_QUOTATION'], 'WRITE'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await purchaseService.updateLineRemarks(p(req.params.id), req.body ?? {})));
@@ -196,7 +228,7 @@ purchaseRouter.patch(
 purchaseRouter.get(
   '/requests/:id/quotations',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await quotationService.listByPurchaseRequest(p(req.params.id))));
@@ -209,7 +241,7 @@ purchaseRouter.get(
 purchaseRouter.get(
   '/requests/:id/comparison',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await quotationService.getComparisonSheet(p(req.params.id))));
@@ -222,7 +254,7 @@ purchaseRouter.get(
 purchaseRouter.post(
   '/requests/:id/quotations',
   requireAuth,
-  requirePermission('PURCHASE', 'WRITE'),
+  purchaseFeature('PURCHASE_QUOTATION', 'WRITE'),
   async (req: Request, res: Response) => {
     try {
       return res.status(201).json(
@@ -241,7 +273,7 @@ purchaseRouter.post(
 purchaseRouter.get(
   '/quotations/:id',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await quotationService.getById(p(req.params.id))));
@@ -254,7 +286,7 @@ purchaseRouter.get(
 purchaseRouter.patch(
   '/quotations/:id',
   requireAuth,
-  requirePermission('PURCHASE', 'WRITE'),
+  purchaseFeature('PURCHASE_QUOTATION', 'WRITE'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await quotationService.update(p(req.params.id), req.body ?? {})));
@@ -267,7 +299,7 @@ purchaseRouter.patch(
 purchaseRouter.post(
   '/quotations/:id/submit',
   requireAuth,
-  requirePermission('PURCHASE', 'WRITE'),
+  purchaseFeature('PURCHASE_QUOTATION', 'WRITE'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await quotationService.submit(p(req.params.id))));
@@ -280,7 +312,7 @@ purchaseRouter.post(
 purchaseRouter.get(
   '/employees-for-store-contact',
   requireAuth,
-  requireAnyPermission(['STORE', 'PURCHASE'], 'READ'),
+  purchaseFeature(['PURCHASE_PR', 'PURCHASE_PO'], 'READ', ['STORE']),
   async (_req: Request, res: Response) => {
     try {
       return res.json(ok(await purchaseService.listEmployeesForStoreContact()));
@@ -290,10 +322,15 @@ purchaseRouter.get(
   },
 );
 
+const quotationSelectGuard = requireAnyModuleAnyAction(
+  ['PURCHASE_QUOTATION', 'PURCHASE_PO', 'PURCHASE'],
+  ['APPROVE', 'WRITE'],
+);
+
 purchaseRouter.post(
   '/quotations/:id/select',
   requireAuth,
-  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  quotationSelectGuard,
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);
@@ -309,7 +346,7 @@ purchaseRouter.post(
 purchaseRouter.delete(
   '/quotations/:id',
   requireAuth,
-  requirePermission('PURCHASE', 'WRITE'),
+  purchaseFeature('PURCHASE_QUOTATION', 'WRITE'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await quotationService.remove(p(req.params.id))));
@@ -324,7 +361,7 @@ purchaseRouter.delete(
 purchaseRouter.get(
   '/requests/:id/comparison/export.xlsx',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const { buffer, fileName } = await purchaseService.exportComparisonSheet(p(req.params.id));
@@ -343,7 +380,7 @@ purchaseRouter.get(
 purchaseRouter.get(
   '/requests/:id/comparison/export.pdf',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const { buffer, fileName } = await purchaseService.exportComparisonSheetPdf(p(req.params.id));
@@ -356,11 +393,13 @@ purchaseRouter.get(
   },
 );
 
+const poWriteGuard = requireAnyModuleAnyAction(['PURCHASE_PO', 'PURCHASE'], ['APPROVE', 'WRITE']);
+
 /** Direct PO by approving manager — full vendor-link commercial fields; auto OPEN. */
 purchaseRouter.post(
   '/orders/direct',
   requireAuth,
-  requireAnyAction('PURCHASE', ['APPROVE', 'WRITE']),
+  poWriteGuard,
   async (req: Request, res: Response) => {
     try {
       const employeeId = await resolveEmployeeId(req.user?.id);
@@ -381,7 +420,7 @@ purchaseRouter.post(
 purchaseRouter.get(
   '/orders/:id',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_PO', 'READ'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await purchaseService.getPurchaseOrder(p(req.params.id))));
@@ -394,7 +433,7 @@ purchaseRouter.get(
 purchaseRouter.patch(
   '/orders/:id',
   requireAuth,
-  requirePermission('PURCHASE', 'WRITE'),
+  purchaseFeature('PURCHASE_PO', 'WRITE'),
   async (req: Request, res: Response) => {
     try {
       return res.json(ok(await purchaseService.updatePurchaseOrder(p(req.params.id), req.body ?? {})));
@@ -407,7 +446,7 @@ purchaseRouter.patch(
 purchaseRouter.get(
   '/orders/:id/export.xlsx',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_PO', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const { buffer, fileName } = await purchaseService.exportPurchaseOrderXlsx(p(req.params.id));
@@ -426,7 +465,7 @@ purchaseRouter.get(
 purchaseRouter.get(
   '/orders/:id/export.pdf',
   requireAuth,
-  requirePermission('PURCHASE', 'READ'),
+  purchaseFeature('PURCHASE_PO', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const { buffer, fileName } = await purchaseService.exportPurchaseOrderPdf(p(req.params.id));

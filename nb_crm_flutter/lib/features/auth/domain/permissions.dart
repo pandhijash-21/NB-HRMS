@@ -13,6 +13,30 @@ class Permissions {
     return perms[module]?.contains(action) ?? false;
   }
 
+  /// Fine-grained feature key with parent-module fallback (backward compatible).
+  static bool hasFeatureOrParent(
+    PermissionMap? perms,
+    String feature,
+    String parent,
+    String action,
+  ) {
+    return hasPermission(perms, feature, action) ||
+        hasPermission(perms, parent, action);
+  }
+
+  /// True if any of [features] or [parent] grants [action].
+  static bool hasAnyFeatureOrParent(
+    PermissionMap? perms,
+    List<String> features,
+    String parent,
+    String action,
+  ) {
+    for (final f in features) {
+      if (hasPermission(perms, f, action)) return true;
+    }
+    return hasPermission(perms, parent, action);
+  }
+
   static bool canViewOwnWorkforce(
     PermissionMap? perms,
     String? employeeViewScope,
@@ -88,7 +112,8 @@ class Permissions {
   }
 
   static bool canApproveLeave(PermissionMap? perms) {
-    return hasPermission(perms, 'LEAVE', 'APPROVE');
+    return hasFeatureOrParent(perms, 'LEAVE_APPROVE', 'LEAVE', 'APPROVE') ||
+        hasFeatureOrParent(perms, 'LEAVE_APPROVE', 'LEAVE', 'WRITE');
   }
 
   static bool isSuperAdmin(String? role) {
@@ -170,7 +195,9 @@ class Permissions {
           a == 'WRITE' ||
           a == 'APPROVE' ||
           a == 'DELETE' ||
-          a == 'EXPORT')) {
+          a == 'EXPORT' ||
+          a == 'ASSIGN' ||
+          a == 'CONFIG')) {
         return true;
       }
     }
@@ -279,12 +306,22 @@ class Permissions {
 
   static bool canReadPurchase(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
-    return hasPermission(perms, 'PURCHASE', 'READ');
+    return hasAnyFeatureOrParent(
+      perms,
+      const ['PURCHASE_PR', 'PURCHASE_PO', 'PURCHASE_QUOTATION', 'PURCHASE_CONFIG'],
+      'PURCHASE',
+      'READ',
+    );
   }
 
   static bool canWritePurchase(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
-    return hasPermission(perms, 'PURCHASE', 'WRITE');
+    return hasAnyFeatureOrParent(
+      perms,
+      const ['PURCHASE_PR', 'PURCHASE_PO', 'PURCHASE_QUOTATION', 'PURCHASE_CONFIG'],
+      'PURCHASE',
+      'WRITE',
+    );
   }
 
   static bool canReadBoq(PermissionMap? perms, [String? role]) {
@@ -435,12 +472,19 @@ class Permissions {
 
   static bool canReadLeave(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
-    return hasPermission(perms, 'LEAVE', 'READ');
+    return hasAnyFeatureOrParent(
+          perms,
+          const ['LEAVE_APPLY', 'LEAVE_APPROVE', 'LEAVE_SETTINGS'],
+          'LEAVE',
+          'READ',
+        ) ||
+        hasPermission(perms, 'LEAVE', 'WRITE') ||
+        hasPermission(perms, 'LEAVE', 'APPROVE');
   }
 
   static bool canWriteLeave(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
-    return hasPermission(perms, 'LEAVE', 'WRITE');
+    return hasFeatureOrParent(perms, 'LEAVE_APPLY', 'LEAVE', 'WRITE');
   }
 
   static bool canAdminLeave(
@@ -449,22 +493,44 @@ class Permissions {
     String? employeeViewScope,
   ) {
     if (isSuperAdmin(role)) return true;
-    if (!hasPermission(perms, 'LEAVE', 'WRITE')) return false;
-    final adminRole =
-        const ['ADMIN', 'HR', 'HR_MANAGER'].contains(role.toUpperCase());
-    if (adminRole) return true;
-    return canAccessAdminPortal(perms, employeeViewScope, role) &&
-        hasPermission(perms, 'LEAVE', 'WRITE');
+    if (hasFeatureOrParent(perms, 'LEAVE_SETTINGS', 'LEAVE', 'WRITE') ||
+        hasFeatureOrParent(perms, 'LEAVE_SETTINGS', 'LEAVE', 'READ')) {
+      final adminRole =
+          const ['ADMIN', 'HR', 'HR_MANAGER'].contains(role.toUpperCase());
+      if (adminRole) return true;
+      return canAccessAdminPortal(perms, employeeViewScope, role);
+    }
+    return false;
   }
 
   static bool canReadAttendance(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
-    return hasPermission(perms, 'ATTENDANCE', 'READ');
+    return hasAnyFeatureOrParent(
+      perms,
+      const ['ATTENDANCE_PUNCH', 'ATTENDANCE_ADMIN', 'ATTENDANCE_LOCATIONS', 'ATTENDANCE_REPORTS'],
+      'ATTENDANCE',
+      'READ',
+    );
   }
 
   static bool canWriteAttendance(PermissionMap? perms, [String? role]) {
     if (isSuperAdmin(role)) return true;
-    return hasPermission(perms, 'ATTENDANCE', 'WRITE');
+    return hasAnyFeatureOrParent(
+      perms,
+      const ['ATTENDANCE_PUNCH', 'ATTENDANCE_ADMIN', 'ATTENDANCE_LOCATIONS'],
+      'ATTENDANCE',
+      'WRITE',
+    );
+  }
+
+  static bool canManageAttendanceLocations(PermissionMap? perms, [String? role]) {
+    if (isSuperAdmin(role)) return true;
+    return hasAnyFeatureOrParent(
+      perms,
+      const ['ATTENDANCE_LOCATIONS', 'ATTENDANCE_ADMIN'],
+      'ATTENDANCE',
+      'WRITE',
+    );
   }
 
   /// Admin/HR can set per-employee punch windows (matches backend PATCH guard).
@@ -691,14 +757,14 @@ class Permissions {
 
   static bool canTransferLeads(PermissionMap? perms, [String? role]) {
     if (isAdmin(role)) return true;
-    return hasPermission(perms, 'CRM_LEAD_TRANSFER', 'READ') ||
-        hasPermission(perms, 'CRM_LEAD_TRANSFER', 'WRITE') ||
+    return hasFeatureOrParent(perms, 'CRM_LEAD_TRANSFER', 'CRM', 'READ') ||
+        hasFeatureOrParent(perms, 'CRM_LEAD_TRANSFER', 'CRM', 'WRITE') ||
         hasPermission(perms, 'CRM_TRANSFER_LEADS', 'READ') ||
         hasPermission(perms, 'CRM_TRANSFER_LEADS', 'WRITE');
   }
 
   /// When CRM number masking is on, roles with this permission still see full phones.
-  /// Admins always see full numbers.
+  /// Admins always see full numbers. No parent CRM fallback — that would defeat masking.
   static bool canViewFullPhoneNumbers(PermissionMap? perms, [String? role]) {
     if (isAdmin(role)) return true;
     return hasPermission(perms, 'CRM_VIEW_PHONE_NUMBERS', 'READ') ||
@@ -717,20 +783,70 @@ class Permissions {
         hasPermission(perms, 'FIN_CRM_POST_SALES', 'WRITE');
   }
 
+  static const deskFeatureKeys = [
+    'DESK_CHECKIN',
+    'DESK_CHECKOUT',
+    'DESK_PREREGISTER',
+    'DESK_SCANNER',
+    'DESK_SCANNER_LINK',
+    'DESK_BUILDINGS',
+    'DESK_CP_TRANSFER',
+    'DESK_COURIER',
+    'DESK_EVACUATION',
+    'DESK_MEMBERS',
+  ];
+
   static bool canReadVisitorDesk(PermissionMap? perms, [String? role]) {
     if (isAdmin(role)) return true;
     // Matrix grant only — do not unlock from role-name heuristics (HR/ADMIN substrings).
-    return hasPermission(perms, 'VISITOR_DESK', 'READ') ||
+    return hasAnyFeatureOrParent(perms, deskFeatureKeys, 'VISITOR_DESK', 'READ') ||
         hasPermission(perms, 'FRONT_DESK', 'READ') ||
-        hasPermission(perms, 'VISITORS', 'READ');
+        hasPermission(perms, 'VISITORS', 'READ') ||
+        hasAnyFeatureOrParent(perms, deskFeatureKeys, 'VISITOR_DESK', 'WRITE');
   }
 
   static bool canWriteVisitorDesk(PermissionMap? perms, [String? role]) {
     if (isAdmin(role)) return true;
-    return hasPermission(perms, 'VISITOR_DESK', 'WRITE') ||
+    return hasAnyFeatureOrParent(perms, deskFeatureKeys, 'VISITOR_DESK', 'WRITE') ||
         hasPermission(perms, 'FRONT_DESK', 'WRITE') ||
         hasPermission(perms, 'VISITORS', 'WRITE');
   }
+
+  static bool canDeskFeature(
+    PermissionMap? perms,
+    String feature, [
+    String action = 'WRITE',
+    String? role,
+  ]) {
+    if (isAdmin(role)) return true;
+    return hasFeatureOrParent(perms, feature, 'VISITOR_DESK', action);
+  }
+
+  static bool canDeskCheckIn(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_CHECKIN', 'WRITE', role);
+
+  static bool canDeskCheckOut(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_CHECKOUT', 'WRITE', role);
+
+  static bool canDeskPreRegister(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_PREREGISTER', 'WRITE', role);
+
+  static bool canDeskScan(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_SCANNER', 'WRITE', role) ||
+      canDeskCheckIn(perms, role) ||
+      canDeskCheckOut(perms, role);
+
+  static bool canDeskScannerLink(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_SCANNER_LINK', 'WRITE', role);
+
+  static bool canDeskBuildings(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_BUILDINGS', 'WRITE', role);
+
+  static bool canDeskCpTransfer(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_CP_TRANSFER', 'WRITE', role);
+
+  static bool canDeskCourier(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_COURIER', 'WRITE', role);
 
   static bool canReadCrmVisitorDesk(PermissionMap? perms, [String? role, String? scope]) {
     // Visitor desk is purely for Real Estate / site visits and completely excluded from Finserve CRM

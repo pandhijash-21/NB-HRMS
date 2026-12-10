@@ -150,71 +150,250 @@ class AvailabilitySlotLegend extends StatelessWidget {
   }
 }
 
-class ActiveLocationAlertsBanner extends StatelessWidget {
+/// GPS-off alerts.
+///
+/// On maps ([mapOverlay] = true) this renders as a compact corner chip that
+/// expands on demand, so the map stays usable. In lists it can start expanded.
+class ActiveLocationAlertsBanner extends StatefulWidget {
   const ActiveLocationAlertsBanner({
     super.key,
     required this.alerts,
     this.onTapEmployee,
     this.dense = false,
+    this.mapOverlay = false,
+    this.initiallyExpanded,
   });
 
   final List<dynamic> alerts;
   final void Function(int employeeId)? onTapEmployee;
   final bool dense;
 
+  /// Compact floating chip for map overlays (collapsed by default).
+  final bool mapOverlay;
+
+  /// Override expand state. Defaults: collapsed on map, expanded elsewhere.
+  final bool? initiallyExpanded;
+
+  @override
+  State<ActiveLocationAlertsBanner> createState() =>
+      _ActiveLocationAlertsBannerState();
+}
+
+class _ActiveLocationAlertsBannerState extends State<ActiveLocationAlertsBanner> {
+  late bool _expanded;
+
+  static const _red = Color(0xFFB71C1C);
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded ?? !widget.mapOverlay;
+  }
+
+  @override
+  void didUpdateWidget(covariant ActiveLocationAlertsBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final prev = activeLocationAlerts(oldWidget.alerts).length;
+    final next = activeLocationAlerts(widget.alerts).length;
+    // Auto-collapse again when the set clears and rebuilds with new alerts.
+    if (prev == 0 && next > 0 && widget.mapOverlay) {
+      _expanded = widget.initiallyExpanded ?? false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final active = activeLocationAlerts(alerts);
+    final active = activeLocationAlerts(widget.alerts);
     if (active.isEmpty) return const SizedBox.shrink();
-    return Material(
-      color: const Color(0xFFB71C1C),
-      elevation: dense ? 8 : 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(14, dense ? 10 : 14, 14, dense ? 10 : 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'GPS currently unavailable',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
+
+    final width = MediaQuery.sizeOf(context).width;
+    final height = MediaQuery.sizeOf(context).height;
+    final compactChip = widget.mapOverlay && !_expanded;
+
+    if (compactChip) {
+      return Align(
+        alignment: Alignment.topLeft,
+        child: Material(
+          color: _red,
+          elevation: 10,
+          shadowColor: Colors.black54,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => setState(() => _expanded = true),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.gps_off_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${active.length} GPS off',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.expand_more_rounded, color: Colors.white70, size: 18),
+                ],
               ),
             ),
-            const SizedBox(height: 2),
-            const Text(
-              'This alert disappears automatically when location is available again.',
-              style: TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-            const SizedBox(height: 8),
-            ...active.take(6).map((a) {
-              final id = (a['employeeId'] as num?)?.toInt();
-              final child = Text(
-                '${a['fullName'] ?? 'Employee'}  ·  off since ${formatAvailabilityClock(a['unavailableSince']?.toString())}'
-                '  ·  ${reasonLabel(a['reason']?.toString())}'
-                '${a['lastKnownLatitude'] != null ? '  ·  ${a['lastKnownLatitude']}, ${a['lastKnownLongitude']}' : ''}',
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-              );
-              if (id == null || onTapEmployee == null) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: child,
-                );
-              }
-              return InkWell(
-                onTap: () => onTapEmployee!(id),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: child,
+          ),
+        ),
+      );
+    }
+
+    final maxPanelWidth = widget.mapOverlay
+        ? (width < 520 ? width - 24 : 360.0)
+        : double.infinity;
+    final maxListHeight = widget.mapOverlay
+        ? (height * (width < 700 ? 0.28 : 0.34)).clamp(120.0, 260.0)
+        : (widget.dense ? 160.0 : 220.0);
+
+    final panel = Material(
+      color: _red,
+      elevation: widget.mapOverlay || widget.dense ? 10 : 0,
+      shadowColor: Colors.black45,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxPanelWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: widget.mapOverlay
+                  ? () => setState(() => _expanded = false)
+                  : null,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  14,
+                  widget.dense || widget.mapOverlay ? 10 : 14,
+                  8,
+                  8,
                 ),
-              );
-            }),
+                child: Row(
+                  children: [
+                    const Icon(Icons.gps_off_rounded, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'GPS unavailable · ${active.length}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Clears automatically when location returns.',
+                            style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.mapOverlay)
+                      IconButton(
+                        tooltip: 'Collapse',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _expanded = false),
+                        icon: const Icon(
+                          Icons.expand_less_rounded,
+                          color: Colors.white70,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxListHeight),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                itemCount: active.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 4),
+                itemBuilder: (context, index) {
+                  final a = active[index];
+                  final id = (a['employeeId'] as num?)?.toInt();
+                  final name = a['fullName']?.toString() ?? 'Employee';
+                  final since = formatAvailabilityClock(
+                    a['unavailableSince']?.toString(),
+                  );
+                  final reason = reasonLabel(a['reason']?.toString());
+                  final lat = a['lastKnownLatitude'];
+                  final lng = a['lastKnownLongitude'];
+                  final coords = lat != null && lng != null
+                      ? '${(lat as num).toStringAsFixed(4)}, ${(lng as num).toStringAsFixed(4)}'
+                      : null;
+
+                  return Material(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: id != null && widget.onTapEmployee != null
+                          ? () => widget.onTapEmployee!(id)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Off since $since · $reason',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            if (coords != null)
+                              Text(
+                                'Last known $coords',
+                                style: const TextStyle(
+                                  color: Color(0xFFFFD54F),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
+    );
+
+    if (!widget.mapOverlay) return panel;
+
+    return Align(
+      alignment: Alignment.topLeft,
+      child: panel,
     );
   }
 }

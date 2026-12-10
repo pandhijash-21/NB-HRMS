@@ -1,10 +1,9 @@
 # CI quality gates, then Hostinger deploy (main only).
 #
 # Architecture:
-# - Checks + Flutter web build run on GitHub-hosted VMs (ubuntu-latest)
-#   so the Hostinger VPS is not used for heavy CI RAM/CPU.
-# - Deploy job also runs on ubuntu-latest and ships artifacts to the VPS
-#   over SSH/rsync (production files, backups, apply stay on the server).
+# - Checks, Flutter web build, and deploy run on the Linux self-hosted runner.
+# - Deploy ships artifacts to the VPS over SSH/rsync
+#   (production files, backups, apply stay on the server).
 # - Backend + Flutter checks must pass before deploy
 # - Deploy only from main (push or workflow_dispatch)
 # - .env.production NEVER uploaded; server secrets stay on VPS
@@ -48,7 +47,7 @@ permissions:
 jobs:
   test-backend:
     name: Backend checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     defaults:
       run:
         working-directory: backend
@@ -85,7 +84,7 @@ jobs:
 
   test-flutter:
     name: Flutter checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     defaults:
       run:
         working-directory: nb_crm_flutter
@@ -108,7 +107,7 @@ jobs:
 
   migration-safety:
     name: Migration safety
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -136,7 +135,7 @@ jobs:
   build-flutter-web:
     name: Flutter web
     needs: [test-flutter]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -183,7 +182,7 @@ jobs:
       needs.build-flutter-web.result == 'success' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux]
     # Docker build + npm ci on a small VPS often exceeds default idle SSH timeouts.
     timeout-minutes: 90
     concurrency:

@@ -1141,185 +1141,167 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   Widget _buildTopAppBar(_VmsPalette p, {bool compact = false}) {
     final timeStr = DateFormat('hh:mm:ss a').format(_now);
     final width = MediaQuery.sizeOf(context).width;
-    final showLabeledActions = width >= 1100;
-    final stackActions = width < 900;
+    final stackActions = width < 820;
 
-    Widget clockChip() => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: p.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.access_time_filled_rounded, size: 15, color: p.gold),
-              const SizedBox(width: 6),
-              Text(
-                timeStr,
-                style: GoogleFonts.spaceMono(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: p.gold,
-                ),
+    Widget toolbarBtn({
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback onPressed,
+      Color? color,
+      bool emphasize = false,
+    }) {
+      return Tooltip(
+        message: tooltip,
+        child: Material(
+          color: emphasize
+              ? (color ?? p.gold).withValues(alpha: 0.12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: emphasize
+                    ? Border.all(color: (color ?? p.gold).withValues(alpha: 0.45))
+                    : null,
               ),
-            ],
+              child: Icon(icon, size: 20, color: color ?? p.gold),
+            ),
           ),
-        );
-
-    final iconActions = <Widget>[
-      IconButton(
-        tooltip: _showKpis ? 'Hide KPI row' : 'Show KPI row',
-        icon: Icon(
-          _showKpis ? Icons.insights_rounded : Icons.insights_outlined,
-          color: p.gold,
         ),
+      );
+    }
+
+    final actions = <Widget>[
+      toolbarBtn(
+        tooltip: _showKpis ? 'Hide KPI row' : 'Show KPI row',
+        icon: _showKpis ? Icons.insights_rounded : Icons.insights_outlined,
         onPressed: () => _persistKpiPref(!_showKpis),
       ),
       if (_canScan)
-        IconButton(
+        toolbarBtn(
           tooltip: 'Open in-app scanner',
-          icon: Icon(Icons.qr_code_scanner_rounded, color: p.gold),
+          icon: Icons.qr_code_scanner_rounded,
           onPressed: _openInAppScanner,
         ),
       if (_canScannerLink)
-        IconButton(
+        toolbarBtn(
           tooltip: 'Open scanner link',
-          icon: Icon(Icons.link_rounded, color: p.gold),
+          icon: Icons.link_rounded,
           onPressed: _openScannerLinkDialog,
         ),
-      if (_canBuildings && !showLabeledActions)
-        IconButton(
+      if (_canBuildings)
+        toolbarBtn(
           tooltip: 'Buildings & Operators',
-          icon: Icon(Icons.apartment_rounded, color: p.gold),
+          icon: Icons.apartment_rounded,
           onPressed: _openBuildingsSheet,
+          emphasize: true,
         ),
-      clockChip(),
-      if (_canEvacuation && !showLabeledActions)
-        IconButton(
-          tooltip: 'Evacuation Roll Call',
-          icon: Icon(Icons.warning_amber_rounded, color: p.red),
-          onPressed: _showEmergencyRollCallDialog,
+      Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: p.border),
         ),
-      if (_canPreRegister && !showLabeledActions)
-        IconButton(
-          tooltip: 'Pre-Register',
-          icon: Icon(Icons.schedule_send_rounded, color: p.gold),
-          onPressed: _showPreRegisterDialog,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.access_time_filled_rounded, size: 14, color: p.gold),
+            const SizedBox(width: 6),
+            Text(
+              timeStr,
+              style: GoogleFonts.spaceMono(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: p.gold,
+              ),
+            ),
+          ],
         ),
-      IconButton(
-        tooltip: 'Refresh Desk Data',
-        icon: Icon(Icons.refresh_rounded, color: p.textMuted),
-        onPressed: () => _refreshData(),
       ),
-    ];
-
-    final labeledExtras = <Widget>[
-      if (_canBuildings && showLabeledActions)
-        Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: p.gold.withValues(alpha: 0.15),
-              foregroundColor: p.gold,
-              side: BorderSide(color: p.gold, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: _openBuildingsSheet,
-            icon: const Icon(Icons.apartment_rounded, size: 18),
-            label: Text(
-              'Buildings',
-              style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-          ),
+      if (_canEvacuation)
+        toolbarBtn(
+          tooltip: 'Evacuation Roll Call',
+          icon: Icons.warning_amber_rounded,
+          onPressed: _showEmergencyRollCallDialog,
+          color: p.red,
+          emphasize: true,
         ),
-      if (_canEvacuation && showLabeledActions)
-        Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.red,
-              side: BorderSide(color: p.red, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: _showEmergencyRollCallDialog,
-            icon: const Icon(Icons.warning_amber_rounded, size: 18),
-            label: Text(
-              'Evacuation',
-              style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-          ),
+      if (_canPreRegister)
+        toolbarBtn(
+          tooltip: 'Pre-Register',
+          icon: Icons.schedule_send_rounded,
+          onPressed: _showPreRegisterDialog,
+          emphasize: true,
         ),
-      if (_canPreRegister && showLabeledActions)
-        Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.gold,
-              side: BorderSide(color: p.gold, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: _showPreRegisterDialog,
-            icon: const Icon(Icons.schedule_send_rounded, size: 18),
-            label: Text(
-              'Pre-Register',
-              style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13),
-            ),
-          ),
-        ),
+      toolbarBtn(
+        tooltip: 'Refresh Desk Data',
+        icon: Icons.refresh_rounded,
+        onPressed: () => _refreshData(),
+        color: p.textMuted,
+      ),
     ];
 
     final titleBlock = Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(8),
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
             color: p.gold.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: p.gold.withValues(alpha: 0.3)),
+            border: Border.all(color: p.gold.withValues(alpha: 0.28)),
           ),
-          child: Icon(Icons.badge_rounded, color: p.gold, size: 22),
+          child: Icon(Icons.badge_rounded, color: p.gold, size: 20),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
+              Row(
                 children: [
-                  Text(
-                    compact ? 'Visitor Terminal' : 'Front Desk Visitor Terminal',
-                    style: GoogleFonts.inter(
-                      fontSize: compact ? 15 : 18,
-                      fontWeight: FontWeight.bold,
-                      color: p.textPrimary,
+                  Flexible(
+                    child: Text(
+                      compact ? 'Visitor Terminal' : 'Front Desk Visitor Terminal',
+                      style: GoogleFonts.inter(
+                        fontSize: compact ? 15 : 17,
+                        fontWeight: FontWeight.w800,
+                        color: p.textPrimary,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
                       color: p.green.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(999),
                       border: Border.all(color: p.green.withValues(alpha: 0.4)),
                     ),
                     child: Text(
                       'LIVE',
                       style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
                         color: p.green,
+                        letterSpacing: 0.4,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               if (_deskScope.isAdmin)
                 DropdownButtonHideUnderline(
                   child: DropdownButton<String?>(
@@ -1385,9 +1367,23 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       ],
     );
 
+    final actionStrip = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      reverse: !stackActions,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            actions[i],
+          ],
+        ],
+      ),
+    );
+
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 20, vertical: 10),
+      padding: EdgeInsets.fromLTRB(compact ? 12 : 20, 10, compact ? 12 : 16, 10),
       decoration: BoxDecoration(
         color: p.card,
         border: Border(bottom: BorderSide(color: p.border)),
@@ -1397,39 +1393,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 titleBlock,
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 2,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ...iconActions,
-                    ...labeledExtras,
-                  ],
-                ),
+                const SizedBox(height: 10),
+                Align(alignment: Alignment.centerLeft, child: actionStrip),
               ],
             )
           : Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: titleBlock),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: 2,
-                      runSpacing: 4,
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        // Prefer icon strip so actions never clip off-screen.
-                        ...iconActions,
-                        if (showLabeledActions) ...labeledExtras,
-                      ],
-                    ),
-                  ),
-                ),
+                const SizedBox(width: 12),
+                actionStrip,
               ],
             ),
     );

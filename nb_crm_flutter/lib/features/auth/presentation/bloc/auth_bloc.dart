@@ -350,6 +350,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final tourChanged = tourSeen != (state.user?.softwareTourSeen ?? false);
       final onTrip = me['onTrip'] == true;
       final onTripChanged = onTrip != (state.user?.onTrip ?? false);
+      final nextScope = me['employeeViewScope']?.toString();
+      final scopeChanged = nextScope != null &&
+          nextScope.trim().isNotEmpty &&
+          nextScope.trim() != (state.user?.employeeViewScope ?? '');
       final refreshedToken = me['token']?.toString();
 
       // Trip sessions: always persist refreshed JWT so the user is not kicked mid-trip.
@@ -376,7 +380,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           !roleChanged &&
           !grantedChanged &&
           !tourChanged &&
-          !onTripChanged) {
+          !onTripChanged &&
+          !scopeChanged) {
         return;
       }
 
@@ -385,12 +390,20 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         needsEmailVerification: needsChanged ? needs : state.needsEmailVerification,
         needsEmergencyContact:
             emergencyChanged ? needsEmergency : state.needsEmergencyContact,
-        user: (roleChanged || grantedChanged || tourChanged || onTripChanged) && state.user != null
+        user: (roleChanged ||
+                    grantedChanged ||
+                    tourChanged ||
+                    onTripChanged ||
+                    scopeChanged) &&
+                state.user != null
             ? state.user!.copyWith(
                 role: roleChanged ? roleName.trim() : state.user!.role,
                 companyAdminGranted: granted,
                 softwareTourSeen: tourSeen,
                 onTrip: onTrip,
+                employeeViewScope: scopeChanged
+                    ? nextScope.trim()
+                    : state.user!.employeeViewScope,
               )
             : state.user,
       );

@@ -308,7 +308,13 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
           const SizedBox(height: 10),
           _buildEmployeeLegend(isDark),
         ],
-        const SizedBox(height: 12),
+        if (widget.showScopeDropdown &&
+            _suite == 'HRMS' &&
+            _filteredRoots.any((n) => n.key == 'PERSONAL_INFO')) ...[
+          _buildWorkforceVisibilityCard(isDark),
+          const SizedBox(height: 12),
+        ],
+        const SizedBox(height: 4),
         LayoutBuilder(
           builder: (context, constraints) {
             final matrix = Column(
@@ -762,8 +768,6 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
     required Widget trailing,
     bool isFeature = false,
   }) {
-    final showScope = widget.showScopeDropdown && node.key == 'PERSONAL_INFO';
-
     return Container(
       padding: EdgeInsets.fromLTRB(10.0 + indent * 16, 6, 6, 6),
       decoration: BoxDecoration(
@@ -780,104 +784,94 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
                 : const Color(0xFFF8FAFC))
             : null,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                flex: 4,
-                child: Row(
-                  children: [
-                    if (isFeature)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Icon(
-                          Icons.subdirectory_arrow_right_rounded,
-                          size: 16,
-                          color: isDark ? Colors.white24 : const Color(0xFFB0BEC5),
-                        ),
-                      ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+          Expanded(
+            flex: 4,
+            child: Row(
+              children: [
+                if (isFeature)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Icon(
+                      Icons.subdirectory_arrow_right_rounded,
+                      size: 16,
+                      color: isDark ? Colors.white24 : const Color(0xFFB0BEC5),
+                    ),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  node.name,
-                                  style: TextStyle(
-                                    fontSize: isFeature ? 12.5 : 13.5,
-                                    fontWeight: isFeature
-                                        ? FontWeight.w600
-                                        : FontWeight.w800,
-                                    color: isDark
-                                        ? Colors.white
-                                        : const Color(0xFF212F3D),
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Explain ${node.name}',
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                                icon: Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 16,
-                                  color: isDark
-                                      ? Colors.white38
-                                      : const Color(0xFF90A4AE),
-                                ),
-                                onPressed: () => _showModuleInfo(node, isDark),
-                              ),
-                            ],
-                          ),
-                          if (node.description != null &&
-                              node.description!.isNotEmpty)
-                            Text(
-                              node.description!,
-                              maxLines: isFeature ? 2 : 1,
-                              overflow: TextOverflow.ellipsis,
+                          Expanded(
+                            child: Text(
+                              node.name,
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: isFeature ? 12.5 : 13.5,
+                                fontWeight:
+                                    isFeature ? FontWeight.w600 : FontWeight.w800,
                                 color: isDark
-                                    ? Colors.white38
-                                    : const Color(0xFF78909C),
+                                    ? Colors.white
+                                    : const Color(0xFF212F3D),
                               ),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Explain ${node.name}',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 28,
+                              minHeight: 28,
+                            ),
+                            icon: Icon(
+                              Icons.info_outline_rounded,
+                              size: 16,
+                              color: isDark
+                                  ? Colors.white38
+                                  : const Color(0xFF90A4AE),
+                            ),
+                            onPressed: () => _showModuleInfo(node, isDark),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
+                      if (node.description != null &&
+                          node.description!.isNotEmpty)
+                        Text(
+                          node.description!,
+                          maxLines: isFeature ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark
+                                ? Colors.white38
+                                : const Color(0xFF78909C),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              ...PermissionActionColumn.columns.map((col) {
-                return SizedBox(
-                  width: 56,
-                  child: Center(child: _buildActionControl(node.key, col)),
-                );
-              }),
-              SizedBox(
-                width: 40,
-                child: trailing is IconButton
-                    ? trailing
-                    : Center(
-                        child: widget.mode == PermissionMatrixMode.role
-                            ? _roleAllCheckbox(node.key)
-                            : trailing,
-                      ),
-              ),
-            ],
+              ],
+            ),
           ),
-          if (showScope) ...[
-            const SizedBox(height: 8),
-            _buildScopeDropdown(node.key, isDark),
-          ],
+          ...PermissionActionColumn.columns.map((col) {
+            return SizedBox(
+              width: 56,
+              child: Center(child: _buildActionControl(node.key, col)),
+            );
+          }),
+          SizedBox(
+            width: 40,
+            child: trailing is IconButton
+                ? trailing
+                : Center(
+                    child: widget.mode == PermissionMatrixMode.role
+                        ? _roleAllCheckbox(node.key)
+                        : trailing,
+                  ),
+          ),
         ],
       ),
     );
@@ -970,99 +964,198 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
     }
   }
 
-  Widget _buildScopeDropdown(String moduleKey, bool isDark) {
+  Widget _buildWorkforceVisibilityCard(bool isDark) {
+    const moduleKey = 'PERSONAL_INFO';
+    final options = <({String key, String title, String subtitle, EmployeeViewScope? scope})>[
+      (
+        key: 'NONE',
+        title: 'No directory',
+        subtitle: 'Cannot browse workforce list',
+        scope: EmployeeViewScope.none,
+      ),
+      (
+        key: 'SELF',
+        title: 'Own profile only',
+        subtitle: 'Can open own employee record',
+        scope: EmployeeViewScope.self,
+      ),
+      (
+        key: 'INSTITUTE',
+        title: 'Institute',
+        subtitle: 'See colleagues in same institute',
+        scope: EmployeeViewScope.institute,
+      ),
+      (
+        key: 'UNIVERSITY',
+        title: 'Organization-wide',
+        subtitle: 'See the full workforce directory',
+        scope: EmployeeViewScope.university,
+      ),
+    ];
+
+    String selectedKey;
     if (widget.mode == PermissionMatrixMode.role) {
-      final current = _rolePerm(moduleKey).employeeViewScope;
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: DropdownButtonFormField<EmployeeViewScope>(
-            key: ValueKey('role-scope-$moduleKey-$current'),
-            initialValue: current,
-            decoration: InputDecoration(
-              labelText: 'Employee view scope',
-              isDense: true,
-              filled: true,
-              fillColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            ),
-            dropdownColor: isDark ? _bgDark : Colors.white,
-            items: const [
-              DropdownMenuItem(
-                value: EmployeeViewScope.none,
-                child: Text('NONE'),
-              ),
-              DropdownMenuItem(
-                value: EmployeeViewScope.self,
-                child: Text('SELF'),
-              ),
-              DropdownMenuItem(
-                value: EmployeeViewScope.institute,
-                child: Text('INSTITUTE'),
-              ),
-              DropdownMenuItem(
-                value: EmployeeViewScope.university,
-                child: Text('UNIVERSITY'),
-              ),
-            ],
-            onChanged: widget.readOnly
-                ? null
-                : (v) {
-                    if (v != null) _onRoleScope(moduleKey, v);
-                  },
-          ),
-        ),
-      );
+      selectedKey = employeeViewScopeToJson(_rolePerm(moduleKey).employeeViewScope);
+    } else {
+      final override = widget.overridesByKey?[moduleKey]?.employeeViewScope;
+      selectedKey = override == null
+          ? 'INHERIT'
+          : employeeViewScopeToJson(override);
     }
 
-    // Employee: null = inherit role scope
-    final override = widget.overridesByKey?[moduleKey];
-    final overrideScope = override?.employeeViewScope;
-    final roleScope = widget.roleScope ?? EmployeeViewScope.none;
-    final effective = widget.employeeViewScope ?? roleScope;
-    final scopeValue = overrideScope == null
-        ? 'INHERIT'
-        : employeeViewScopeToJson(overrideScope);
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: DropdownButtonFormField<String>(
-          key: ValueKey('emp-scope-$moduleKey-$scopeValue'),
-          initialValue: scopeValue,
-          decoration: InputDecoration(
-            labelText:
-                'Employee view scope (effective: ${employeeViewScopeToJson(effective)})',
-            isDense: true,
-            filled: true,
-            fillColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            helperText:
-                'Role baseline: ${employeeViewScopeToJson(roleScope)}',
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? _bgDark : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? _gold.withValues(alpha: 0.22) : const Color(0xFFCFD8DC),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.groups_rounded,
+                size: 18,
+                color: isDark ? _gold : const Color(0xFF455A64),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Workforce visibility',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: isDark ? Colors.white : const Color(0xFF212F3D),
+                  ),
+                ),
+              ),
+            ],
           ),
-          dropdownColor: isDark ? _bgDark : Colors.white,
-          items: const [
-            DropdownMenuItem(value: 'INHERIT', child: Text('Inherit role')),
-            DropdownMenuItem(value: 'NONE', child: Text('NONE')),
-            DropdownMenuItem(value: 'SELF', child: Text('SELF')),
-            DropdownMenuItem(value: 'INSTITUTE', child: Text('INSTITUTE')),
-            DropdownMenuItem(value: 'UNIVERSITY', child: Text('UNIVERSITY')),
+          const SizedBox(height: 4),
+          Text(
+            'Controls who this ${widget.mode == PermissionMatrixMode.role ? 'role' : 'employee'} can see in Workforce. '
+            'This is not a module toggle.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.35,
+              color: isDark ? Colors.white54 : const Color(0xFF607D8B),
+            ),
+          ),
+          if (widget.mode == PermissionMatrixMode.employee) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Role baseline: ${_scopeLabel(widget.roleScope ?? EmployeeViewScope.none)}'
+              ' · Effective: ${_scopeLabel(widget.employeeViewScope ?? widget.roleScope ?? EmployeeViewScope.none)}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: isDark ? const Color(0xFFE2D6BE) : const Color(0xFF5C4818),
+              ),
+            ),
           ],
-          onChanged: widget.readOnly
-              ? null
-              : (v) {
-                  if (v == null || v == 'INHERIT') {
-                    _onEmployeeScope(moduleKey, null);
-                  } else {
-                    _onEmployeeScope(moduleKey, employeeViewScopeFromJson(v));
-                  }
-                },
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (widget.mode == PermissionMatrixMode.employee)
+                _scopeChoiceChip(
+                  isDark: isDark,
+                  selected: selectedKey == 'INHERIT',
+                  title: 'Inherit role',
+                  subtitle: _scopeLabel(widget.roleScope ?? EmployeeViewScope.none),
+                  onTap: widget.readOnly
+                      ? null
+                      : () => _onEmployeeScope(moduleKey, null),
+                ),
+              ...options.map(
+                (o) => _scopeChoiceChip(
+                  isDark: isDark,
+                  selected: selectedKey == o.key,
+                  title: o.title,
+                  subtitle: o.subtitle,
+                  onTap: widget.readOnly
+                      ? null
+                      : () {
+                          if (widget.mode == PermissionMatrixMode.role) {
+                            _onRoleScope(moduleKey, o.scope!);
+                          } else {
+                            _onEmployeeScope(moduleKey, o.scope);
+                          }
+                        },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _scopeLabel(EmployeeViewScope scope) {
+    switch (scope) {
+      case EmployeeViewScope.self:
+        return 'Own profile only';
+      case EmployeeViewScope.institute:
+        return 'Institute';
+      case EmployeeViewScope.university:
+        return 'Organization-wide';
+      case EmployeeViewScope.none:
+        return 'No directory';
+    }
+  }
+
+  Widget _scopeChoiceChip({
+    required bool isDark,
+    required bool selected,
+    required String title,
+    required String subtitle,
+    required VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: 168,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? _gold.withValues(alpha: isDark ? 0.22 : 0.14)
+              : (isDark ? const Color(0xFF161310) : const Color(0xFFF8FAFC)),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected
+                ? _gold
+                : (isDark ? _gold.withValues(alpha: 0.14) : const Color(0xFFCFD8DC)),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: isDark ? Colors.white : const Color(0xFF212F3D),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.25,
+                color: isDark ? Colors.white54 : const Color(0xFF607D8B),
+              ),
+            ),
+          ],
         ),
       ),
     );

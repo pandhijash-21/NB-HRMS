@@ -123,9 +123,10 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
 
   Widget _buildItem(RadialMenuItem item, int index, int total, BuildContext context) {
     final bool isMulti = total >= 4;
-    final double distance = isMulti ? 172.0 : 142.0;
-    final double startAngle = isMulti ? (pi + 0.08) : (pi + 0.22);
-    final double endAngle = isMulti ? (1.45 * pi) : (1.48 * pi);
+    // Larger radius + wider arc so module chips are not cramped.
+    final double distance = isMulti ? 220.0 : 175.0;
+    final double startAngle = isMulti ? (pi - 0.02) : (pi + 0.12);
+    final double endAngle = isMulti ? (1.55 * pi) : (1.52 * pi);
     final double angle = total > 1
         ? startAngle + (endAngle - startAngle) * (index / (total - 1))
         : (startAngle + endAngle) / 2;
@@ -138,8 +139,8 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
         final double y = sin(angle) * distance * animValue;
 
         return Positioned(
-          right: 20 - x,
-          bottom: 95 - y,
+          right: 24 - x,
+          bottom: 110 - y,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
@@ -149,8 +150,8 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
                 child: Opacity(
                   opacity: _controller.value.clamp(0.0, 1.0),
                   child: Container(
-                    width: 50,
-                    height: 50,
+                    width: 54,
+                    height: 54,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(

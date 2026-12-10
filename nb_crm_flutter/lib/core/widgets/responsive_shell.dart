@@ -1093,7 +1093,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
               // Theme Toggle and Sign Out inside drawer bottom
               Container(
                 margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
                 decoration: BoxDecoration(
                   color: _SideC.card,
                   borderRadius: BorderRadius.circular(12),
@@ -1113,11 +1113,13 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       width: 1,
-                      height: 22,
+                      height: 28,
                       color: _SideC.line,
                     ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Center(
                         child: Tooltip(
@@ -1129,8 +1131,8 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                             },
                             borderRadius: BorderRadius.circular(20),
                             child: Container(
-                              width: 36,
-                              height: 36,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: _SideC.goldSoft.withValues(alpha: 0.12),
@@ -1149,11 +1151,13 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       width: 1,
-                      height: 22,
+                      height: 28,
                       color: _SideC.line,
                     ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Center(
                         child: Tooltip(
@@ -1167,8 +1171,8 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                             },
                             borderRadius: BorderRadius.circular(20),
                             child: Container(
-                              width: 36,
-                              height: 36,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: const Color(0xFFEF4444).withValues(alpha: 0.12),
@@ -2053,7 +2057,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeOutCubic,
             margin: EdgeInsets.fromLTRB(expanded ? 12 : 8, 8, expanded ? 12 : 8, 6),
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             decoration: BoxDecoration(
               color: _SideC.card,
               borderRadius: BorderRadius.circular(12),
@@ -2075,11 +2079,13 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         width: 1,
-                        height: 22,
+                        height: 28,
                         color: _SideC.line,
                       ),
+                      const SizedBox(width: 8),
                       // Theme Toggle
                       Expanded(
                         child: Center(
@@ -2089,8 +2095,8 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                               onTap: () => context.read<ThemeCubit>().toggleTheme(),
                               borderRadius: BorderRadius.circular(20),
                               child: Container(
-                                width: 36,
-                                height: 36,
+                                width: 40,
+                                height: 40,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: _SideC.goldSoft.withValues(alpha: 0.12),
@@ -2109,11 +2115,13 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         width: 1,
-                        height: 22,
+                        height: 28,
                         color: _SideC.line,
                       ),
+                      const SizedBox(width: 8),
                       // Sign Out
                       Expanded(
                         child: Center(
@@ -2125,8 +2133,8 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                               onTap: () => _signOut(context),
                               borderRadius: BorderRadius.circular(20),
                               child: Container(
-                                width: 36,
-                                height: 36,
+                                width: 40,
+                                height: 40,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: const Color(0xFFEF4444).withValues(alpha: 0.12),
@@ -2158,15 +2166,15 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                           expanded: false,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 12),
                       Tooltip(
                         message: isDark ? 'Light Mode' : 'Dark Mode',
                         child: InkWell(
                           onTap: () => context.read<ThemeCubit>().toggleTheme(),
                           borderRadius: BorderRadius.circular(20),
                           child: Container(
-                            width: 36,
-                            height: 36,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: _SideC.goldSoft.withValues(alpha: 0.12),
@@ -2184,9 +2192,9 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                         ),
                       ),
                       const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         child: Divider(
-                          height: 8,
+                          height: 12,
                           color: _SideC.line,
                         ),
                       ),
@@ -2198,8 +2206,8 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                           onTap: () => _signOut(context),
                           borderRadius: BorderRadius.circular(20),
                           child: Container(
-                            width: 36,
-                            height: 36,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: const Color(0xFFEF4444).withValues(alpha: 0.12),

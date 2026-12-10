@@ -174,12 +174,12 @@ class _AdminRoleDetailScreenState extends State<AdminRoleDetailScreen> {
           moduleKey: moduleKey,
           data: data,
         ));
-    final auth = context.read<AuthBloc>().state;
-    final editingOwnRole =
-        auth.user?.role.trim().toUpperCase() == roleName.trim().toUpperCase();
-    if (editingOwnRole) {
+    // Always refresh live session permissions so nav / gates update without reload.
+    // Slight delay lets the role patch commit + cache invalidate first.
+    Future<void>.delayed(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
       context.read<AuthBloc>().add(const AuthPermissionsRefreshRequested());
-    }
+    });
   }
 
   @override

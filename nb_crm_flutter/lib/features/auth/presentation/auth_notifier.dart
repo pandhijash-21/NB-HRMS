@@ -148,6 +148,10 @@ class AuthNotifier extends Notifier<AuthState> {
       final grantedChanged = granted != (state.user?.companyAdminGranted ?? false);
       final onTrip = me['onTrip'] == true;
       final onTripChanged = onTrip != (state.user?.onTrip ?? false);
+      final nextScope = me['employeeViewScope']?.toString();
+      final scopeChanged = nextScope != null &&
+          nextScope.trim().isNotEmpty &&
+          nextScope.trim() != (state.user?.employeeViewScope ?? '');
       final refreshedToken = me['token']?.toString();
       final repo = ref.read(authRepositoryProvider);
 
@@ -169,7 +173,13 @@ class AuthNotifier extends Notifier<AuthState> {
         }
       }
 
-      if (!permsChanged && !needsChanged && !emergencyChanged && !roleChanged && !grantedChanged && !onTripChanged) {
+      if (!permsChanged &&
+          !needsChanged &&
+          !emergencyChanged &&
+          !roleChanged &&
+          !grantedChanged &&
+          !onTripChanged &&
+          !scopeChanged) {
         return;
       }
       final next = state.copyWith(
@@ -177,11 +187,15 @@ class AuthNotifier extends Notifier<AuthState> {
         needsEmailVerification: needsChanged ? needs : state.needsEmailVerification,
         needsEmergencyContact:
             emergencyChanged ? needsEmergency : state.needsEmergencyContact,
-        user: (roleChanged || grantedChanged || onTripChanged) && state.user != null
+        user: (roleChanged || grantedChanged || onTripChanged || scopeChanged) &&
+                state.user != null
             ? state.user!.copyWith(
                 role: roleChanged ? roleName.trim() : state.user!.role,
                 companyAdminGranted: granted,
                 onTrip: onTrip,
+                employeeViewScope: scopeChanged
+                    ? nextScope.trim()
+                    : state.user!.employeeViewScope,
               )
             : state.user,
       );

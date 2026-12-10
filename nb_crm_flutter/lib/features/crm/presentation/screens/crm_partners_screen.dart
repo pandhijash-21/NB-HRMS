@@ -1503,26 +1503,27 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
   Widget _buildHeader(bool isCompact) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    const gold = Color(0xFFC5A059);
+
+    ButtonStyle quietOutline() => OutlinedButton.styleFrom(
+          foregroundColor: isDark ? const Color(0xFFE7E0D4) : const Color(0xFF334155),
+          side: BorderSide(color: isDark ? const Color(0xFF4A433C) : const Color(0xFFCBD5E1)),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          minimumSize: const Size(0, 40),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        );
+
     final titleSection = Row(
       children: [
         Container(
-          padding: EdgeInsets.all(isCompact ? 8 : 10),
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.blue.withValues(alpha: 0.25),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
+            color: gold.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: gold.withValues(alpha: 0.35)),
           ),
-          child: Icon(Icons.handshake_outlined, color: Colors.white, size: isCompact ? 20 : 24),
+          child: Icon(Icons.handshake_outlined, color: gold, size: 20),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -1530,20 +1531,24 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _isCpUser ? 'My NB Hub Partner Portal' : 'NB Hub Partners',
+                _isCpUser ? 'My Partner Portal' : 'NB Hub Partners',
                 style: TextStyle(
-                  fontSize: isCompact ? 17 : 20,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.3,
+                  fontSize: isCompact ? 16 : 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                  color: isDark ? const Color(0xFFF5F0E8) : const Color(0xFF0F172A),
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 _isCpUser
-                    ? 'Your clients, lead statuses, follow-ups, site visits & transfer history'
-                    : 'Channel Partners, Client Hierarchy, Updates & Transfer History',
-                style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFB3ADA0) : const Color(0xFF64748B)),
-                maxLines: 2,
+                    ? 'Clients, follow-ups, site visits & transfers'
+                    : 'Directory, hierarchy, admins & onboarding',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? const Color(0xFFB3ADA0) : const Color(0xFF64748B),
+                ),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ],
@@ -1552,66 +1557,95 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       ],
     );
 
-    final actionButtons = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (!_isCpUser)
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(
-                value: 'DIRECTORY',
-                icon: Icon(Icons.people_alt_outlined, size: 16),
-                label: Text('Directory', style: TextStyle(fontSize: 12)),
+    final actionButtons = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          if (!_isCpUser) ...[
+            SegmentedButton<String>(
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
               ),
-              ButtonSegment(
-                value: 'HIERARCHY',
-                icon: Icon(Icons.account_tree_outlined, size: 16),
-                label: Text('CP Hierarchy', style: TextStyle(fontSize: 12)),
+              segments: const [
+                ButtonSegment(
+                  value: 'DIRECTORY',
+                  icon: Icon(Icons.people_alt_outlined, size: 16),
+                  label: Text('Directory', style: TextStyle(fontSize: 12)),
+                ),
+                ButtonSegment(
+                  value: 'HIERARCHY',
+                  icon: Icon(Icons.account_tree_outlined, size: 16),
+                  label: Text('Hierarchy', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+              selected: {_viewMode},
+              onSelectionChanged: (s) {
+                setState(() => _viewMode = s.first);
+                if (_viewMode == 'HIERARCHY' &&
+                    _hierarchyData.isEmpty &&
+                    !_isHierarchyLoading) {
+                  _loadHierarchyOnly();
+                }
+              },
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.archive_outlined, size: 16),
+              label: Text(isCompact ? 'Trash' : 'Trash Archive'),
+              onPressed: _openTrashDialog,
+              style: quietOutline(),
+            ),
+            const SizedBox(width: 8),
+          ],
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _loadPartners,
+            style: IconButton.styleFrom(
+              foregroundColor: isDark ? const Color(0xFFE7E0D4) : const Color(0xFF475569),
+              minimumSize: const Size(40, 40),
+              side: BorderSide(
+                color: isDark ? const Color(0xFF4A433C) : const Color(0xFFCBD5E1),
               ),
-            ],
-            selected: {_viewMode},
-            onSelectionChanged: (s) {
-              setState(() => _viewMode = s.first);
-              if (_viewMode == 'HIERARCHY' && _hierarchyData.isEmpty && !_isHierarchyLoading) {
-                _loadHierarchyOnly();
-              }
-            },
-          ),
-        if (!_isCpUser)
-          OutlinedButton.icon(
-            icon: const Icon(Icons.archive_outlined, size: 16),
-            label: Text(isCompact ? 'Trash' : 'Trash Archive'),
-            onPressed: _openTrashDialog,
-            style: OutlinedButton.styleFrom(
-              padding: EdgeInsets.symmetric(horizontal: isCompact ? 10 : 14, vertical: 10),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
           ),
-        IconButton.filledTonal(
-          tooltip: 'Refresh Data',
-          icon: const Icon(Icons.refresh, size: 18),
-          onPressed: _loadPartners,
-        ),
-        if (!_isCpUser)
-          FilledButton.icon(
-            icon: const Icon(Icons.add, size: 18),
-            label: Text(isCompact ? 'Add' : 'Add Partner'),
-            onPressed: () => _openAddEditPartnerDialog(),
-            style: FilledButton.styleFrom(
-              padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 18, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          if (!_isCpUser) ...[
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(isCompact ? 'Add' : 'Add Partner'),
+              onPressed: () => _openAddEditPartnerDialog(),
+              style: FilledButton.styleFrom(
+                backgroundColor: gold,
+                foregroundColor: const Color(0xFF1A1510),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                minimumSize: const Size(0, 40),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
             ),
-          ),
-      ],
+          ],
+        ],
+      ),
     );
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 24, vertical: isCompact ? 12 : 16),
+      padding: EdgeInsets.fromLTRB(
+        isCompact ? 14 : 24,
+        isCompact ? 12 : 14,
+        isCompact ? 14 : 20,
+        isCompact ? 12 : 14,
+      ),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1B18) : Colors.white,
-        border: Border(bottom: BorderSide(color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200)),
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200,
+          ),
+        ),
       ),
       child: isCompact
           ? Column(
@@ -1625,7 +1659,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           : Row(
               children: [
                 Expanded(child: titleSection),
-                const SizedBox(width: 12),
+                const SizedBox(width: 16),
                 actionButtons,
               ],
             ),

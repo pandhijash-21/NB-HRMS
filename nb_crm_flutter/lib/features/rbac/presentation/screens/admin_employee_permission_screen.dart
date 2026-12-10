@@ -75,10 +75,11 @@ class _AdminEmployeePermissionScreenState
     if (!mounted) return;
     setState(() => _matrix = updated);
 
-    final auth = context.read<AuthBloc>().state;
-    if (auth.user?.id == widget.userId) {
+    // Refresh live session so gates update immediately (no full page reload).
+    Future<void>.delayed(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
       context.read<AuthBloc>().add(const AuthPermissionsRefreshRequested());
-    }
+    });
   }
 
   Future<void> _reset() async {

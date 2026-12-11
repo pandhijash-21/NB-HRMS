@@ -14,7 +14,7 @@
     "wipe:admin": "npx tsx prisma/wipe-to-admin.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check:schema": "node ../deploy/ci-check-schema-coverage.js",
-    "test": "npm run typecheck"
+    "test": "npm run typecheck && npx tsx src/tests/location_unavailable_no_email.test.ts"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"

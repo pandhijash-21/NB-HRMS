@@ -165,6 +165,7 @@ app.use('/events', eventsRouter);
 
 import { trackingRouter } from './modules/tracking/tracking.routes';
 import { notificationsRouter } from './modules/notifications';
+import { pushRouter } from './modules/push';
 import { tasksRouter } from './modules/tasks';
 import { supportRouter } from './modules/support';
 import { chatRouter, meetingsRouter } from './modules/collaboration';
@@ -216,6 +217,7 @@ app.use('/api/tender-applications', ...erpLicenseGuard, tenderApplicationRouter)
 app.use('/api/dpr', ...erpLicenseGuard, dprRouter);
 app.use('/api/tracking', trackingRouter);
 app.use('/api/notifications', notificationsRouter);
+app.use('/api/push', pushRouter);
 // Public CRM routes (client portal, dialer webhooks) - mounted before license guard
 app.use(publicPagesRouter);
 app.use('/api/crm-public', crmPublicRouter);

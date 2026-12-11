@@ -126,6 +126,26 @@ const envSchema = z.object({
 
   /** NB Hub REST API URL (Partners, Onboarding & Profile records) */
   NB_HUB_API_URL: z.string().default('https://crm.nbsince1946.com/hub-api/api'),
+
+  /** Web Push (VAPID) — optional; senders no-op when unset. */
+  VAPID_PUBLIC_KEY: optionalNonEmptyString,
+  VAPID_PRIVATE_KEY: optionalNonEmptyString,
+  VAPID_SUBJECT: optionalNonEmptyString,
+
+  /** iOS APNs token auth (.p8) — optional; senders no-op when unset. */
+  APNS_KEY_P8: optionalNonEmptyString,
+  APNS_KEY_ID: optionalNonEmptyString,
+  APNS_TEAM_ID: optionalNonEmptyString,
+  APNS_BUNDLE_ID: optionalNonEmptyString,
+  APNS_PRODUCTION: z.preprocess((v) => {
+    if (v === undefined || v === '') return false;
+    if (v === true || v === 'true' || v === '1') return true;
+    return false;
+  }, z.boolean()).default(false),
+
+  /** Self-hosted ntfy / UnifiedPush — optional; no FCM bridge. */
+  NTFY_BASE_URL: optionalNonEmptyString,
+  NTFY_TOKEN: optionalNonEmptyString,
 })
 
 

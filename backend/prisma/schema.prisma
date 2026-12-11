@@ -4412,6 +4412,47 @@ model UserNotification {
   @@map("user_notifications")
 }
 
+/// OS / browser push endpoints (Web Push, APNs, ntfy/UnifiedPush). No FCM.
+model DevicePushEndpoint {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  /// web_push | apns | unifiedpush | ntfy
+  channel    String
+  /// web: PushSubscription endpoint URL; apns: device token; ntfy: topic; unifiedpush: distributor URL
+  endpoint   String    @db.Text
+  p256dh     String?
+  auth       String?
+  /// ios | android | web
+  platform   String?
+  deviceId   String?   @map("device_id")
+  appVersion String?   @map("app_version")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@unique([userId, channel, endpoint])
+  @@index([userId, revokedAt])
+  @@index([channel, revokedAt])
+  @@map("device_push_endpoints")
+}
+
+/// Per-user OS push preferences + quiet hours (Asia/Kolkata by default).
+model NotificationPreference {
+  id                String   @id @default(uuid())
+  userId            String   @unique @map("user_id")
+  /// Module toggles JSON, e.g. { "leave": true, "crm": true, "visitor": true }
+  modules           Json     @default("{}")
+  quietHoursEnabled Boolean  @default(true) @map("quiet_hours_enabled")
+  /// HH:mm in the user's timezone
+  quietHoursStart   String   @default("22:00") @map("quiet_hours_start")
+  quietHoursEnd     String   @default("07:00") @map("quiet_hours_end")
+  timezone          String   @default("Asia/Kolkata")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("notification_preferences")
+}
+
 /// Tracking Hub key/value settings (e.g. trip_retention_days).
 model TrackingSetting {
   id          String   @id @default(uuid())

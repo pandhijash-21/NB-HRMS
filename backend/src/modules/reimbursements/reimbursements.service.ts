@@ -8,7 +8,6 @@ import {
   SalaryRecordStatus,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { emitPushNotify } from '../collaboration/socket';
 import { salaryService } from '../salary/salary.service';
 import { findReimbursementEarningColumn } from '../salary/salary.types';
 
@@ -243,24 +242,16 @@ async function notifyApprover(params: {
   const title = 'Reimbursement approval';
   const body = `${params.employeeName} submitted ${params.typeName} (${params.claimNo}) · ₹${Number(params.amount).toFixed(2)}`;
   const path = '/reimbursements';
-  try {
-    await prisma.userNotification.create({
-      data: {
-        userId: params.approverUserId,
-        title,
-        body,
-        kind: 'reimbursement',
-        path,
-      },
-    });
-  } catch {
-    // non-fatal
-  }
-  emitPushNotify([params.approverUserId], {
-    kind: 'reimbursement',
+  const { notifyUsers } = await import('../push/notifyUsers');
+  await notifyUsers({
+    userIds: [params.approverUserId],
     title,
     body,
+    kind: 'reimbursement',
     path,
+    persist: true,
+    socket: true,
+    push: true,
   });
 }
 

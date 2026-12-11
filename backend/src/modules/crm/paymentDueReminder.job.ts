@@ -1,6 +1,5 @@
 import { prisma } from '../../config/prisma';
-import { emitPushNotify } from '../collaboration/socket';
-import { sseService } from '../events/sse.service';
+import { notifyUsers } from '../push/notifyUsers';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const REMINDER_START_MINUTES = 7 * 60;
@@ -38,25 +37,18 @@ function ensureDueDate(row: any, bookingIso?: string): string | null {
 }
 
 async function notifyAssignee(userId: string, title: string, body: string, leadId: string) {
-  await prisma.userNotification.create({
-    data: {
-      userId,
-      title,
-      body,
-      kind: 'payment_due_reminder',
-      path: `/crm/post-sales?leadId=${leadId}`,
-    },
-  });
-  const payload = {
-    kind: 'payment_due_reminder',
+  await notifyUsers({
+    userIds: [userId],
     title,
     body,
+    kind: 'payment',
     path: `/crm/post-sales?leadId=${leadId}`,
-  };
-  emitPushNotify([userId], payload);
-  try {
-    sseService.toUser(userId, 'push_notify', payload);
-  } catch (_) {}
+    persist: true,
+    socket: true,
+    push: true,
+    pushBody: 'A payment installment is due soon',
+    id: `payment:${leadId}:${title}`,
+  });
 }
 
 /**

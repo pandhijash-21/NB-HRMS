@@ -24,6 +24,13 @@ const { startLeaveApproverTimeoutWorker } = require('./jobs/leave/leaveApproverT
 const { ensureAttendanceRepeatableJobs } = require('./jobs/attendance/attendanceSchedulers') as typeof import('./jobs/attendance/attendanceSchedulers');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { startAttendanceSyncWorker } = require('./jobs/attendance/attendanceSync.worker') as typeof import('./jobs/attendance/attendanceSync.worker');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { startPushDispatchWorker } = require('./jobs/push/pushDispatch.worker') as typeof import('./jobs/push/pushDispatch.worker');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const {
+  startPushScheduledWorker,
+  ensurePushRepeatableJobs,
+} = require('./jobs/push/pushSchedulers') as typeof import('./jobs/push/pushSchedulers');
 
 async function start() {
   let redisReady = false;
@@ -173,9 +180,16 @@ async function start() {
       startLeaveYearEndWorker();
       startLeaveApproverTimeoutWorker();
       startAttendanceSyncWorker();
+      startPushDispatchWorker();
+      startPushScheduledWorker();
       await ensureLeaveRepeatableJobs();
       await ensureAttendanceRepeatableJobs();
-      console.log('Leave & attendance jobs started');
+      try {
+        await ensurePushRepeatableJobs();
+      } catch (err) {
+        console.warn('Push repeatable jobs skipped:', err);
+      }
+      console.log('Leave, attendance & push jobs started');
 
       // Tracking Hub Background Polling (Every 60s)
       // eslint-disable-next-line @typescript-eslint/no-var-requires

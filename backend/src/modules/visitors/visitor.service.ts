@@ -259,6 +259,17 @@ export const visitorService = {
       emitErpUpdate('visitors', 'desk', checkInNow ? 'check-in' : 'pre-register');
     } catch (_) {}
 
+    try {
+      const { notifyVisitorHost } = require('../push/visitorNotify') as typeof import('../push/visitorNotify');
+      await notifyVisitorHost({
+        hostEmployeeId: effectiveHostId,
+        visitorName: row.visitorName,
+        event: checkInNow ? 'CHECKED_IN' : 'EXPECTED',
+        visitorId: row.id,
+        expectedAt: row.expectedAt ?? null,
+      });
+    } catch (_) {}
+
     return this.enrichVisitor(row);
   },
 
@@ -316,6 +327,15 @@ export const visitorService = {
     });
     try {
       emitErpUpdate('visitors', 'desk', 'check-in');
+    } catch (_) {}
+    try {
+      const { notifyVisitorHost } = require('../push/visitorNotify') as typeof import('../push/visitorNotify');
+      await notifyVisitorHost({
+        hostEmployeeId: updated.hostEmployeeId,
+        visitorName: updated.visitorName,
+        event: 'CHECKED_IN',
+        visitorId: updated.id,
+      });
     } catch (_) {}
     return this.enrichVisitor(updated);
   },

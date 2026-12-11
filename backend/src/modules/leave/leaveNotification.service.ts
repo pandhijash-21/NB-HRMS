@@ -2,7 +2,7 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import nodemailer from 'nodemailer';
 import { sseService } from '../events/sse.service';
-import { emitPushNotify } from '../collaboration/socket';
+import { notifyUsers } from '../push/notifyUsers';
 
 function createTransport() {
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) return null;
@@ -58,8 +58,16 @@ function pushLive(userId: string | null | undefined, payload: {
   path?: string;
 }) {
   if (!userId) return;
-  emitPushNotify([userId], payload);
-  sseService.toUser(userId, 'push_notify', payload);
+  void notifyUsers({
+    userIds: [userId],
+    title: payload.title,
+    body: payload.body,
+    kind: payload.kind,
+    path: payload.path,
+    persist: true,
+    socket: true,
+    push: true,
+  });
 }
 
 async function send(to: string, subject: string, html: string) {

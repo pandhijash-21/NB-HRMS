@@ -4,7 +4,6 @@ import {
   EmployeeStatus,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { emitPushNotify } from '../collaboration/socket';
 import { issueLiveKitToken, livekitPublicUrl } from '../collaboration/livekit';
 import {
   sendSupportTicketNotificationEmail,
@@ -50,26 +49,16 @@ async function notifyUsers(
   userIds: string[],
   payload: { title: string; body: string; path?: string },
 ) {
-  const unique = [...new Set(userIds.filter(Boolean))];
-  if (unique.length === 0) return;
-  try {
-    await prisma.userNotification.createMany({
-      data: unique.map((userId) => ({
-        userId,
-        title: payload.title,
-        body: payload.body,
-        kind: 'support',
-        path: payload.path ?? '/support',
-      })),
-    });
-  } catch {
-    // non-fatal
-  }
-  emitPushNotify(unique, {
-    kind: 'support',
+  const { notifyUsers: notify } = await import('../push/notifyUsers');
+  await notify({
+    userIds,
     title: payload.title,
     body: payload.body,
+    kind: 'support',
     path: payload.path ?? '/support',
+    persist: true,
+    socket: true,
+    push: true,
   });
 }
 
@@ -628,8 +617,7 @@ export const supportService = {
       include: ticketInclude,
     });
     if (handlerEmployee.user?.id) {
-      emitPushNotify([handlerEmployee.user.id], {
-        kind: 'SUPPORT',
+      await notifyUsers([handlerEmployee.user.id], {
         title: `Ticket Assigned: ${ticket.ticketNo}`,
         body: `You have been assigned to handle support ticket "${ticket.title}".`,
         path: `/support/${ticket.id}`,

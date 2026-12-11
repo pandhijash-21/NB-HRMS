@@ -927,6 +927,26 @@ export const purchaseService = {
       include: prInclude,
     });
     emitErpUpdate({ module: 'purchase', id: row.id, action: 'submitted' });
+    try {
+      const { notifyUsers } = require('../push/notifyUsers') as typeof import('../push/notifyUsers');
+      const approver = await prisma.user.findFirst({
+        where: { employeeId: settings.defaultApproverEmployeeId, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      if (approver?.id) {
+        await notifyUsers({
+          userIds: [approver.id],
+          title: 'Purchase request submitted',
+          body: `PR ${row.prNumber || row.id} needs your approval`,
+          kind: 'purchase',
+          path: `/erp/purchase?id=${encodeURIComponent(row.id)}`,
+          persist: true,
+          socket: true,
+          push: true,
+          id: row.id,
+        });
+      }
+    } catch (_) {}
     const stock = await materialStockMap();
     return serializePr(row, stock);
   },
@@ -951,6 +971,34 @@ export const purchaseService = {
       include: prInclude,
     });
     emitErpUpdate({ module: 'purchase', id: row.id, action: 'approved' });
+    try {
+      const { notifyUsers } = require('../push/notifyUsers') as typeof import('../push/notifyUsers');
+      const requesterId =
+        row.requestedByUserId ||
+        (
+          row.requestedByEmployeeId
+            ? (
+                await prisma.user.findFirst({
+                  where: { employeeId: row.requestedByEmployeeId, isActive: true, deletedAt: null },
+                  select: { id: true },
+                })
+              )?.id
+            : null
+        );
+      if (requesterId) {
+        await notifyUsers({
+          userIds: [requesterId],
+          title: 'Purchase request approved',
+          body: `PR ${row.prNumber || row.id} was approved`,
+          kind: 'purchase',
+          path: `/erp/purchase?id=${encodeURIComponent(row.id)}`,
+          persist: true,
+          socket: true,
+          push: true,
+          id: row.id,
+        });
+      }
+    } catch (_) {}
     const stock = await materialStockMap();
     return serializePr(row, stock);
   },
@@ -975,6 +1023,34 @@ export const purchaseService = {
       include: prInclude,
     });
     emitErpUpdate({ module: 'purchase', id: row.id, action: 'rejected' });
+    try {
+      const { notifyUsers } = require('../push/notifyUsers') as typeof import('../push/notifyUsers');
+      const requesterId =
+        row.requestedByUserId ||
+        (
+          row.requestedByEmployeeId
+            ? (
+                await prisma.user.findFirst({
+                  where: { employeeId: row.requestedByEmployeeId, isActive: true, deletedAt: null },
+                  select: { id: true },
+                })
+              )?.id
+            : null
+        );
+      if (requesterId) {
+        await notifyUsers({
+          userIds: [requesterId],
+          title: 'Purchase request rejected',
+          body: `PR ${row.prNumber || row.id} was rejected`,
+          kind: 'purchase',
+          path: `/erp/purchase?id=${encodeURIComponent(row.id)}`,
+          persist: true,
+          socket: true,
+          push: true,
+          id: row.id,
+        });
+      }
+    } catch (_) {}
     const stock = await materialStockMap();
     return serializePr(row, stock);
   },

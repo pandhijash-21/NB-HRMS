@@ -1,6 +1,6 @@
 import { prisma } from '../../config/prisma';
-import { emitPushNotify, emitCrmUpdate } from '../collaboration/socket';
-import { sseService } from '../events/sse.service';
+import { emitCrmUpdate } from '../collaboration/socket';
+import { notifyUsers } from '../push/notifyUsers';
 
 export type CrmLeadNotifyReason =
   | 'webhook'
@@ -110,26 +110,22 @@ export async function notifyNewOrAllocatedLead(opts: {
     const recipients = [...recipientIds];
     if (!recipients.length) return;
 
-    const createdAt = new Date();
-    await prisma.userNotification.createMany({
-      data: recipients.map((userId) => ({
-        userId,
-        title,
-        body,
-        kind,
-        path,
-        createdAt,
-      })),
+    // Inbox keeps name/campaign context; OS lock screen stays generic (no phone/PII).
+    await notifyUsers({
+      userIds: recipients,
+      title,
+      body,
+      kind,
+      path,
+      persist: true,
+      socket: true,
+      push: true,
+      pushBody: allocated
+        ? 'A lead was allocated to you'
+        : 'A new lead requires your attention',
+      id: opts.leadId,
     });
-
-    const payload = { kind, title, body, path, leadId: opts.leadId };
-    emitPushNotify(recipients, payload);
     emitCrmUpdate({ leadId: opts.leadId, reason: opts.reason, scope: opts.scope });
-    for (const userId of recipients) {
-      try {
-        sseService.toUser(userId, 'push_notify', payload);
-      } catch (_) {}
-    }
   } catch (err) {
     console.error('[CRM Lead Notify Error]:', err);
   }

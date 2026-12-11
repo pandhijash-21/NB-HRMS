@@ -1,6 +1,5 @@
 import { prisma } from '../../config/prisma';
-import { sseService } from '../events/sse.service';
-import { emitPushNotify } from '../collaboration/socket';
+import { notifyUsers } from '../push/notifyUsers';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const WEEKDAY_CODES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
@@ -71,18 +70,17 @@ function due(nowMinutes: number, targetMinutes: number): boolean {
 }
 
 async function notify(userId: string, kind: string, title: string, body: string) {
-  await prisma.userNotification.create({
-    data: {
-      userId,
-      title,
-      body,
-      kind,
-      path: '/home',
-    },
+  await notifyUsers({
+    userIds: [userId],
+    title,
+    body,
+    kind: 'punch',
+    path: '/home',
+    persist: true,
+    socket: true,
+    push: true,
+    id: `${kind}:${userId}`,
   });
-  const payload = { kind, title, body, path: '/home' };
-  emitPushNotify([userId], payload);
-  sseService.toUser(userId, 'push_notify', payload);
 }
 
 /** One reminder, five minutes before each employee's own punch-in and punch-out, on working days. */

@@ -94,6 +94,15 @@ async function deleteSession(userId: string, roleId?: string) {
   }
 }
 
+async function revokePushEndpointsQuiet(userId: string) {
+  try {
+    const { pushEndpointsService } = require('../push/pushEndpoints.service') as typeof import('../push/pushEndpoints.service');
+    await pushEndpointsService.revokeAllForUser(userId);
+  } catch (err) {
+    console.warn('Push endpoint revoke skipped:', err);
+  }
+}
+
 async function hasOpenTrip(employeeId: number): Promise<boolean> {
   const trip = await prisma.trip.findFirst({
     where: { employeeId, endTime: null },
@@ -456,6 +465,8 @@ export const authService = {
     // 5. Record exclusive session in Redis (replaces and invalidates any previous device immediately).
     try {
       await storeSession(user.id, user.roleId, token, sessionTtl, true);
+      // Previous devices lose OS push until the new session re-registers endpoints.
+      await revokePushEndpointsQuiet(user.id);
       // Proactively notify previous active device over SSE and Socket.io if connected
       try {
         const displacePayload = {
@@ -539,6 +550,7 @@ export const authService = {
       } as const;
     }
     await deleteSession(userId, roleId);
+    await revokePushEndpointsQuiet(userId);
     return { message: 'Logged out' } as const;
   },
 

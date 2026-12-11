@@ -3,7 +3,7 @@ import {
   hasCompanyAdminPrivileges,
   isSuperAdminRole,
 } from '../auth/permissions-map';
-import { emitPushNotify } from '../collaboration/socket';
+import { notifyUsers } from '../push/notifyUsers';
 
 export type BroadcastActor = {
   id: string;
@@ -108,26 +108,16 @@ export const notificationsService = {
     const path = input.path?.trim() || '/notifications';
     const kind = 'announce';
 
-    // Batch insert
-    const createdAt = new Date();
-    await prisma.userNotification.createMany({
-      data: recipients.map((userId) => ({
-        userId,
-        title,
-        body,
-        kind,
-        path,
-        senderId: actor.id,
-        createdAt,
-      })),
-    });
-
-    emitPushNotify(recipients, {
-      kind,
+    await notifyUsers({
+      userIds: recipients,
       title,
       body,
+      kind,
       path,
       senderId: actor.id,
+      persist: true,
+      socket: true,
+      push: true,
     });
 
     return {
@@ -220,25 +210,16 @@ export const notificationsService = {
     const recipients = [...new Set(admins.map((a) => a.id).filter(Boolean))];
     if (!recipients.length) return;
 
-    const createdAt = new Date();
-    await prisma.userNotification.createMany({
-      data: recipients.map((userId) => ({
-        userId,
-        title,
-        body,
-        kind,
-        path,
-        senderId: input.actorUserId ?? emp.user?.id ?? null,
-        createdAt,
-      })),
-    });
-
-    emitPushNotify(recipients, {
-      kind,
+    await notifyUsers({
+      userIds: recipients,
       title,
       body,
+      kind,
       path,
-      senderId: input.actorUserId ?? emp.user?.id,
+      senderId: input.actorUserId ?? emp.user?.id ?? null,
+      persist: true,
+      socket: true,
+      push: true,
     });
   },
 };

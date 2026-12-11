@@ -213,6 +213,23 @@ export const taskService = {
       },
     });
 
+    try {
+      const { notifyUsers } = require('../push/notifyUsers') as typeof import('../push/notifyUsers');
+      const recipients = [params.assigneeUserId, extraApproverUserId].filter(Boolean) as string[];
+      await notifyUsers({
+        userIds: recipients,
+        title: 'New task assigned',
+        body: title,
+        kind: 'task',
+        path: `/tasks?id=${encodeURIComponent(created.id)}`,
+        senderId: params.assignerUserId,
+        persist: true,
+        socket: true,
+        push: true,
+        id: created.id,
+      });
+    } catch (_) {}
+
     return mapTask(await loadTask(created.id));
   },
 

@@ -2,6 +2,9 @@ import type { NextFunction, Request, Response } from 'express';
 import { env } from '../config/env';
 import { connectRedis, redis } from '../config/redis';
 import { fail } from '../utils/response';
+import { isPublicCrmIngressPath } from './vpnPublicPaths';
+
+export { isPublicCrmIngressPath } from './vpnPublicPaths';
 
 const CACHE_PREFIX = 'vpnblock:v1:';
 const ALLOW_TTL_SEC = 6 * 60 * 60;
@@ -168,32 +171,6 @@ export async function isBlockedVpnIp(ip: string): Promise<Lookup> {
 function deny(res: Response, gate: boolean) {
   if (gate) return res.status(403).end();
   return res.status(403).json(fail('VPN and proxy connections are not allowed. Turn off your VPN and try again.'));
-}
-
-/** Lead ingestion + dialer callbacks (no browser session; often from cloud hosts). */
-export function isPublicCrmIngressPath(pathname: string): boolean {
-  const p = pathname || '';
-  if (
-    p.startsWith('/api/crm-public') ||
-    p.startsWith('/api/crm/public') ||
-    p.startsWith('/client-portal') ||
-    p.startsWith('/api/client-portal') ||
-    p.startsWith('/privacypolicy') ||
-    p.startsWith('/termsofservice') ||
-    p.startsWith('/terms') ||
-    p.startsWith('/contactus') ||
-    p.startsWith('/api/contactus') ||
-    p.startsWith('/api/contact-us') ||
-    p.startsWith('/uploads/crm') ||
-    p.includes('/brochure')
-  ) {
-    return true;
-  }
-  // Authenticated mount aliases used in older webhook docs / n8n flows
-  if (p === '/api/crm/telephony/webhook') return true;
-  if (/^\/api\/crm\/campaigns\/[^/]+\/webhook\/?$/.test(p)) return true;
-  if (/^\/api\/crm\/webhook\/[^/]+\/?$/.test(p)) return true;
-  return false;
 }
 
 export async function vpnBlockMiddleware(req: Request, res: Response, next: NextFunction) {

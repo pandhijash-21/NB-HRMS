@@ -1,3 +1,22 @@
+/// Top-left brand chip on the printable / Expected Pass badge dialog.
+/// Keep spelling exactly as product requested (including "Projets").
+const String kVisitorPassBrandBadge = 'NB Infra Projets LTD';
+
+/// Staff desk check-in/out timestamps (include seconds).
+const String kVisitorStaffTimePattern = 'hh:mm:ss a';
+
+/// Visitor-facing pass / public pages / messages (no seconds).
+const String kVisitorFacingTimePattern = 'hh:mm a';
+
+const String kVisitorBuildingRequiredMessage = 'Add a building before checking in/out';
+
+bool visitorHasBuildingAssigned({String? buildingId, String? buildingName}) {
+  final id = buildingId?.trim() ?? '';
+  if (id.isNotEmpty) return true;
+  final name = buildingName?.trim() ?? '';
+  return name.isNotEmpty && name != '—';
+}
+
 class VisitorLog {
   final String id;
   final String? passNumber;
@@ -144,6 +163,9 @@ class VisitorLog {
   bool get isCheckedIn => status == 'CHECKED_IN';
   bool get isExpected => status == 'EXPECTED';
   bool get isCheckedOut => status == 'CHECKED_OUT';
+
+  bool get hasBuildingAssigned =>
+      visitorHasBuildingAssigned(buildingId: buildingId, buildingName: buildingName);
 
   bool get isCpVisitor {
     final t = visitorType.toUpperCase();

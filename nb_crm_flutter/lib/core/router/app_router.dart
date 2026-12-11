@@ -264,6 +264,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               ? null
               : '/login';
         }
+      } else if (isVisitorPublic) {
+        // Public visitor scanner/pass must work even when a CRM session exists
+        // (desk tablet logged in, first-login gate, superadmin cookie, etc.).
+        next = null;
       } else if (isSuperAdmin) {
         // SaaS Platform Superadmin is dedicated strictly to the platform console
         if (!isPlatformPath) {

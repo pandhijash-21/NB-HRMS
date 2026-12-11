@@ -16,6 +16,8 @@ const ALWAYS_EXEMPT_PATHS = [
   '/contactus',
   '/api/contactus',
   '/api/contact-us',
+  // Public visitor desk scanner / pass must stay reachable during maintenance.
+  '/api/visitors/public',
 ];
 
 function isSuperAdminFromToken(req: Request): boolean {

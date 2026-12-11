@@ -710,6 +710,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       );
       return;
     }
+    if (_checkInNow && !visitorHasBuildingAssigned(
+          buildingId: _selectedBuilding?.id,
+          buildingName: _selectedBuilding?.name,
+        )) {
+      _showToast(kVisitorBuildingRequiredMessage, isError: true);
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     EmployeeNameOption? effectiveHost = _selectedHost;
     if (_isChannelPartner) {
@@ -934,6 +941,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   Future<void> _handleCheckOut(VisitorLog visitor) async {
     if (!_canCheckOut) {
       _showToast('You do not have DESK_CHECKOUT permission', isError: true);
+      return;
+    }
+    if (!visitor.hasBuildingAssigned) {
+      _showToast(kVisitorBuildingRequiredMessage, isError: true);
       return;
     }
     final confirm = await showDialog<bool>(
@@ -2459,7 +2470,19 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   const SizedBox(height: 12),
 
                   // Large Check-In Action Button
-                  if (_checkInNow ? _canCheckIn : _canPreRegister)
+                  if (_checkInNow ? _canCheckIn : _canPreRegister) ...[
+                    if (_checkInNow &&
+                        !visitorHasBuildingAssigned(
+                          buildingId: _selectedBuilding?.id,
+                          buildingName: _selectedBuilding?.name,
+                        ))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          kVisitorBuildingRequiredMessage,
+                          style: GoogleFonts.inter(color: p.amber, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     SizedBox(
                       width: double.infinity,
                       height: 48,
@@ -2470,7 +2493,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           elevation: 3,
                         ),
-                        onPressed: _submittingCheckIn ? null : _submitCheckIn,
+                        onPressed: _submittingCheckIn ||
+                                (_checkInNow &&
+                                    !visitorHasBuildingAssigned(
+                                      buildingId: _selectedBuilding?.id,
+                                      buildingName: _selectedBuilding?.name,
+                                    ))
+                            ? null
+                            : _submitCheckIn,
                         icon: _submittingCheckIn
                             ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
                             : const Icon(Icons.qr_code_2_rounded, size: 20),
@@ -2482,6 +2512,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         ),
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -2790,6 +2821,15 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       '${visitor.phoneNumber} • ${visitor.companyName ?? "Independent"}',
                       style: GoogleFonts.inter(color: p.textMuted, fontSize: 12),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      visitor.isExpected
+                          ? 'Expected: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())}'
+                          : visitor.isCheckedOut && visitor.checkOutTime != null
+                              ? 'In: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())} • Out: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkOutTime!.toLocal())}'
+                              : 'In: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())}',
+                      style: GoogleFonts.spaceMono(color: p.textMuted, fontSize: 11),
+                    ),
                     if (visitor.assignedToName != null || visitor.currentlyHandledByName != null) ...[
                       const SizedBox(height: 2),
                       Text(
@@ -2855,20 +2895,33 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 onPressed: () => _showBadgeDialog(visitor),
               ),
               if (visitor.isCheckedIn && _canCheckOut)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: p.amber,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    minimumSize: Size.zero,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                Tooltip(
+                  message: visitor.hasBuildingAssigned
+                      ? 'Check out visitor'
+                      : kVisitorBuildingRequiredMessage,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: p.amber,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: p.amber.withValues(alpha: 0.35),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      minimumSize: Size.zero,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: visitor.hasBuildingAssigned ? () => _handleCheckOut(visitor) : null,
+                    icon: const Icon(Icons.logout_rounded, size: 14),
+                    label: Text('Check Out', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 11)),
                   ),
-                  onPressed: () => _handleCheckOut(visitor),
-                  icon: const Icon(Icons.logout_rounded, size: 14),
-                  label: Text('Check Out', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 11)),
                 ),
             ],
           ),
+          if (visitor.isCheckedIn && _canCheckOut && !visitor.hasBuildingAssigned) ...[
+            const SizedBox(height: 8),
+            Text(
+              kVisitorBuildingRequiredMessage,
+              style: GoogleFonts.inter(color: p.amber, fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+          ],
         ],
       ),
     );
@@ -3270,7 +3323,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       context: context,
       builder: (ctx) {
         final p = _VmsPalette.of(ctx);
-        final timeFmt = DateFormat('hh:mm a');
+        // Visitor-facing badge / printed pass — no seconds.
+        final timeFmt = DateFormat(kVisitorFacingTimePattern);
         return AlertDialog(
           backgroundColor: Colors.transparent,
           contentPadding: EdgeInsets.zero,
@@ -3296,30 +3350,34 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: p.gold,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'NB GROUP',
-                          style: GoogleFonts.cinzel(
-                            color: p.onGold,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12,
-                            letterSpacing: 1.2,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: p.gold,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            kVisitorPassBrandBadge,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.cinzel(
+                              color: p.onGold,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 10,
+                              letterSpacing: 0.6,
+                            ),
                           ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       Text(
                         visitor.isExpected ? 'EXPECTED PASS' : 'VISITOR PASS',
                         style: GoogleFonts.spaceMono(
                           color: p.gold,
                           fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          letterSpacing: 1.2,
+                          fontSize: 11,
+                          letterSpacing: 1.0,
                         ),
                       ),
                     ],
@@ -3525,7 +3583,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         title: Text(v.visitorName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
                         subtitle: Text('${v.phoneNumber} • Host: ${v.hostEmployeeName ?? "Staff"} • Loc: ${v.meetingLocation ?? "Reception"}', style: TextStyle(color: p.textMuted, fontSize: 12)),
                         trailing: Text(
-                          'In: ${v.checkInTime.hour.toString().padLeft(2, '0')}:${v.checkInTime.minute.toString().padLeft(2, '0')}',
+                          'In: ${DateFormat(kVisitorStaffTimePattern).format(v.checkInTime.toLocal())}',
                           style: GoogleFonts.spaceMono(color: p.amber, fontWeight: FontWeight.bold),
                         ),
                       );

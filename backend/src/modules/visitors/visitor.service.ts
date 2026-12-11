@@ -158,12 +158,22 @@ export const visitorService = {
     return enriched;
   },
 
+  requireBuildingForInOut(buildingId?: string | null, buildingName?: string | null) {
+    const id = String(buildingId || '').trim();
+    const name = String(buildingName || '').trim();
+    if (id || (name && name !== '—')) return;
+    throw new Error('Add a building before checking in/out');
+  },
+
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
     const passNumber = input.passNumber?.trim() || (await this.generatePassNumber());
     const visitorType = (input.visitorType || 'CLIENT').toUpperCase();
     const isCp = CP_VISITOR_TYPES.has(visitorType);
     const isCpCustomer = visitorType === 'CP_CUSTOMER';
     const checkInNow = input.checkInNow !== false;
+    if (checkInNow) {
+      this.requireBuildingForInOut(input.buildingId, input.buildingName);
+    }
     const expectedAt = input.expectedAt ? new Date(input.expectedAt) : null;
     const effectiveHostId =
       input.currentlyHandledById ?? input.assignedToEmployeeId ?? input.hostEmployeeId;
@@ -266,6 +276,7 @@ export const visitorService = {
           : 'Visitor has not checked in yet',
       );
     }
+    this.requireBuildingForInOut(existing.buildingId, existing.buildingName);
 
     const checkOutTime = new Date();
     const checkInTime = new Date(existing.checkInTime);
@@ -298,6 +309,7 @@ export const visitorService = {
         existing.status === 'CHECKED_IN' ? 'Visitor is already checked in' : 'This pass has already been used',
       );
     }
+    this.requireBuildingForInOut(existing.buildingId, existing.buildingName);
     const updated = await (prisma as any).visitorLog.update({
       where: { id },
       data: { status: 'CHECKED_IN', checkInTime: new Date(), checkInVia: via },
@@ -359,6 +371,16 @@ export const visitorService = {
         `This pass belongs to ${visitor.buildingName || 'another building'}`,
         await this.enrichVisitor(visitor),
         409,
+      );
+    }
+
+    try {
+      this.requireBuildingForInOut(visitor.buildingId, visitor.buildingName);
+    } catch (e: any) {
+      throw new VisitorScanError(
+        e?.message || 'Add a building before checking in/out',
+        await this.enrichVisitor(visitor),
+        400,
       );
     }
 

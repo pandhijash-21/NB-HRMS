@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
+import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
 /// Public visitor pass page for `/visitor-pass/:qrToken`.
 class PublicVisitorPassScreen extends StatefulWidget {
@@ -52,7 +53,8 @@ class _PublicVisitorPassScreenState extends State<PublicVisitorPassScreen> {
   String _fmt(dynamic v) {
     if (v == null) return '—';
     final dt = DateTime.tryParse(v.toString());
-    if (dt != null) return DateFormat('dd MMM yyyy, hh:mm a').format(dt.toLocal());
+    // Visitor-facing public pass — never include seconds.
+    if (dt != null) return DateFormat('dd MMM yyyy, $kVisitorFacingTimePattern').format(dt.toLocal());
     return v.toString();
   }
 

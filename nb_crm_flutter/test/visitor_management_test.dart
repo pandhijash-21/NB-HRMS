@@ -1,8 +1,72 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
+bool isVisitorPublicPath(String path) {
+  return path.startsWith('/visitor-scanner') || path.startsWith('/visitor-pass');
+}
+
 void main() {
   group('Visitor Management Models & Logic Tests', () {
+    test('Expected Pass brand badge uses requested NB Infra Projets LTD text', () {
+      expect(kVisitorPassBrandBadge, 'NB Infra Projets LTD');
+      expect(kVisitorPassBrandBadge.toUpperCase(), contains('NB INFRA PROJETS LTD'));
+      expect(kVisitorPassBrandBadge.length, greaterThan('NB GROUP'.length));
+    });
+
+    test('Public visitor scanner/pass paths are recognized without login', () {
+      expect(
+        isVisitorPublicPath(
+          '/visitor-scanner/c3c1415ccec8b1f3b4f4878eb0ef6c18029b94ccc2ec0cd0',
+        ),
+        isTrue,
+      );
+      expect(isVisitorPublicPath('/visitor-pass/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), isTrue);
+      expect(isVisitorPublicPath('/visitors'), isFalse);
+      expect(isVisitorPublicPath('/login'), isFalse);
+      expect(isVisitorPublicPath('/crm/visitor-desk'), isFalse);
+    });
+
+    test('Staff times include seconds; visitor-facing times do not', () {
+      expect(kVisitorStaffTimePattern, 'hh:mm:ss a');
+      expect(kVisitorFacingTimePattern, 'hh:mm a');
+      expect(kVisitorStaffTimePattern.contains('ss'), isTrue);
+      expect(kVisitorFacingTimePattern.contains('ss'), isFalse);
+    });
+
+    test('Building assignment is required before check-in/out', () {
+      expect(visitorHasBuildingAssigned(buildingId: null, buildingName: null), isFalse);
+      expect(visitorHasBuildingAssigned(buildingId: '', buildingName: '—'), isFalse);
+      expect(visitorHasBuildingAssigned(buildingId: 'bldg-1', buildingName: null), isTrue);
+      expect(visitorHasBuildingAssigned(buildingId: null, buildingName: 'HQ'), isTrue);
+      expect(kVisitorBuildingRequiredMessage, 'Add a building before checking in/out');
+
+      final noBuilding = VisitorLog.fromJson({
+        'id': 'vis-nb',
+        'visitorName': 'No Building',
+        'phoneNumber': '9000000000',
+        'visitorType': 'CLIENT',
+        'purpose': 'MEETING',
+        'hostEmployeeId': 1,
+        'status': 'CHECKED_IN',
+        'checkInTime': DateTime.now().toIso8601String(),
+      });
+      expect(noBuilding.hasBuildingAssigned, isFalse);
+
+      final withBuilding = VisitorLog.fromJson({
+        'id': 'vis-b',
+        'visitorName': 'With Building',
+        'phoneNumber': '9000000001',
+        'visitorType': 'CLIENT',
+        'purpose': 'MEETING',
+        'hostEmployeeId': 1,
+        'status': 'CHECKED_IN',
+        'checkInTime': DateTime.now().toIso8601String(),
+        'buildingId': 'b1',
+        'buildingName': 'Front Desk',
+      });
+      expect(withBuilding.hasBuildingAssigned, isTrue);
+    });
+
     test('VisitorLog parsing and stay duration calculation', () {
       final now = DateTime.now();
       final oneHourAgo = now.subtract(const Duration(minutes: 75));

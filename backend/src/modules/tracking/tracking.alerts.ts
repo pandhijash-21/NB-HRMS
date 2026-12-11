@@ -1,8 +1,5 @@
-import { env } from '../../config/env';
 import { sseService } from '../events/sse.service';
 import { getRedisClient } from '../../config/redis';
-import nodemailer from 'nodemailer';
-import { resolveAdminNotificationEmails } from '../../utils/adminRecipients';
 
 const ALERTS_KEY = 'admin:location_alerts';
 const ACTIVE_ALERTS_KEY = 'admin:location_alerts_active';
@@ -29,43 +26,6 @@ export type LocationUnavailableAlert = {
   resolvedAt?: string | null;
   active?: boolean;
 };
-
-function createTransport() {
-  if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) return null;
-  return nodemailer.createTransport({
-    host: env.SMTP_HOST,
-    port: env.SMTP_PORT,
-    secure: env.SMTP_SECURE ?? false,
-    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
-  });
-}
-
-let _t: ReturnType<typeof nodemailer.createTransport> | null = null;
-function getTransport() {
-  if (!_t) _t = createTransport();
-  return _t;
-}
-
-function formatDuration(seconds: number) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m`;
-  return `${seconds}s`;
-}
-
-function formatLocal(iso: string | null) {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-  } catch {
-    return iso;
-  }
-}
-
-async function resolveAdminEmails(): Promise<string[]> {
-  return resolveAdminNotificationEmails();
-}
 
 export async function pushRecentAlert(alert: LocationUnavailableAlert) {
   try {
@@ -125,53 +85,11 @@ export async function resolveLocationAlert(employeeId: number): Promise<Location
   }
 }
 
+/**
+ * Record a location-unavailable alert for admins (Redis + live SSE).
+ * Email is intentionally not sent — Tracking Hub / in-app alerts are enough.
+ */
 export async function notifyAdminsLocationUnavailable(alert: LocationUnavailableAlert) {
   await pushRecentAlert(alert);
-
   sseService.toAdmins('location_unavailable', alert);
-
-  const emails = await resolveAdminEmails();
-  const t = getTransport();
-  if (!t || emails.length === 0) return;
-
-  const mapsLink =
-    alert.lastKnownLatitude != null && alert.lastKnownLongitude != null
-      ? `https://www.google.com/maps?q=${alert.lastKnownLatitude},${alert.lastKnownLongitude}`
-      : null;
-
-  const html = `
-    <h2>Live location unavailable</h2>
-    <p>An employee stopped reporting GPS while on duty (between punch-in and punch-out).</p>
-    <table cellpadding="6" style="border-collapse:collapse">
-      <tr><td><strong>Employee</strong></td><td>${alert.fullName}</td></tr>
-      <tr><td><strong>Employee ID</strong></td><td>${alert.employeeId}</td></tr>
-      <tr><td><strong>Code</strong></td><td>${alert.employeeCode ?? '—'}</td></tr>
-      <tr><td><strong>Designation</strong></td><td>${alert.designation ?? '—'}</td></tr>
-      <tr><td><strong>Department</strong></td><td>${alert.department ?? '—'}</td></tr>
-      <tr><td><strong>Punch in</strong></td><td>${formatLocal(alert.punchIn)}</td></tr>
-      <tr><td><strong>Punch out</strong></td><td>${formatLocal(alert.punchOut)}</td></tr>
-      <tr><td><strong>Unavailable since</strong></td><td>${formatLocal(alert.unavailableSince)}</td></tr>
-      <tr><td><strong>Duration so far</strong></td><td>${formatDuration(alert.durationSeconds)}</td></tr>
-      <tr><td><strong>Reason</strong></td><td>${(alert.reason ?? 'NO_LOCATION_PING').replace(/_/g, ' ')}</td></tr>
-      <tr><td><strong>Confidence</strong></td><td>${alert.confidence ?? '—'}</td></tr>
-      <tr><td><strong>Last known location</strong></td><td>${
-        mapsLink
-          ? `<a href="${mapsLink}">${alert.lastKnownLatitude}, ${alert.lastKnownLongitude}</a>`
-          : 'Unknown'
-      }</td></tr>
-      <tr><td><strong>Last ping</strong></td><td>${formatLocal(alert.lastKnownAt)}</td></tr>
-    </table>
-    <p><a href="${env.FRONTEND_URL}/admin/tracking-hub">Open Tracking Hub</a></p>
-  `;
-
-  try {
-    await t.sendMail({
-      from: `"HRMS Tracking" <${env.SMTP_FROM ?? env.SMTP_USER}>`,
-      to: emails.join(', '),
-      subject: `Location unavailable — ${alert.fullName} (#${alert.employeeId})`,
-      html,
-    });
-  } catch (err) {
-    console.warn('[tracking-alert] email failed', err);
-  }
 }

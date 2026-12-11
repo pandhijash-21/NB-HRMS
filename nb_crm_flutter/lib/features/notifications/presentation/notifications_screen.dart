@@ -9,6 +9,7 @@ import '../../../core/network/dio_client.dart';
 import '../../auth/domain/permissions.dart';
 import '../../auth/presentation/bloc/auth_bloc.dart';
 import '../../collaboration/presentation/app_notifications.dart';
+import '../../../core/push/os_permission_ux.dart';
 import '../data/notifications_repository.dart';
 import 'notification_prefs_sheet.dart';
 
@@ -166,6 +167,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             vertical: 16,
           ),
           children: [
+            const OsNotifyPermissionBanner(),
+            const SizedBox(height: 8),
             if (canSend) ...[
               Card(
                 child: Padding(

@@ -67,6 +67,7 @@ function pushLive(userId: string | null | undefined, payload: {
     persist: true,
     socket: true,
     push: true,
+    skipPermissionFilter: true,
   });
 }
 

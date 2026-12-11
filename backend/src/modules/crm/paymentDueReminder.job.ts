@@ -46,6 +46,7 @@ async function notifyAssignee(userId: string, title: string, body: string, leadI
     persist: true,
     socket: true,
     push: true,
+        skipPermissionFilter: true,
     pushBody: 'A payment installment is due soon',
     id: `payment:${leadId}:${title}`,
   });

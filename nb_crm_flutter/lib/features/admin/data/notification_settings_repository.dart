@@ -1,0 +1,58 @@
+import '../../../core/network/dio_client.dart';
+
+class NotificationSettingsRepository {
+  NotificationSettingsRepository({required DioClient dioClient}) : _dio = dioClient;
+
+  final DioClient _dio;
+
+  Future<List<Map<String, dynamic>>> list() async {
+    final data = await _dio.getEnvelope<Object?>(
+      'admin/notification-settings',
+      parse: (raw) => raw,
+    );
+    if (data is! List) return const [];
+    return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>> updateChannels(
+    String key, {
+    bool? enabledInbox,
+    bool? enabledPush,
+    bool? enabledEmail,
+  }) {
+    return _dio.patchEnvelope<Map<String, dynamic>>(
+      'admin/notification-settings/$key',
+      data: {
+        if (enabledInbox != null) 'enabledInbox': enabledInbox,
+        if (enabledPush != null) 'enabledPush': enabledPush,
+        if (enabledEmail != null) 'enabledEmail': enabledEmail,
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
+  Future<Map<String, dynamic>> addRecipient(String key, {required String kind, required String value}) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'admin/notification-settings/$key/recipients',
+      data: {'kind': kind, 'value': value},
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
+  Future<void> removeRecipient(String key, String recipientId) async {
+    await _dio.deleteEnvelope<Map<String, dynamic>>(
+      'admin/notification-settings/$key/recipients/$recipientId',
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> audits({int limit = 40}) async {
+    final data = await _dio.getEnvelope<Object?>(
+      'admin/notification-settings/audits',
+      queryParameters: {'limit': limit},
+      parse: (raw) => raw,
+    );
+    if (data is! List) return const [];
+    return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+}

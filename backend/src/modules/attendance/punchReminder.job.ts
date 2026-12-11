@@ -79,6 +79,7 @@ async function notify(userId: string, kind: string, title: string, body: string)
     persist: true,
     socket: true,
     push: true,
+        skipPermissionFilter: true,
     id: `${kind}:${userId}`,
   });
 }

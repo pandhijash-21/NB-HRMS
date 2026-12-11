@@ -6,6 +6,8 @@ import { pushPreferencesService } from './pushPreferences.service';
 import { getVapidPublicKey } from './senders/webPush.sender';
 import { pushChannelStatus } from './senders/dispatch';
 import { PUSH_MODULES } from './pushKinds';
+import { checkRateLimit } from './rateLimit';
+import { prisma } from '../../config/prisma';
 
 export const pushRouter = Router();
 
@@ -32,6 +34,11 @@ pushRouter.get('/endpoints', requireAuth, async (req: Request, res: Response) =>
 
 pushRouter.post('/endpoints', requireAuth, async (req: Request, res: Response) => {
   try {
+    const rl = checkRateLimit(`push-reg:${req.user!.id}`, 20, 60_000);
+    if (!rl.ok) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      return res.status(429).json(fail('Too many endpoint registrations. Try again shortly.'));
+    }
     const data = await pushEndpointsService.register(req.user!.id, {
       channel: String(req.body?.channel ?? ''),
       endpoint: String(req.body?.endpoint ?? ''),
@@ -43,7 +50,7 @@ pushRouter.post('/endpoints', requireAuth, async (req: Request, res: Response) =
     });
     return res.json(ok(data));
   } catch (e: unknown) {
-    const status = (e as { status?: number })?.status === 400 ? 400 : 400;
+    const status = (e as { status?: number })?.status ?? 400;
     return res.status(status).json(fail(e instanceof Error ? e.message : 'Register failed'));
   }
 });
@@ -53,7 +60,7 @@ pushRouter.delete('/endpoints/:id', requireAuth, async (req: Request, res: Respo
     const data = await pushEndpointsService.revokeEndpoint(req.user!.id, String(req.params.id));
     return res.json(ok(data));
   } catch (e: unknown) {
-    const status = (e as { status?: number })?.status === 404 ? 404 : 400;
+    const status = (e as { status?: number })?.status ?? 400;
     return res.status(status).json(fail(e instanceof Error ? e.message : 'Revoke failed'));
   }
 });
@@ -87,7 +94,7 @@ pushRouter.put('/preferences', requireAuth, async (req: Request, res: Response) 
     });
     return res.json(ok(data));
   } catch (e: unknown) {
-    const status = (e as { status?: number })?.status === 400 ? 400 : 400;
+    const status = (e as { status?: number })?.status ?? 400;
     return res.status(status).json(fail(e instanceof Error ? e.message : 'Update failed'));
   }
 });
@@ -97,7 +104,10 @@ pushRouter.get('/catch-up', requireAuth, async (req: Request, res: Response) => 
   try {
     const sinceRaw = req.query.since ? String(req.query.since) : null;
     const since = sinceRaw ? new Date(sinceRaw) : new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const rows = await (await import('../../config/prisma')).prisma.userNotification.findMany({
+    if (Number.isNaN(since.getTime())) {
+      return res.status(400).json(fail('Invalid since timestamp'));
+    }
+    const rows = await prisma.userNotification.findMany({
       where: {
         userId: req.user!.id,
         createdAt: { gt: since },
@@ -114,7 +124,17 @@ pushRouter.get('/catch-up', requireAuth, async (req: Request, res: Response) => 
         createdAt: true,
       },
     });
-    return res.json(ok({ items: rows, serverTime: new Date().toISOString() }));
+    // Never leak CRM phone numbers on catch-up → OS local notifications
+    const items = rows.map((r) => {
+      if (String(r.kind).toLowerCase().startsWith('crm')) {
+        return { ...r, body: 'A new lead requires your attention' };
+      }
+      if (String(r.kind).toLowerCase().includes('payment')) {
+        return { ...r, body: 'A payment installment is due soon' };
+      }
+      return r;
+    });
+    return res.json(ok({ items, serverTime: new Date().toISOString() }));
   } catch (e: unknown) {
     return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
   }

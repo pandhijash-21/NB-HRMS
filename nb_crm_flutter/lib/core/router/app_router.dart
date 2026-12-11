@@ -39,6 +39,7 @@ import '../../features/tracking_hub/presentation/screens/tracking_hub_employee_d
 import '../../features/admin/presentation/screens/admin_trips_screen.dart';
 import '../../features/admin/presentation/screens/admin_trip_replay_screen.dart';
 import '../../features/admin/presentation/screens/admin_audit_stub_screen.dart';
+import '../../features/admin/presentation/screens/admin_notification_settings_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/org/presentation/screens/institutes_screen.dart';
 import '../../features/org/presentation/screens/institute_detail_screen.dart';
@@ -448,6 +449,9 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               next = '/access-denied?module=Roles';
             } else if (loc.startsWith('/admin/users') && !Permissions.canManageUsers(perms, role)) {
               next = '/access-denied?module=Users';
+            } else if (loc.startsWith('/admin/configurations/notifications') &&
+                !Permissions.canManageNotificationAdmin(perms, role)) {
+              next = '/access-denied?module=Notification%20Admin';
             } else if (loc.startsWith('/repository') && !Permissions.canReadRepository(perms, role)) {
               next = '/access-denied?module=Repository';
             } else if (loc.startsWith('/recruitment') && !Permissions.canReadRecruitment(perms, role)) {
@@ -1227,6 +1231,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/admin/configurations/letters',
             builder: (context, state) => const AdminLettersConfigScreen(),
+          ),
+          GoRoute(
+            path: '/admin/configurations/notifications',
+            builder: (context, state) => const AdminNotificationSettingsScreen(),
           ),
           GoRoute(
             path: '/admin/storage',

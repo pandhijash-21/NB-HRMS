@@ -31,6 +31,11 @@ const {
   startPushScheduledWorker,
   ensurePushRepeatableJobs,
 } = require('./jobs/push/pushSchedulers') as typeof import('./jobs/push/pushSchedulers');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const {
+  startPushPruneWorker,
+  ensurePushPruneRepeatable,
+} = require('./jobs/push/pushPrune.worker') as typeof import('./jobs/push/pushPrune.worker');
 
 async function start() {
   let redisReady = false;
@@ -182,10 +187,12 @@ async function start() {
       startAttendanceSyncWorker();
       startPushDispatchWorker();
       startPushScheduledWorker();
+      startPushPruneWorker();
       await ensureLeaveRepeatableJobs();
       await ensureAttendanceRepeatableJobs();
       try {
         await ensurePushRepeatableJobs();
+        await ensurePushPruneRepeatable();
       } catch (err) {
         console.warn('Push repeatable jobs skipped:', err);
       }

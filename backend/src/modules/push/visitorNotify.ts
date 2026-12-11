@@ -41,6 +41,8 @@ export async function notifyVisitorHost(opts: {
     socket: true,
     push: true,
     id: `visitor:${opts.visitorId}:${opts.event}`,
+    catalogKey: 'visitor_host',
+    skipPermissionFilter: true,
   });
 
   // Schedule a reminder ~30 min before expected arrival (idempotent).

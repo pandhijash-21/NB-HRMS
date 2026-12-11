@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/push/os_permission_ux.dart';
 import '../../../core/push/push_service.dart';
 
 /// Per-module OS push toggles + quiet hours (defaults 22:00–07:00 Asia/Kolkata).
@@ -119,6 +120,8 @@ class _NotificationPrefsSheetState extends ConsumerState<NotificationPrefsSheet>
                     'Quiet hours default 22:00–07:00 Asia/Kolkata. Visitor & call alerts still notify.',
                     style: theme.textTheme.bodySmall,
                   ),
+                  const SizedBox(height: 8),
+                  const OsNotifyPermissionBanner(),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
                     Text(_error!, style: TextStyle(color: theme.colorScheme.error)),

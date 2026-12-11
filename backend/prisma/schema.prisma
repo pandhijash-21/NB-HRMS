@@ -4453,6 +4453,63 @@ model NotificationPreference {
   @@map("notification_preferences")
 }
 
+/// Global catalog of notification / email types (admin console).
+model NotificationTypeSetting {
+  id            String   @id @default(uuid())
+  key           String   @unique
+  label         String
+  category      String
+  description   String?  @db.Text
+  enabledInbox  Boolean  @default(true) @map("enabled_inbox")
+  enabledPush   Boolean  @default(true) @map("enabled_push")
+  enabledEmail  Boolean  @default(true) @map("enabled_email")
+  /// Optional RBAC module key recipients must hold READ on (when fan-out filtered).
+  requiredModule String? @map("required_module")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  recipients NotificationTypeRecipient[]
+  audits     NotificationSettingsAudit[]
+
+  @@index([category, sortOrder])
+  @@map("notification_type_settings")
+}
+
+/// Extra recipients for a catalog type (email addresses, user ids, or role names).
+model NotificationTypeRecipient {
+  id        String   @id @default(uuid())
+  settingId String   @map("setting_id")
+  /// email | user | role
+  kind      String
+  value     String
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String?  @map("created_by")
+
+  setting NotificationTypeSetting @relation(fields: [settingId], references: [id], onDelete: Cascade)
+
+  @@unique([settingId, kind, value])
+  @@index([settingId])
+  @@map("notification_type_recipients")
+}
+
+model NotificationSettingsAudit {
+  id          String   @id @default(uuid())
+  settingId   String?  @map("setting_id")
+  settingKey  String   @map("setting_key")
+  actorUserId String   @map("actor_user_id")
+  action      String
+  beforeJson  Json?    @map("before_json")
+  afterJson   Json?    @map("after_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  setting NotificationTypeSetting? @relation(fields: [settingId], references: [id], onDelete: SetNull)
+
+  @@index([settingKey, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("notification_settings_audits")
+}
+
 /// Tracking Hub key/value settings (e.g. trip_retention_days).
 model TrackingSetting {
   id          String   @id @default(uuid())

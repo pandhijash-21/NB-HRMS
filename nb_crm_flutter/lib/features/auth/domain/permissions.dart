@@ -111,6 +111,19 @@ class Permissions {
         hasPermission(perms, 'PERSONAL_INFO', 'WRITE');
   }
 
+  static bool canManageNotificationAdmin(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    return hasPermission(perms, 'NOTIFICATION_ADMIN', 'READ') ||
+        hasPermission(perms, 'NOTIFICATION_ADMIN', 'WRITE') ||
+        hasFeatureOrParent(perms, 'NOTIFICATION_ADMIN', 'FIELD_MGMT', 'READ');
+  }
+
+  static bool canWriteNotificationAdmin(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    return hasPermission(perms, 'NOTIFICATION_ADMIN', 'WRITE') ||
+        hasFeatureOrParent(perms, 'NOTIFICATION_ADMIN', 'FIELD_MGMT', 'WRITE');
+  }
+
   static bool canApproveLeave(PermissionMap? perms) {
     return hasFeatureOrParent(perms, 'LEAVE_APPROVE', 'LEAVE', 'APPROVE') ||
         hasFeatureOrParent(perms, 'LEAVE_APPROVE', 'LEAVE', 'WRITE');

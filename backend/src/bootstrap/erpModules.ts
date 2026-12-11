@@ -369,6 +369,13 @@ export const SYSTEM_SUBMODULES: SystemSubmoduleDef[] = [
     sortOrder: 28,
   },
   {
+    key: 'NOTIFICATION_ADMIN',
+    name: 'Notifications & Email Catalog',
+    description: 'Manage global notification/email toggles and alert recipients',
+    category: 'HRMS',
+    sortOrder: 28,
+  },
+  {
     key: 'REPOSITORY',
     name: 'Company Repository',
     description: 'Shared company handbook, HR policies, code of conduct, and downloadable assets',

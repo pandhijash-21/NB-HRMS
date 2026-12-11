@@ -74,10 +74,11 @@ export function startPushScheduledWorker() {
 
 /** Daily Asia/Kolkata repeatables for catch-up style reminders (opt-in kinds). */
 export async function ensurePushRepeatableJobs() {
-  // Clear prior repeatables for this queue name pattern then re-add.
+  // Only remove our known repeatable keys (do not wipe delayed visitor jobs).
   const existing = await pushScheduledQueue.getRepeatableJobs();
   for (const r of existing) {
-    if (r.id?.startsWith('push-repeat:') || r.name === 'scheduled') {
+    const id = String(r.id || r.name || '');
+    if (id.startsWith('push-repeat:')) {
       try {
         await pushScheduledQueue.removeRepeatableByKey(r.key);
       } catch (_) {}
@@ -90,7 +91,7 @@ export async function ensurePushRepeatableJobs() {
     {
       idempotencyKey: 'push-repeat:approvals-pending-daily',
       type: 'approvals_pending',
-      userIds: [], // resolved in worker wrapper below via dedicated processor
+      userIds: [],
       title: 'Approvals pending',
       body: 'You have leave or purchase items waiting for review',
       kind: 'leave',

@@ -113,6 +113,14 @@ class _ConfigurationsHubScreenState extends State<ConfigurationsHubScreen> {
           color: const Color(0xFF7c3aed),
           onTap: () => context.go('/admin/storage'),
         ),
+      if (Permissions.canManageNotificationAdmin(authState.permissions, role))
+        ConfigSquareItem(
+          icon: Icons.notifications_active_outlined,
+          title: 'Notifications & Emails',
+          subtitle: 'Catalog & recipients',
+          color: const Color(0xFF0f766e),
+          onTap: () => context.go('/admin/configurations/notifications'),
+        ),
     ].where((t) => _matches(q, [t.title, t.subtitle])).toList();
 
     return Scaffold(

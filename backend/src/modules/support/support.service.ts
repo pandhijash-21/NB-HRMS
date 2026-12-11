@@ -59,6 +59,8 @@ async function notifyUsers(
     persist: true,
     socket: true,
     push: true,
+    catalogKey: 'support_lifecycle',
+    skipPermissionFilter: true,
   });
 }
 

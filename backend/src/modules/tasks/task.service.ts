@@ -226,6 +226,7 @@ export const taskService = {
         persist: true,
         socket: true,
         push: true,
+        skipPermissionFilter: true,
         id: created.id,
       });
     } catch (_) {}

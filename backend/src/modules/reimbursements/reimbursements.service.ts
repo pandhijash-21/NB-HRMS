@@ -252,6 +252,7 @@ async function notifyApprover(params: {
     persist: true,
     socket: true,
     push: true,
+        skipPermissionFilter: true,
   });
 }
 

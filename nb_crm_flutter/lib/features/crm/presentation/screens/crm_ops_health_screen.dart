@@ -21,6 +21,11 @@ class _CrmOpsHealthScreenState extends State<CrmOpsHealthScreen> {
   String? _error;
   Map<String, dynamic> _data = {};
 
+  final _poSealNumberCtrl = TextEditingController();
+  final _poSealCodeCtrl = TextEditingController();
+  bool _verifyingSeal = false;
+  Map<String, dynamic>? _sealResult;
+
   bool _isOpsAdmin(String? role) {
     if (Permissions.isAdmin(role)) return true;
     final r = (role ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
@@ -31,6 +36,45 @@ class _CrmOpsHealthScreenState extends State<CrmOpsHealthScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _poSealNumberCtrl.dispose();
+    _poSealCodeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verifyPoSeal() async {
+    final po = _poSealNumberCtrl.text.trim();
+    final code = _poSealCodeCtrl.text.trim();
+    if (po.isEmpty || code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter PO number and Doc control code')),
+      );
+      return;
+    }
+    setState(() {
+      _verifyingSeal = true;
+      _sealResult = null;
+    });
+    try {
+      final result = await context.read<CrmRepository>().verifyPoDocSeal(
+            poNumber: po,
+            controlCode: code,
+          );
+      if (!mounted) return;
+      setState(() {
+        _sealResult = result;
+        _verifyingSeal = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _verifyingSeal = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   Future<void> _refresh() async {
@@ -216,6 +260,100 @@ class _CrmOpsHealthScreenState extends State<CrmOpsHealthScreen> {
                               ),
                             );
                           }),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _section(
+                    cardBg,
+                    border,
+                    title: 'PO authenticity (Doc control)',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Quiet seal on system-printed POs (footer + file Properties). '
+                          'IT-only — use this to spot lookalike / manually forged documents.',
+                          style: TextStyle(fontSize: 12, color: muted),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _poSealNumberCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'PO number',
+                                  hintText: 'e.g. NBLT/PO/1001/12-2026-27',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _poSealCodeCtrl,
+                                textCapitalization: TextCapitalization.characters,
+                                decoration: const InputDecoration(
+                                  labelText: 'Doc control',
+                                  hintText: 'A7K2-9M3Q',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilledButton.icon(
+                            onPressed: _verifyingSeal ? null : _verifyPoSeal,
+                            icon: _verifyingSeal
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.verified_outlined, size: 18),
+                            label: Text(_verifyingSeal ? 'Checking…' : 'Verify'),
+                          ),
+                        ),
+                        if (_sealResult != null) ...[
+                          const SizedBox(height: 12),
+                          Builder(
+                            builder: (context) {
+                              final valid = _sealResult!['valid'] == true;
+                              final message = _sealResult!['message']?.toString() ?? '';
+                              return Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: (valid ? Colors.green : Colors.red).withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: valid ? Colors.green.shade700 : Colors.red.shade700,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      valid ? 'Authentic' : 'Not authentic',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: valid ? Colors.green.shade800 : Colors.red.shade800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(message),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ],
                     ),
                   ),

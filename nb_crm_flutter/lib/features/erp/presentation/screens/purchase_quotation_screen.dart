@@ -600,7 +600,11 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
     _ctrls = {
       for (final l in widget.purchaseRequest.lines)
         if (l.id != null)
-          l.id!: TextEditingController(text: l.vendorRemark ?? ''),
+          l.id!: TextEditingController(
+            text: (l.vendorRemark?.trim().isNotEmpty ?? false)
+                ? l.vendorRemark!
+                : (l.remark ?? ''),
+          ),
     };
   }
 
@@ -680,7 +684,7 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'These remarks are shown to agencies on the quotation portal (e.g. Any ISI brand).',
+                    'PR remarks are shown to agencies. Edit below to refine what appears on the portal link.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 10),
@@ -689,6 +693,13 @@ class _VendorLineRemarksCardState extends State<_VendorLineRemarksCard> {
                       '${l.itemName} · Qty ${l.qty}${l.unitCode != null ? ' ${l.unitCode}' : ''}',
                       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                     ),
+                    if ((l.remark ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'From PR: ${l.remark!.trim()}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     TextField(
                       controller: _ctrls[l.id!],
@@ -1108,8 +1119,8 @@ class _ComparisonTab extends StatelessWidget {
     final lineMeta = <String, ({String name, String qty, String? remark})>{};
     final prRemarkById = {
       for (final l in sheet.purchaseRequest.lines)
-        if (l.id != null && (l.vendorRemark?.trim().isNotEmpty ?? false))
-          l.id!: l.vendorRemark!.trim(),
+        if (l.id != null && (l.displayRemark?.isNotEmpty ?? false))
+          l.id!: l.displayRemark!,
     };
     for (final q in quotes) {
       for (final l in q.lines) {
@@ -1883,7 +1894,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                             final prLine = widget.purchaseRequest.lines
                                 .where((l) => l.id == _lines[i].purchaseRequestLineId)
                                 .firstOrNull;
-                            final remark = prLine?.vendorRemark?.trim();
+                            final remark = prLine?.displayRemark;
                             if (remark == null || remark.isEmpty) return const SizedBox.shrink();
                             return Padding(
                               padding: const EdgeInsets.only(top: 4),

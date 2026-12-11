@@ -14,6 +14,12 @@ import { quotationService } from './quotation.service';
 import { emitErpUpdate } from '../collaboration/socket';
 import { formatDisplayDate, resolveFinancialYear } from './purchase-numbering';
 import { allocateNextPrNumber } from './purchase-sequence';
+import {
+  normalizeControlCode,
+  sealPurchaseOrder,
+  verifyPurchaseOrderSeal,
+} from './purchase-doc-seal';
+import { computePoCommercialTotals } from './purchase.export';
 
 const str = (v: unknown) => {
   if (v == null) return null;
@@ -382,6 +388,125 @@ export const purchaseService = {
       projectNo: r.projectNo,
       docSequenceStart: r.docSequenceStart ?? 1,
     }));
+  },
+
+  /**
+   * Verify a printed PO "Doc control" code against the live system PO.
+   * Missing / unknown PO number ⇒ not authentic (cannot be a system-generated doc).
+   */
+  async verifyPoDocSeal(body: Record<string, unknown>) {
+    const controlCode = str(body.controlCode) || str(body.docControl) || '';
+    if (!controlCode) throw new Error('Doc control code is required');
+
+    const poNumber = str(body.poNumber) || str(body.docNumber) || '';
+    if (!poNumber) throw new Error('PO number is required');
+
+    const normalizedCode = normalizeControlCode(controlCode);
+
+    const po = await prisma.erpPurchaseOrder.findFirst({
+      where: { poNumber: { equals: poNumber, mode: 'insensitive' } },
+      include: {
+        quotation: true,
+        items: true,
+        vendor: { select: { name: true } },
+      },
+    });
+
+    if (!po) {
+      return {
+        valid: false,
+        source: 'SYSTEM' as const,
+        purchaseOrderId: null,
+        poNumber,
+        controlCode: normalizedCode,
+        message: 'Not authentic — no such Purchase Order in the system.',
+      };
+    }
+
+    const vendorName = po.vendor?.name || po.vendorName || '';
+    const q = po.quotation;
+    const lineSubtotal = po.items.reduce((s, it) => {
+      const amt =
+        it.amount != null
+          ? Number(it.amount)
+          : Number(it.orderedQty || 0) * Number(it.rate || 0);
+      return s + amt;
+    }, 0);
+    const totals = computePoCommercialTotals({
+      subtotal: lineSubtotal,
+      gstMode: q?.gstMode,
+      gstTaxType: q?.gstTaxType,
+      cgstRate: Number(q?.cgstRate ?? po.cgstRate ?? 9),
+      sgstRate: Number(q?.sgstRate ?? po.sgstRate ?? 9),
+      igstRate: Number(q?.igstRate ?? 0),
+      freightMode: q?.freightMode,
+      freightAmount: q?.freightAmount != null ? Number(q.freightAmount) : 0,
+      freightGstApplicable: Boolean(q?.freightGstApplicable),
+    });
+
+    const check = verifyPurchaseOrderSeal(
+      {
+        poNumber: po.poNumber,
+        orderDate: po.orderDate,
+        vendorName,
+        grandTotal: totals.grand,
+      },
+      controlCode,
+    );
+
+    return {
+      valid: check.valid,
+      source: 'SYSTEM' as const,
+      purchaseOrderId: po.id,
+      poNumber: po.poNumber,
+      controlCode: check.controlCode,
+      ...(check.valid
+        ? {
+            expectedControlCode: check.expectedControlCode,
+            message: 'Authentic — matches a system Purchase Order.',
+          }
+        : {
+            message: 'Not authentic — control code does not match this system PO.',
+          }),
+    };
+  },
+
+  /** Recompute the control code for a known system PO (admin helper). */
+  async previewPoDocSeal(poId: string) {
+    const input = await this.buildPoExportInput(poId);
+    const vendorName =
+      input.vendor?.name || input.po.vendorName || input.quotation?.vendorName || '';
+    const lineSubtotal = input.items.reduce((s, it) => {
+      const amt =
+        it.amount != null
+          ? Number(it.amount)
+          : Number(it.orderedQty || 0) * Number(it.rate || 0);
+      return s + amt;
+    }, 0);
+    const q = input.quotation;
+    const totals = computePoCommercialTotals({
+      subtotal: lineSubtotal,
+      gstMode: q?.gstMode,
+      gstTaxType: q?.gstTaxType,
+      cgstRate: Number(q?.cgstRate ?? input.po.cgstRate ?? 9),
+      sgstRate: Number(q?.sgstRate ?? input.po.sgstRate ?? 9),
+      igstRate: Number(q?.igstRate ?? 0),
+      freightMode: q?.freightMode,
+      freightAmount: q?.freightAmount,
+      freightGstApplicable: q?.freightGstApplicable,
+    });
+    const seal = sealPurchaseOrder({
+      poNumber: input.po.poNumber,
+      orderDate: input.po.orderDate,
+      vendorName,
+      grandTotal: totals.grand,
+    });
+    return {
+      poNumber: input.po.poNumber,
+      controlCode: seal.controlCode,
+      producerTag: seal.producerTag,
+      grandTotal: totals.grand,
+    };
   },
 
   async updateProjectSequenceStart(projectId: string, body: Record<string, unknown>) {
@@ -1040,14 +1165,31 @@ export const purchaseService = {
     ) {
       throw new Error('Only the assigned approver can approve this purchase request');
     }
-    const row = await prisma.erpPurchaseRequest.update({
-      where: { id },
-      data: {
-        status: 'APPROVED',
-        approvedAt: new Date(),
-        rejectionReason: null,
-      },
-      include: prInclude,
+    const row = await prisma.$transaction(async (tx) => {
+      const updated = await tx.erpPurchaseRequest.update({
+        where: { id },
+        data: {
+          status: 'APPROVED',
+          approvedAt: new Date(),
+          rejectionReason: null,
+        },
+        include: prInclude,
+      });
+      // Seed portal/agency remarks from PR-creation remarks when not already set.
+      const linesNeedingSeed = updated.lines.filter(
+        (l) => !(l.vendorRemark ?? '').trim() && !!(l.remark ?? '').trim(),
+      );
+      for (const l of linesNeedingSeed) {
+        await tx.erpPurchaseRequestLine.update({
+          where: { id: l.id },
+          data: { vendorRemark: String(l.remark).trim() },
+        });
+      }
+      if (!linesNeedingSeed.length) return updated;
+      return tx.erpPurchaseRequest.findUniqueOrThrow({
+        where: { id },
+        include: prInclude,
+      });
     });
     emitErpUpdate({ module: 'purchase', id: row.id, action: 'approved' });
     try {

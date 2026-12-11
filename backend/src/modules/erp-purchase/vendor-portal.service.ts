@@ -39,6 +39,17 @@ function inviteLink(token: string) {
   return `${portalBaseUrl()}/vendor-quote/${token}`;
 }
 
+/** PR line remark from create + optional post-approval agency remark for portal. */
+function combinedLineRemark(
+  prRemark?: string | null,
+  vendorRemark?: string | null,
+): string | null {
+  const a = String(prRemark ?? '').trim();
+  const b = String(vendorRemark ?? '').trim();
+  if (a && b && a.toLowerCase() !== b.toLowerCase()) return `${a} · ${b}`;
+  return a || b || null;
+}
+
 function httpError(message: string, status = 400): Error & { status: number } {
   const err = new Error(message) as Error & { status: number };
   err.status = status;
@@ -282,8 +293,8 @@ export const vendorPortalService = {
         unitCode: l.unitCode,
         size: l.size,
         qty: Number(l.qty),
-        // Only post-approval vendor remarks — never PR brand / internal remark
-        remark: l.vendorRemark ?? null,
+        // PR-creation remark + optional post-approval agency remark
+        remark: combinedLineRemark(l.remark, l.vendorRemark),
       })),
     };
   },
@@ -422,8 +433,8 @@ export const vendorPortalService = {
         unitCode: l.unitCode,
         size: l.size,
         qty: Number(l.qty),
-        // Only post-approval vendor remarks — never PR brand / internal remark
-        remark: l.vendorRemark ?? null,
+        // PR-creation remark + optional post-approval agency remark
+        remark: combinedLineRemark(l.remark, l.vendorRemark),
       })),
       prNumber: invite.purchaseRequest.prNumber,
       projectName: invite.purchaseRequest.project?.name ?? null,

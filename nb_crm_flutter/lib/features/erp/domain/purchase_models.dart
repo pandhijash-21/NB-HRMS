@@ -101,6 +101,39 @@ class ErpProjectSequenceStart {
   }
 }
 
+class ErpPoDocSealVerifyResult {
+  const ErpPoDocSealVerifyResult({
+    required this.valid,
+    required this.source,
+    required this.poNumber,
+    required this.controlCode,
+    required this.message,
+    this.purchaseOrderId,
+    this.expectedControlCode,
+  });
+
+  final bool valid;
+  /// SYSTEM = matched a live PO in DB; MANUAL = checked entered fields only.
+  final String source;
+  final String poNumber;
+  final String controlCode;
+  final String message;
+  final String? purchaseOrderId;
+  final String? expectedControlCode;
+
+  factory ErpPoDocSealVerifyResult.fromJson(Map<String, dynamic> json) {
+    return ErpPoDocSealVerifyResult(
+      valid: json['valid'] == true,
+      source: json['source']?.toString() ?? 'MANUAL',
+      poNumber: json['poNumber']?.toString() ?? '',
+      controlCode: json['controlCode']?.toString() ?? '',
+      message: json['message']?.toString() ?? '',
+      purchaseOrderId: json['purchaseOrderId']?.toString(),
+      expectedControlCode: json['expectedControlCode']?.toString(),
+    );
+  }
+}
+
 class ErpPurchaseOrderDetail {
   const ErpPurchaseOrderDetail({
     required this.id,
@@ -241,6 +274,18 @@ class ErpPurchaseRequestLine {
   final String? remark;
   /// Post-approval remark shown to vendors on the portal.
   final String? vendorRemark;
+
+  /// PR remark and/or agency remark for display (approver / portal / CS).
+  String? get displayRemark {
+    final a = remark?.trim() ?? '';
+    final b = vendorRemark?.trim() ?? '';
+    if (a.isNotEmpty && b.isNotEmpty && a.toLowerCase() != b.toLowerCase()) {
+      return '$a · $b';
+    }
+    if (a.isNotEmpty) return a;
+    if (b.isNotEmpty) return b;
+    return null;
+  }
   final double? qtyAvailable;
   final double? qtyTotal;
   final double? qtyUsed;

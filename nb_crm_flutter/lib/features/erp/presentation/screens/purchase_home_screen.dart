@@ -403,6 +403,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                     ...pr.lines.map((line) {
                       final avail = line.qtyAvailable;
                       final unit = line.unitCode ?? '';
+                      final remark = (line.remark ?? '').trim();
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Column(
@@ -419,6 +420,18 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            if (remark.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Remark: $remark',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Theme.of(ctx).colorScheme.secondary,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       );

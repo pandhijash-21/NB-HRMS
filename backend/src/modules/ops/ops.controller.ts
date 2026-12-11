@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { ok, fail } from '../../utils/response';
 import { isAdminRole } from '../auth/permissions-map';
+import { purchaseService } from '../erp-purchase/purchase.service';
 import { opsService } from './ops.service';
 
 function assertOpsAccess(req: Request) {
@@ -60,6 +61,18 @@ export const opsController = {
       return res.json(ok(opsService.liveLogs(limit)));
     } catch (err: any) {
       return res.status(err?.status || 500).json(fail(err?.message || 'Live logs failed'));
+    }
+  },
+
+  /** IT/admin-only: verify printed PO Doc control seal. */
+  async verifyPoDocSeal(req: Request, res: Response) {
+    try {
+      assertOpsAccess(req);
+      return res.json(ok(await purchaseService.verifyPoDocSeal(req.body ?? {})));
+    } catch (err: any) {
+      return res
+        .status(err?.status || 400)
+        .json(fail(err?.message || 'PO seal verification failed'));
     }
   },
 };

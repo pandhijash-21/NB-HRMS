@@ -1099,7 +1099,7 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                                             controller: _lines[i].remarkCtrl,
                                             decoration: const InputDecoration(
                                               labelText: 'Remark (optional)',
-                                              hintText: 'Internal note — purchase can add vendor remarks after approval',
+                                              hintText: 'Shown to approver and on agency quotation link',
                                               border: OutlineInputBorder(),
                                             ),
                                           ),

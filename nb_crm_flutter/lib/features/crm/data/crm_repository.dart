@@ -1688,6 +1688,24 @@ class CrmRepository {
       },
     );
   }
+
+  /// IT/admin-only: verify printed PO Doc control seal.
+  Future<Map<String, dynamic>> verifyPoDocSeal({
+    required String poNumber,
+    required String controlCode,
+  }) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'ops/verify-po-doc-seal',
+      data: {
+        'poNumber': poNumber,
+        'controlCode': controlCode,
+      },
+      parse: (raw) {
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+        return <String, dynamic>{};
+      },
+    );
+  }
 }
 
 

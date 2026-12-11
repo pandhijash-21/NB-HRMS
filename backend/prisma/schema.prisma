@@ -3222,9 +3222,9 @@ model ErpPurchaseRequestLine {
   sizeCode         String? @map("size_code")
   size             String?
   qty              Decimal @db.Decimal(14, 4)
-  /// Internal / PR-creation note — not shown on vendor portal
+  /// Remark entered when creating the PR (shown to approver + agency portal).
   remark           String? @db.Text
-  /// Set after approval for vendors (portal + CS)
+  /// Optional post-approval refinement for vendors (portal + CS); merges with [remark].
   vendorRemark     String? @map("vendor_remark") @db.Text
   sortOrder        Int     @default(0) @map("sort_order")
 

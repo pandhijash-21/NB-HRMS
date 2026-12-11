@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import * as fs from 'fs';
 import * as path from 'path';
 import PDFDocument from 'pdfkit';
+import { sealPurchaseOrder } from './purchase-doc-seal';
 
 /** Default PO Terms & Conditions */
 export const DEFAULT_PO_TERMS: string[] = [
@@ -1046,9 +1047,21 @@ export async function buildPurchaseOrderXlsx(
         companyPan ? `PAN: ${companyPan}` : '',
       ].filter(Boolean);
 
+  const seal = sealPurchaseOrder({
+    poNumber: po.poNumber,
+    orderDate: po.orderDate,
+    vendorName,
+    grandTotal: grand,
+  });
+
   const wb = new ExcelJS.Workbook();
   wb.creator = companyName;
+  wb.lastModifiedBy = seal.producerTag;
+  wb.keywords = `ctrl:${seal.controlCode};fp:${seal.fingerprint}`;
+  wb.description = `Purchase Order ${po.poNumber}`;
+  wb.category = 'Purchase Order';
   wb.created = new Date();
+  wb.modified = new Date();
   const ws = wb.addWorksheet('Purchase Order', {
     pageSetup: {
       paperSize: 9,
@@ -1460,6 +1473,11 @@ export async function buildPurchaseOrderXlsx(
   ws.mergeCells(row, 7, row, 10);
   ws.getCell(row, 7).value = '________________________';
   ws.getCell(row, 7).alignment = { horizontal: 'right' };
+  row += 2;
+  ws.mergeCells(row, 1, row, 10);
+  ws.getCell(row, 1).value = `Doc control: ${seal.controlCode}`;
+  ws.getCell(row, 1).font = { size: 7, color: { argb: 'FF94A3B8' }, italic: true };
+  ws.getCell(row, 1).alignment = { horizontal: 'right' };
 
   const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   const safePo = po.poNumber.replace(/[^\w.-]+/g, '_');
@@ -1531,7 +1549,22 @@ export async function buildPurchaseOrderPdf(
         companyPan ? `PAN: ${companyPan}` : '',
       ].filter(Boolean);
 
+  const seal = sealPurchaseOrder({
+    poNumber: po.poNumber,
+    orderDate: po.orderDate,
+    vendorName,
+    grandTotal: grand,
+  });
+
   const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait', autoFirstPage: true });
+  doc.info = {
+    Title: `Purchase Order ${po.poNumber}`,
+    Author: companyName,
+    Subject: `PO ${po.poNumber}`,
+    Keywords: `ctrl:${seal.controlCode};fp:${seal.fingerprint}`,
+    Creator: companyName,
+    Producer: seal.producerTag,
+  };
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));
   const done = new Promise<Buffer>((resolve, reject) => {
@@ -1859,6 +1892,16 @@ export async function buildPurchaseOrderPdf(
     .text('________________________', left, sigY + 28, { width: contentW / 2 - 8 })
     .text('________________________', left + contentW / 2, sigY + 28, {
       width: contentW / 2,
+      align: 'right',
+    });
+
+  ensureSpace(22);
+  doc
+    .font('Helvetica-Oblique')
+    .fontSize(6.5)
+    .fillColor('#94A3B8')
+    .text(`Doc control: ${seal.controlCode}`, left, sigY + 48, {
+      width: contentW,
       align: 'right',
     });
 

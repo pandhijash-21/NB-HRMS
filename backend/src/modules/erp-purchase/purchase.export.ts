@@ -57,6 +57,37 @@ function money(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/**
+ * PDFKit Helvetica / WinAnsi cannot encode many Unicode chars (em dash, middle dot, etc.).
+ * Sanitize every string that goes into PDF text drawing.
+ */
+function pdfSafe(input: unknown): string {
+  return String(input ?? '')
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/\u2022/g, '*')
+    .replace(/\u00B7/g, ' - ')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00A0/g, ' ')
+    .replace(/₹/g, 'Rs.')
+    .replace(/[^\t\n\r\x20-\x7E]/g, '');
+}
+
+/** Wrap PDFKit so every measured/drawn string is WinAnsi-safe (prevents 400 on export). */
+function bindPdfSafeText(doc: InstanceType<typeof PDFDocument>) {
+  const originalText = doc.text.bind(doc);
+  const originalHeight = doc.heightOfString.bind(doc);
+  const originalWidth = doc.widthOfString.bind(doc);
+  (doc as { text: typeof doc.text }).text = ((text: unknown, ...args: unknown[]) => {
+    return (originalText as (...a: unknown[]) => unknown)(pdfSafe(text), ...args);
+  }) as typeof doc.text;
+  doc.heightOfString = ((text: string, options?: unknown) =>
+    originalHeight(pdfSafe(text), options as Parameters<typeof originalHeight>[1])) as typeof doc.heightOfString;
+  doc.widthOfString = ((text: string, options?: unknown) =>
+    originalWidth(pdfSafe(text), options as Parameters<typeof originalWidth>[1])) as typeof doc.widthOfString;
+}
+
 /** PO commercial totals — mirrors quotation freight + GST rules. */
 export function computePoCommercialTotals(input: {
   subtotal: number;
@@ -110,10 +141,10 @@ export function computePoCommercialTotals(input: {
     freightMode === 'INCLUSIVE'
       ? 'Freight: Inclusive (in item rates)'
       : gstOnFreight
-        ? `Freight (extra, GST excluded): ${freightAmount.toFixed(2)} — added to taxable, then GST applied`
-        : `Freight (extra, GST included): ${freightAmount.toFixed(2)} — added as-is to grand total`;
+        ? `Freight (extra, GST excluded): ${freightAmount.toFixed(2)} - added to taxable, then GST applied`
+        : `Freight (extra, GST included): ${freightAmount.toFixed(2)} - added as-is to grand total`;
 
-  /** Ordered money rows for PO Excel/PDF — always show freight when exclusive. */
+  /** Ordered money rows for PO Excel/PDF - always show freight when exclusive. */
   const totalRows: Array<{ label: string; value: number; emphasize?: boolean }> = [];
   if (gstOnFreight && freightAdd > 0) {
     totalRows.push({ label: 'Subtotal (freight excluded)', value: subtotal });
@@ -131,7 +162,7 @@ export function computePoCommercialTotals(input: {
     }
   }
   if (freightAdd > 0 && !gstOnFreight) {
-    totalRows.push({ label: 'Freight (extra, GST included — as-is)', value: freightAdd });
+    totalRows.push({ label: 'Freight (extra, GST included - as-is)', value: freightAdd });
   }
   totalRows.push({ label: 'Grand Total', value: grand, emphasize: true });
 
@@ -631,6 +662,7 @@ export async function buildComparisonSheetPdf(
   }
 
   const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
+  bindPdfSafeText(doc);
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));
   const done = new Promise<Buffer>((resolve, reject) => {
@@ -1557,14 +1589,16 @@ export async function buildPurchaseOrderPdf(
   });
 
   const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'portrait', autoFirstPage: true });
-  doc.info = {
+  bindPdfSafeText(doc);
+  // Merge — never replace doc.info (PDFKit needs CreationDate for XMP metadata on end).
+  Object.assign(doc.info, {
     Title: `Purchase Order ${po.poNumber}`,
     Author: companyName,
     Subject: `PO ${po.poNumber}`,
     Keywords: `ctrl:${seal.controlCode};fp:${seal.fingerprint}`,
     Creator: companyName,
     Producer: seal.producerTag,
-  };
+  });
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));
   const done = new Promise<Buffer>((resolve, reject) => {

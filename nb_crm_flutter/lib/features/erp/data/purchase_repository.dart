@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../../../core/network/api_envelope.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/realtime/app_event_bus.dart';
 import '../domain/purchase_models.dart';
@@ -10,6 +12,39 @@ class PurchaseRepository {
   const PurchaseRepository({required DioClient dioClient}) : _dio = dioClient;
 
   final DioClient _dio;
+
+  /// Binary exports return JSON error bodies as bytes on 4xx — surface the server message.
+  Never _throwExportError(Object error, String fallback) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      String? serverMsg;
+      if (data is List<int>) {
+        try {
+          final decoded = jsonDecode(utf8.decode(data));
+          if (decoded is Map) {
+            final err = decoded['error'] ?? decoded['message'];
+            if (err is String && err.trim().isNotEmpty) serverMsg = err.trim();
+          }
+        } catch (_) {}
+      } else if (data is Map) {
+        final err = data['error'] ?? data['message'];
+        if (err is String && err.trim().isNotEmpty) serverMsg = err.trim();
+      } else if (data is String && data.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(data);
+          if (decoded is Map) {
+            final err = decoded['error'] ?? decoded['message'];
+            if (err is String && err.trim().isNotEmpty) serverMsg = err.trim();
+          }
+        } catch (_) {
+          serverMsg = data.trim();
+        }
+      }
+      throw ApiException(serverMsg ?? fallback, statusCode: error.response?.statusCode);
+    }
+    if (error is ApiException) throw error;
+    throw ApiException('$error');
+  }
 
   Future<ErpPurchaseSettings> getSettings() {
     return _dio.getEnvelope(
@@ -331,19 +366,27 @@ class PurchaseRepository {
   }
 
   Future<Uint8List> exportComparisonExcel(String purchaseRequestId) async {
-    final response = await _dio.dio.get<List<int>>(
-      'erp/purchase/requests/$purchaseRequestId/comparison/export.xlsx',
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return Uint8List.fromList(response.data ?? const []);
+    try {
+      final response = await _dio.dio.get<List<int>>(
+        'erp/purchase/requests/$purchaseRequestId/comparison/export.xlsx',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(response.data ?? const []);
+    } catch (e) {
+      _throwExportError(e, 'Failed to export Comparison Sheet Excel');
+    }
   }
 
   Future<Uint8List> exportComparisonPdf(String purchaseRequestId) async {
-    final response = await _dio.dio.get<List<int>>(
-      'erp/purchase/requests/$purchaseRequestId/comparison/export.pdf',
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return Uint8List.fromList(response.data ?? const []);
+    try {
+      final response = await _dio.dio.get<List<int>>(
+        'erp/purchase/requests/$purchaseRequestId/comparison/export.pdf',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(response.data ?? const []);
+    } catch (e) {
+      _throwExportError(e, 'Failed to export Comparison Sheet PDF');
+    }
   }
 
   /// Approving manager creates an auto-approved PO with full vendor commercial details.
@@ -384,18 +427,26 @@ class PurchaseRepository {
   }
 
   Future<Uint8List> exportPurchaseOrderExcel(String purchaseOrderId) async {
-    final response = await _dio.dio.get<List<int>>(
-      'erp/purchase/orders/$purchaseOrderId/export.xlsx',
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return Uint8List.fromList(response.data ?? const []);
+    try {
+      final response = await _dio.dio.get<List<int>>(
+        'erp/purchase/orders/$purchaseOrderId/export.xlsx',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(response.data ?? const []);
+    } catch (e) {
+      _throwExportError(e, 'Failed to export Purchase Order Excel');
+    }
   }
 
   Future<Uint8List> exportPurchaseOrderPdf(String purchaseOrderId) async {
-    final response = await _dio.dio.get<List<int>>(
-      'erp/purchase/orders/$purchaseOrderId/export.pdf',
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return Uint8List.fromList(response.data ?? const []);
+    try {
+      final response = await _dio.dio.get<List<int>>(
+        'erp/purchase/orders/$purchaseOrderId/export.pdf',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(response.data ?? const []);
+    } catch (e) {
+      _throwExportError(e, 'Failed to export Purchase Order PDF');
+    }
   }
 }

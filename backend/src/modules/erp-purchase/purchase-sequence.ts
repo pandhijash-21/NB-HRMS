@@ -13,7 +13,7 @@ async function resolveProjectPurchaseCode(
 ) {
   const project = await db.erpProject.findUnique({
     where: { id: projectId },
-    select: { id: true, name: true, purchaseCode: true },
+    select: { id: true, name: true, purchaseCode: true, docSequenceStart: true },
   });
   if (!project) throw new Error('Project not found');
   const purchaseCode = String(project.purchaseCode || '')
@@ -25,6 +25,17 @@ async function resolveProjectPurchaseCode(
     );
   }
   return { project, purchaseCode };
+}
+
+/** Prefer project-level start; fall back to global settings default. */
+function resolveSequenceStart(
+  projectStart: number | null | undefined,
+  globalFallback: number | null | undefined,
+): number {
+  if (projectStart != null && Number.isFinite(Number(projectStart)) && Number(projectStart) >= 1) {
+    return normalizeStart(projectStart);
+  }
+  return normalizeStart(globalFallback);
 }
 
 function normalizeStart(startFrom?: number | null): number {
@@ -125,15 +136,18 @@ export async function previewNextPrNumber(
   docDate: Date,
   fyStartMonth: number,
   fyStartDay: number,
-  sequenceStart = 1,
+  /** Global default used only when the project has no start set. */
+  sequenceStartFallback = 1,
 ): Promise<{
   prNumber: string;
   poNumber: string;
   fy: FinancialYearInfo;
   sequence: number;
   purchaseCode: string;
+  sequenceStart: number;
 }> {
-  const { purchaseCode } = await resolveProjectPurchaseCode(projectId);
+  const { project, purchaseCode } = await resolveProjectPurchaseCode(projectId);
+  const sequenceStart = resolveSequenceStart(project.docSequenceStart, sequenceStartFallback);
   const fy = resolveFinancialYear(docDate, fyStartMonth, fyStartDay);
   const { sequence } = await peekNextSequence(
     prisma,
@@ -156,7 +170,7 @@ export async function previewNextPrNumber(
     date: docDate,
     fyCode: fy.code,
   });
-  return { prNumber, poNumber, fy, sequence, purchaseCode };
+  return { prNumber, poNumber, fy, sequence, purchaseCode, sequenceStart };
 }
 
 /**
@@ -169,9 +183,11 @@ export async function allocateNextPrNumber(
   docDate: Date,
   fyStartMonth: number,
   fyStartDay: number,
-  sequenceStart = 1,
+  /** Global default used only when the project has no start set. */
+  sequenceStartFallback = 1,
 ): Promise<{ prNumber: string; poNumber: string; fy: FinancialYearInfo; sequence: number }> {
-  const { purchaseCode } = await resolveProjectPurchaseCode(projectId, tx);
+  const { project, purchaseCode } = await resolveProjectPurchaseCode(projectId, tx);
+  const sequenceStart = resolveSequenceStart(project.docSequenceStart, sequenceStartFallback);
   const fy = resolveFinancialYear(docDate, fyStartMonth, fyStartDay);
   const peeked = await peekNextSequence(tx, projectId, purchaseCode, fy, sequenceStart);
   const sequence = peeked.sequence;

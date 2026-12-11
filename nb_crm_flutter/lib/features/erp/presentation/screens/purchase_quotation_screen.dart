@@ -242,6 +242,17 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
                 style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
+              Text('Commercial', style: Theme.of(ctx).textTheme.labelLarge),
+              const SizedBox(height: 4),
+              Text(po.freightSummary, style: const TextStyle(fontSize: 13)),
+              if (po.totalAmount != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'PO total: ₹${po.totalAmount!.toStringAsFixed(2)}',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ],
+              const SizedBox(height: 12),
               Text(
                 'Need changes for this PO only?',
                 style: Theme.of(ctx).textTheme.bodySmall,

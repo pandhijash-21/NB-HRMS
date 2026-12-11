@@ -93,6 +93,7 @@ class ErpProject {
     required this.projectNo,
     required this.name,
     this.purchaseCode,
+    this.docSequenceStart = 1,
     this.organizationId,
     this.instituteId,
     this.categoryCode,
@@ -135,6 +136,8 @@ class ErpProject {
   final String name;
   /// Short code for PR/PO numbers (e.g. NBLT).
   final String? purchaseCode;
+  /// First PR/PO #### for this project each FY (independent per project).
+  final int docSequenceStart;
   final String? organizationId;
   final String? instituteId;
   final String? categoryCode;
@@ -185,6 +188,7 @@ class ErpProject {
       projectNo: _asInt(json['projectNo']) ?? 0,
       name: json['name']?.toString() ?? '',
       purchaseCode: json['purchaseCode']?.toString(),
+      docSequenceStart: _asInt(json['docSequenceStart']) ?? 1,
       organizationId: json['organizationId']?.toString(),
       instituteId: json['instituteId']?.toString(),
       categoryCode: json['categoryCode']?.toString(),

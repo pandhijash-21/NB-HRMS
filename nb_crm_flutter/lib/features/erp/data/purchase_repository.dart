@@ -18,6 +18,30 @@ class PurchaseRepository {
     );
   }
 
+  Future<List<ErpProjectSequenceStart>> listProjectSequenceStarts() {
+    return _dio.getEnvelope(
+      'erp/purchase/settings/project-sequence-starts',
+      parse: (raw) {
+        if (raw is! List) throw const FormatException('Invalid project sequence starts');
+        return raw
+            .map((e) => ErpProjectSequenceStart.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      },
+    );
+  }
+
+  Future<ErpProjectSequenceStart> updateProjectSequenceStart({
+    required String projectId,
+    required int docSequenceStart,
+  }) {
+    return _dio.patchEnvelope(
+      'erp/purchase/settings/project-sequence-starts/$projectId',
+      data: {'docSequenceStart': docSequenceStart},
+      parse: (raw) =>
+          ErpProjectSequenceStart.fromJson(Map<String, dynamic>.from(raw as Map)),
+    );
+  }
+
   Future<ErpPurchaseSettings> updateSettings({
     int? defaultApproverEmployeeId,
     int? csApproverEmployeeId,

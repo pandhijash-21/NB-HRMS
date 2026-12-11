@@ -2307,6 +2307,8 @@ model ErpProject {
   name      String
   /// Short code for PR/PO numbers (e.g. NBLT for NB Legacy Tower). Unique when set.
   purchaseCode String? @unique @map("purchase_code")
+  /// First PR/PO #### for this project each FY (e.g. 1001). Independent per project.
+  docSequenceStart Int @default(1) @map("doc_sequence_start")
 
   organizationId String? @map("organization_id")
   instituteId    String? @map("institute_id")
@@ -3100,7 +3102,7 @@ model ErpPurchaseSettings {
   fyStartMonth              Int      @default(4) @map("fy_start_month")
   /// Financial year start day (1–28). Default 1.
   fyStartDay                Int      @default(1) @map("fy_start_day")
-  /// First PR/PO sequence number per project+FY (default 1 → 0001). Project-wise counters start here.
+  /// Default first PR/PO #### for projects that have not set their own start (1 → 0001).
   docSequenceStart          Int      @default(1) @map("doc_sequence_start")
   updatedAt                 DateTime @updatedAt @map("updated_at")
   createdAt                 DateTime @default(now()) @map("created_at")

@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/logging/app_logger.dart';
 import '../../../../core/network/api_envelope.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/push/push_api.dart';
+import '../../../../core/push/push_service.dart';
 import '../../../../core/services/background_tracking_service.dart';
 import '../../../../core/services/web_live_tracking_service.dart';
 import '../../../../core/services/widget_sync_service.dart';
@@ -134,6 +136,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         _startSessionWatch();
       }
       CollabSocket.instance.connect(token: restored.token);
+      unawaited(PushService.registerAfterLogin(PushApi(_dio)));
       add(const AuthPermissionsRefreshRequested());
 
       if (!restored.isFirstLogin) {
@@ -216,6 +219,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
       _startSessionWatch();
       CollabSocket.instance.connect(token: result.token);
+      unawaited(PushService.registerAfterLogin(PushApi(_dio)));
       await WebLiveTrackingService.start();
       unawaited(startBackgroundTracking());
     } on ApiException catch (e) {
@@ -498,6 +502,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthLogoutRequested event,
     Emitter<AuthState> emit,
   ) async {
+    try {
+      await PushService.revokeOnLogout(PushApi(_dio));
+    } catch (_) {}
     if (!event.skipRemote) {
       try {
         await _repo.logoutRemote().timeout(

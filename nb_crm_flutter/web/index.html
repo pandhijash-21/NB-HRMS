@@ -152,13 +152,60 @@
   </div>
   <script>
     (function () {
+      // Unregister Flutter/PWA asset service workers, but keep dedicated push-sw.js.
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function (regs) {
           for (var i = 0; i < regs.length; i++) {
-            regs[i].unregister();
+            var reg = regs[i];
+            var script = (reg.active && reg.active.scriptURL) ||
+              (reg.installing && reg.installing.scriptURL) ||
+              (reg.waiting && reg.waiting.scriptURL) || '';
+            if (script.indexOf('push-sw.js') !== -1) continue;
+            reg.unregister();
           }
         });
       }
+
+      function urlBase64ToUint8Array(base64String) {
+        var padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        var raw = window.atob(base64);
+        var out = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+        return out;
+      }
+
+      window.nbPushOnClick = null;
+      window.nbPush = {
+        subscribe: async function (vapidPublicKey) {
+          if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+          var permission = await Notification.requestPermission();
+          if (permission !== 'granted') return null;
+          var reg = await navigator.serviceWorker.register('/push-sw.js', { scope: '/' });
+          await navigator.serviceWorker.ready;
+          var existing = await reg.pushManager.getSubscription();
+          var sub = existing || await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+          });
+          return sub.toJSON();
+        },
+        unsubscribe: async function () {
+          if (!('serviceWorker' in navigator)) return false;
+          var reg = await navigator.serviceWorker.getRegistration('/push-sw.js');
+          if (!reg) return false;
+          var sub = await reg.pushManager.getSubscription();
+          if (!sub) return false;
+          return sub.unsubscribe();
+        }
+      };
+
+      navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', function (event) {
+        var data = event.data || {};
+        if (data.type === 'nb_push_click' && typeof window.nbPushOnClick === 'function') {
+          window.nbPushOnClick(String(data.path || '/notifications'));
+        }
+      });
 
       var overlay = document.getElementById('nb-splash');
       var statusEl = document.getElementById('nb-splash-status');

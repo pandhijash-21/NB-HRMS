@@ -10,6 +10,7 @@ import '../../auth/domain/permissions.dart';
 import '../../auth/presentation/bloc/auth_bloc.dart';
 import '../../collaboration/presentation/app_notifications.dart';
 import '../data/notifications_repository.dart';
+import 'notification_prefs_sheet.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
@@ -131,6 +132,20 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       appBar: AppBar(
         title: const Text('Notifications'),
         actions: [
+          IconButton(
+            tooltip: 'Push preferences',
+            onPressed: () async {
+              await showModalBottomSheet<bool>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => const SizedBox(
+                  height: 560,
+                  child: NotificationPrefsSheet(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.tune),
+          ),
           IconButton(
             tooltip: 'Mark all read',
             onPressed: _items.isEmpty ? null : _markAllRead,

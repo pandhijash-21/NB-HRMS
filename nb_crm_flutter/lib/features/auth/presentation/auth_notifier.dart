@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_envelope.dart';
 import '../../../core/network/dio_client.dart' show isJwtExpired;
+import '../../../core/push/push_service.dart';
 import '../../../core/services/background_tracking_service.dart';
 import '../../../core/services/web_live_tracking_service.dart';
 import '../../../core/services/widget_sync_service.dart';
@@ -311,6 +312,7 @@ class AuthNotifier extends Notifier<AuthState> {
     );
     _startSessionWatch();
     CollabSocket.instance.connect(token: restored.token);
+    unawaited(PushService.registerAfterLogin(ref.read(pushApiProvider)));
     unawaited(refreshPermissions());
     // Refresh gate from server (emails may have been verified elsewhere).
     if (!restored.isFirstLogin) {
@@ -444,6 +446,7 @@ class AuthNotifier extends Notifier<AuthState> {
       ref.invalidate(activeProfileEmployeeIdProvider);
       _startSessionWatch();
       CollabSocket.instance.connect(token: result.token);
+      unawaited(PushService.registerAfterLogin(ref.read(pushApiProvider)));
       await WebLiveTrackingService.start();
       unawaited(startBackgroundTracking());
       return true;
@@ -561,6 +564,9 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> logout() async {
     final repo = ref.read(authRepositoryProvider);
+    try {
+      await PushService.revokeOnLogout(ref.read(pushApiProvider));
+    } catch (_) {}
     try {
       await repo.logoutRemote().timeout(
         const Duration(seconds: 2),

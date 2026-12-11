@@ -52,6 +52,34 @@ purchaseRouter.patch('/settings', requireAuth, purchaseFeature('PURCHASE_CONFIG'
   }
 });
 
+purchaseRouter.get(
+  '/settings/project-sequence-starts',
+  requireAuth,
+  purchaseFeature('PURCHASE_CONFIG', 'READ'),
+  async (_req, res) => {
+    try {
+      return res.json(ok(await purchaseService.listProjectSequenceStarts()));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
+purchaseRouter.patch(
+  '/settings/project-sequence-starts/:projectId',
+  requireAuth,
+  purchaseFeature('PURCHASE_CONFIG', 'WRITE'),
+  async (req: Request, res: Response) => {
+    try {
+      return res.json(
+        ok(await purchaseService.updateProjectSequenceStart(p(req.params.projectId), req.body ?? {})),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
 // List / get
 purchaseRouter.get(
   '/requests',

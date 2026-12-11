@@ -792,7 +792,7 @@ class _SettingsTab extends ConsumerWidget {
                       Text('Next reset: ${settings?.nextDocumentNumberResetDate ?? '—'}'),
                       const SizedBox(height: 4),
                       Text(
-                        'Start PR/PO from: ${(settings?.docSequenceStart ?? 1).toString().padLeft(4, '0')}',
+                        'Default start PR/PO from: ${(settings?.docSequenceStart ?? 1).toString().padLeft(4, '0')}',
                       ),
                     ],
                   ),
@@ -804,6 +804,19 @@ class _SettingsTab extends ConsumerWidget {
                   docSequenceStart: settings?.docSequenceStart ?? 1,
                   onSave: onSaveFinancialYear,
                 ),
+                const SizedBox(height: 28),
+                const Text(
+                  'Per-project PR/PO start numbers',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Each project can start from a different number (e.g. Project A → 1001, Project B → 5001). '
+                  'Sequence still resets each FY using that project’s start.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                const _ProjectSequenceStartsSection(),
                 const SizedBox(height: 28),
                 const Text(
                   'Default PO Terms & Conditions',
@@ -959,10 +972,10 @@ class _FinancialYearSectionState extends State<_FinancialYearSection> {
         TextField(
           controller: _startCtrl,
           decoration: const InputDecoration(
-            labelText: 'Start PR/PO number from',
-            hintText: '1 → 0001 on FY renewal if unchanged',
+            labelText: 'Default start PR/PO number',
+            hintText: '1 → 0001',
             helperText:
-                'Applies per project when that project’s first PR/PO is created for the FY',
+                'Used for new projects only. Set each project’s own start below (or on Project form).',
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -983,6 +996,179 @@ class _FinancialYearSectionState extends State<_FinancialYearSection> {
             child: const Text('Save FY & numbering'),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _ProjectSequenceStartsSection extends StatefulWidget {
+  const _ProjectSequenceStartsSection();
+
+  @override
+  State<_ProjectSequenceStartsSection> createState() =>
+      _ProjectSequenceStartsSectionState();
+}
+
+class _ProjectSequenceStartsSectionState extends State<_ProjectSequenceStartsSection> {
+  List<ErpProjectSequenceStart> _rows = const [];
+  final Map<String, TextEditingController> _ctrls = {};
+  bool _loading = true;
+  String? _error;
+  String? _savingId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final rows = await context.read<PurchaseRepository>().listProjectSequenceStarts();
+      if (!mounted) return;
+      for (final c in _ctrls.values) {
+        c.dispose();
+      }
+      _ctrls.clear();
+      for (final r in rows) {
+        _ctrls[r.id] = TextEditingController(text: r.docSequenceStart.toString());
+      }
+      setState(() {
+        _rows = rows;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _save(ErpProjectSequenceStart row) async {
+    final ctrl = _ctrls[row.id];
+    final n = int.tryParse(ctrl?.text.trim() ?? '') ?? 0;
+    if (n < 1 || n > 9999) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Start number must be 1–9999')),
+      );
+      return;
+    }
+    setState(() => _savingId = row.id);
+    try {
+      final updated = await context.read<PurchaseRepository>().updateProjectSequenceStart(
+            projectId: row.id,
+            docSequenceStart: n,
+          );
+      if (!mounted) return;
+      setState(() {
+        _rows = [
+          for (final r in _rows)
+            if (r.id == updated.id) updated else r,
+        ];
+        _ctrls[updated.id]?.text = updated.docSequenceStart.toString();
+        _savingId = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved start for ${updated.name}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _savingId = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    if (_error != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          TextButton(onPressed: _load, child: const Text('Retry')),
+        ],
+      );
+    }
+    if (_rows.isEmpty) {
+      return const Text('No active projects found.');
+    }
+    return Column(
+      children: [
+        for (final row in _rows) ...[
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(row.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if ((row.purchaseCode ?? '').isNotEmpty) row.purchaseCode!,
+                            if (row.projectNo != null)
+                              'ID ${row.projectNo.toString().padLeft(4, '0')}',
+                          ].join(' · '),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      controller: _ctrls[row.id],
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Start from',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _savingId == row.id ? null : () => _save(row),
+                    child: _savingId == row.id
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Save'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

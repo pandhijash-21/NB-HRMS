@@ -54,6 +54,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
   final _projectId = TextEditingController();
   final _name = TextEditingController();
   final _purchaseCode = TextEditingController();
+  final _docSequenceStart = TextEditingController(text: '1');
   final _rera = TextEditingController();
   final _notes = TextEditingController();
   final _projectArea = TextEditingController(text: '0.00');
@@ -129,6 +130,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
       'projectNo': _projectId.text.trim(),
       'name': _name.text.trim(),
       'purchaseCode': _purchaseCode.text.trim().toUpperCase(),
+      'docSequenceStart': int.tryParse(_docSequenceStart.text.trim()) ?? 1,
       'organizationId': _organizationId,
       'instituteId': _instituteId,
       'categoryCode': _categoryCode,
@@ -175,6 +177,12 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
         final d = draft.data;
         if ((d['projectNo'] as String?)?.isNotEmpty == true) _projectId.text = d['projectNo'];
         if ((d['name'] as String?)?.isNotEmpty == true) _name.text = d['name'];
+        if ((d['purchaseCode'] as String?)?.isNotEmpty == true) {
+          _purchaseCode.text = d['purchaseCode'].toString();
+        }
+        if (d['docSequenceStart'] != null) {
+          _docSequenceStart.text = '${d['docSequenceStart']}';
+        }
         if (d['organizationId'] != null) _organizationId = d['organizationId'];
         if (d['instituteId'] != null) _instituteId = d['instituteId'];
         if (d['categoryCode'] != null) _categoryCode = d['categoryCode'];
@@ -400,6 +408,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     _projectId.dispose();
     _name.dispose();
     _purchaseCode.dispose();
+    _docSequenceStart.dispose();
     _rera.dispose();
     _notes.dispose();
     _projectArea.dispose();
@@ -418,6 +427,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     _projectId.text = p.displayId;
     _name.text = p.name;
     _purchaseCode.text = p.purchaseCode ?? '';
+    _docSequenceStart.text = p.docSequenceStart.toString();
     _organizationId = p.organizationId;
     _instituteId = p.instituteId;
     _categoryCode = p.categoryCode;
@@ -600,6 +610,10 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
       if (!_isEdit && projectNo != null) 'projectNo': projectNo,
       'name': _name.text.trim(),
       'purchaseCode': _purchaseCode.text.trim().toUpperCase(),
+      'docSequenceStart': () {
+        final n = int.tryParse(_docSequenceStart.text.trim()) ?? 1;
+        return n < 1 ? 1 : (n > 9999 ? 9999 : n);
+      }(),
       'organizationId': _organizationId,
       'instituteId': _instituteId,
       'categoryCode': _categoryCode,
@@ -877,6 +891,19 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                     hint: 'e.g. NBLT — used in PR/PO numbers',
                   ),
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Required for PR/PO numbering' : null,
+                ),
+                TextFormField(
+                  controller: _docSequenceStart,
+                  keyboardType: TextInputType.number,
+                  decoration: _dec(
+                    'Start PR/PO number from',
+                    hint: 'e.g. 1001 — first #### for this project each FY',
+                  ),
+                  validator: (v) {
+                    final n = int.tryParse((v ?? '').trim());
+                    if (n == null || n < 1 || n > 9999) return 'Enter 1–9999';
+                    return null;
+                  },
                 ),
                 dropdownWithAddButton(
                   tooltip: 'Add organization',

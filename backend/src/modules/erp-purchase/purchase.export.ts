@@ -56,6 +56,107 @@ function money(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** PO commercial totals — mirrors quotation freight + GST rules. */
+export function computePoCommercialTotals(input: {
+  subtotal: number;
+  gstMode?: string | null;
+  gstTaxType?: string | null;
+  cgstRate?: number | null;
+  sgstRate?: number | null;
+  igstRate?: number | null;
+  freightMode?: string | null;
+  freightAmount?: number | null;
+  freightGstApplicable?: boolean | null;
+}) {
+  const subtotal = money(Math.max(0, input.subtotal));
+  const gstMode = String(input.gstMode || 'EXCLUSIVE').toUpperCase() === 'INCLUSIVE'
+    ? 'INCLUSIVE'
+    : 'EXCLUSIVE';
+  const gstTaxType =
+    String(input.gstTaxType || '').toUpperCase() === 'IGST' ? 'IGST' : 'CGST_SGST';
+  const freightMode =
+    String(input.freightMode || 'INCLUSIVE').toUpperCase() === 'EXCLUSIVE'
+      ? 'EXCLUSIVE'
+      : 'INCLUSIVE';
+  const freightAmount = money(Math.max(0, Number(input.freightAmount ?? 0)));
+  const freightAdd = freightMode === 'EXCLUSIVE' ? freightAmount : 0;
+  const freightGstApplicable = Boolean(input.freightGstApplicable);
+  const gstOnFreight =
+    gstMode === 'EXCLUSIVE' && freightMode === 'EXCLUSIVE' && freightGstApplicable;
+  const taxableBase = gstOnFreight ? money(subtotal + freightAdd) : subtotal;
+
+  const cgstRate = Number(input.cgstRate ?? 0);
+  const sgstRate = Number(input.sgstRate ?? 0);
+  const igstRate = Number(input.igstRate ?? 0);
+
+  let cgst = 0;
+  let sgst = 0;
+  let igst = 0;
+  if (gstMode === 'EXCLUSIVE') {
+    if (gstTaxType === 'IGST') {
+      igst = money((taxableBase * igstRate) / 100);
+    } else {
+      cgst = money((taxableBase * cgstRate) / 100);
+      sgst = money((taxableBase * sgstRate) / 100);
+    }
+  }
+
+  const grand = gstOnFreight
+    ? money(taxableBase + cgst + sgst + igst)
+    : money(subtotal + cgst + sgst + igst + freightAdd);
+
+  const freightLabel =
+    freightMode === 'INCLUSIVE'
+      ? 'Freight: Inclusive (in item rates)'
+      : gstOnFreight
+        ? `Freight (extra, GST excluded): ${freightAmount.toFixed(2)} — added to taxable, then GST applied`
+        : `Freight (extra, GST included): ${freightAmount.toFixed(2)} — added as-is to grand total`;
+
+  /** Ordered money rows for PO Excel/PDF — always show freight when exclusive. */
+  const totalRows: Array<{ label: string; value: number; emphasize?: boolean }> = [];
+  if (gstOnFreight && freightAdd > 0) {
+    totalRows.push({ label: 'Subtotal (freight excluded)', value: subtotal });
+    totalRows.push({ label: 'Freight (extra, GST excluded)', value: freightAdd });
+    totalRows.push({ label: 'Taxable Amount (subtotal + freight)', value: taxableBase });
+  } else {
+    totalRows.push({ label: 'Subtotal / Taxable Amount', value: subtotal });
+  }
+  if (gstMode === 'EXCLUSIVE') {
+    if (gstTaxType === 'IGST') {
+      totalRows.push({ label: `IGST @ ${igstRate}%`, value: igst });
+    } else {
+      totalRows.push({ label: `CGST @ ${cgstRate}%`, value: cgst });
+      totalRows.push({ label: `SGST @ ${sgstRate}%`, value: sgst });
+    }
+  }
+  if (freightAdd > 0 && !gstOnFreight) {
+    totalRows.push({ label: 'Freight (extra, GST included — as-is)', value: freightAdd });
+  }
+  totalRows.push({ label: 'Grand Total', value: grand, emphasize: true });
+
+  return {
+    subtotal,
+    taxableBase,
+    gstMode,
+    gstTaxType,
+    useIgst: gstTaxType === 'IGST',
+    cgstRate,
+    sgstRate,
+    igstRate,
+    cgst,
+    sgst,
+    igst,
+    freightMode,
+    freightAmount,
+    freightAdd,
+    freightGstApplicable,
+    gstOnFreight,
+    grand,
+    freightLabel,
+    totalRows,
+  };
+}
+
 /** Vendor title like "Darsh Corporation - Jigarbhai - 9998982103" — no separate contact rows. */
 function formatVendorTitle(
   name: string,
@@ -767,6 +868,9 @@ export type PoExportInput = {
     cgstRate?: number | null;
     sgstRate?: number | null;
     igstRate?: number | null;
+    freightMode?: string | null;
+    freightAmount?: number | null;
+    freightGstApplicable?: boolean | null;
   } | null;
   vendor?: {
     name?: string | null;
@@ -887,13 +991,7 @@ export async function buildPurchaseOrderXlsx(
   const companyPan = org?.panNo ?? '';
 
   const q = input.quotation;
-  const useIgst = (q?.gstTaxType || '').toUpperCase() === 'IGST';
-  const cgstRate = Number(q?.cgstRate ?? po.cgstRate ?? 9);
-  const sgstRate = Number(q?.sgstRate ?? po.sgstRate ?? 9);
-  const igstRate = Number(q?.igstRate ?? 0);
-  const lineGstPct = useIgst ? igstRate : cgstRate + sgstRate;
-
-  const subtotal = money(
+  const lineSubtotal = money(
     items.reduce((s, it) => {
       const amt =
         it.amount != null
@@ -902,10 +1000,19 @@ export async function buildPurchaseOrderXlsx(
       return s + amt;
     }, 0),
   );
-  const cgst = useIgst ? 0 : money((subtotal * cgstRate) / 100);
-  const sgst = useIgst ? 0 : money((subtotal * sgstRate) / 100);
-  const igst = useIgst ? money((subtotal * igstRate) / 100) : 0;
-  const grand = money(subtotal + cgst + sgst + igst);
+  const totals = computePoCommercialTotals({
+    subtotal: lineSubtotal,
+    gstMode: q?.gstMode,
+    gstTaxType: q?.gstTaxType,
+    cgstRate: Number(q?.cgstRate ?? po.cgstRate ?? 9),
+    sgstRate: Number(q?.sgstRate ?? po.sgstRate ?? 9),
+    igstRate: Number(q?.igstRate ?? 0),
+    freightMode: q?.freightMode,
+    freightAmount: q?.freightAmount,
+    freightGstApplicable: q?.freightGstApplicable,
+  });
+  const { useIgst, cgstRate, sgstRate, igstRate, grand, freightLabel, totalRows } = totals;
+  const lineGstPct = totals.gstMode === 'INCLUSIVE' ? 0 : useIgst ? igstRate : cgstRate + sgstRate;
 
   const vendorName = input.vendor?.name || po.vendorName || q?.vendorName || '';
   const vendorAddr = input.vendor?.address || q?.address || '';
@@ -1183,6 +1290,12 @@ export async function buildPurchaseOrderXlsx(
     ws.getCell(row, 1).alignment = { wrapText: true };
     row += 1;
   }
+  {
+    ws.mergeCells(row, 1, row, 10);
+    ws.getCell(row, 1).value = freightLabel;
+    ws.getCell(row, 1).font = { size: 9, color: { argb: BRAND.goldDark }, bold: true };
+    row += 1;
+  }
   row += 1;
 
   // Items table header
@@ -1284,14 +1397,9 @@ export async function buildPurchaseOrderXlsx(
     row += 1;
   };
 
-  addTotal('Taxable Amount', subtotal);
-  if (useIgst) {
-    addTotal(`IGST @ ${igstRate}%`, igst);
-  } else {
-    addTotal(`CGST @ ${cgstRate}%`, cgst);
-    addTotal(`SGST @ ${sgstRate}%`, sgst);
+  for (const line of totalRows) {
+    addTotal(line.label, line.value, Boolean(line.emphasize));
   }
-  addTotal('Grand Total', grand, true);
 
   ws.mergeCells(row, 1, row, 10);
   ws.getCell(row, 1).value = `Amount in words: ${amountInWords(grand)}`;
@@ -1369,13 +1477,7 @@ export async function buildPurchaseOrderPdf(
   const companyGst = org?.gstNo ?? '';
   const companyPan = org?.panNo ?? '';
   const q = input.quotation;
-  const useIgst = (q?.gstTaxType || '').toUpperCase() === 'IGST';
-  const cgstRate = Number(q?.cgstRate ?? po.cgstRate ?? 9);
-  const sgstRate = Number(q?.sgstRate ?? po.sgstRate ?? 9);
-  const igstRate = Number(q?.igstRate ?? 0);
-  const lineGstPct = useIgst ? igstRate : cgstRate + sgstRate;
-
-  const subtotal = money(
+  const lineSubtotal = money(
     items.reduce((s, it) => {
       const amt =
         it.amount != null
@@ -1384,10 +1486,19 @@ export async function buildPurchaseOrderPdf(
       return s + amt;
     }, 0),
   );
-  const cgst = useIgst ? 0 : money((subtotal * cgstRate) / 100);
-  const sgst = useIgst ? 0 : money((subtotal * sgstRate) / 100);
-  const igst = useIgst ? money((subtotal * igstRate) / 100) : 0;
-  const grand = money(subtotal + cgst + sgst + igst);
+  const totals = computePoCommercialTotals({
+    subtotal: lineSubtotal,
+    gstMode: q?.gstMode,
+    gstTaxType: q?.gstTaxType,
+    cgstRate: Number(q?.cgstRate ?? po.cgstRate ?? 9),
+    sgstRate: Number(q?.sgstRate ?? po.sgstRate ?? 9),
+    igstRate: Number(q?.igstRate ?? 0),
+    freightMode: q?.freightMode,
+    freightAmount: q?.freightAmount,
+    freightGstApplicable: q?.freightGstApplicable,
+  });
+  const { useIgst, cgstRate, sgstRate, igstRate, grand, freightLabel, totalRows } = totals;
+  const lineGstPct = totals.gstMode === 'INCLUSIVE' ? 0 : useIgst ? igstRate : cgstRate + sgstRate;
 
   const vendorName = input.vendor?.name || po.vendorName || q?.vendorName || '';
   const vendorAddr = input.vendor?.address || q?.address || '';
@@ -1494,6 +1605,7 @@ export async function buildPurchaseOrderPdf(
       ? `Delivery Day(s) / Work Period: within ${deliveryDays} day(s)`
       : '',
     warrantyMonths != null ? `Warranty: ${warrantyMonths} month(s)` : '',
+    freightLabel,
     vendorRating != null ? `Vendor rating: ${vendorRating}` : '',
   ].filter(Boolean);
   const metaRight = [
@@ -1604,6 +1716,11 @@ export async function buildPurchaseOrderPdf(
       .fillColor(BRAND.mutedHex)
       .text(`Vendor remarks: ${vendorRemarks}`, left, doc.y + 4, { width: contentW });
   }
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(8)
+    .fillColor(BRAND.goldDark.replace('FF', '#'))
+    .text(freightLabel, left, doc.y + 2, { width: contentW });
   doc.moveDown(0.5);
 
   const cols = [
@@ -1676,18 +1793,10 @@ export async function buildPurchaseOrderPdf(
   }
 
   doc.moveDown(0.4);
-  const totals: Array<[string, number]> = [['Taxable Amount', subtotal]];
-  if (useIgst) totals.push([`IGST @ ${igstRate}%`, igst]);
-  else {
-    totals.push([`CGST @ ${cgstRate}%`, cgst]);
-    totals.push([`SGST @ ${sgstRate}%`, sgst]);
-  }
-  totals.push(['Grand Total', grand]);
-  for (const [label, value] of totals) {
-    const isGrand = label === 'Grand Total';
+  for (const line of totalRows) {
     drawTableRow(
-      ['', '', '', '', '', '', label, '', '', value.toFixed(2)],
-      { total: isGrand },
+      ['', '', '', '', '', '', line.label, '', '', line.value.toFixed(2)],
+      { total: Boolean(line.emphasize) },
     );
   }
 

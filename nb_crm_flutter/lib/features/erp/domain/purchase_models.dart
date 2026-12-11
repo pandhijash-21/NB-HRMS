@@ -33,7 +33,7 @@ class ErpPurchaseSettings {
   final bool vendorPortalAutoEmail;
   final int fyStartMonth;
   final int fyStartDay;
-  /// First PR/PO number per project+FY (1 → 0001).
+  /// Default first PR/PO #### for projects without their own start (1 → 0001).
   final int docSequenceStart;
   /// e.g. 2026-2027
   final String? financialYear;
@@ -75,6 +75,32 @@ class ErpPurchaseSettings {
   }
 }
 
+class ErpProjectSequenceStart {
+  const ErpProjectSequenceStart({
+    required this.id,
+    required this.name,
+    this.purchaseCode,
+    this.projectNo,
+    this.docSequenceStart = 1,
+  });
+
+  final String id;
+  final String name;
+  final String? purchaseCode;
+  final int? projectNo;
+  final int docSequenceStart;
+
+  factory ErpProjectSequenceStart.fromJson(Map<String, dynamic> json) {
+    return ErpProjectSequenceStart(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      purchaseCode: json['purchaseCode']?.toString(),
+      projectNo: int.tryParse('${json['projectNo'] ?? ''}'),
+      docSequenceStart: int.tryParse('${json['docSequenceStart'] ?? 1}') ?? 1,
+    );
+  }
+}
+
 class ErpPurchaseOrderDetail {
   const ErpPurchaseOrderDetail({
     required this.id,
@@ -91,6 +117,9 @@ class ErpPurchaseOrderDetail {
     this.remarks,
     this.project,
     this.organization,
+    this.freightMode = 'INCLUSIVE',
+    this.freightAmount = 0,
+    this.freightGstApplicable = false,
   });
 
   final String id;
@@ -107,6 +136,19 @@ class ErpPurchaseOrderDetail {
   final String? remarks;
   final Map<String, dynamic>? project;
   final Map<String, dynamic>? organization;
+  final String freightMode;
+  final double freightAmount;
+  final bool freightGstApplicable;
+
+  String get freightSummary {
+    if (freightMode == 'EXCLUSIVE') {
+      final amt = freightAmount.toStringAsFixed(2);
+      return freightGstApplicable
+          ? 'Freight extra ₹$amt (GST on freight)'
+          : 'Freight extra ₹$amt';
+    }
+    return 'Freight inclusive';
+  }
 
   /// Prefer saved PO shipping; else project site fallback for the editor.
   String get effectiveShipping {
@@ -135,6 +177,8 @@ class ErpPurchaseOrderDetail {
     final termsRaw = json['termsAndConditions'];
     final project = json['project'];
     final organization = json['organization'];
+    final quotation = json['quotation'];
+    final q = quotation is Map ? Map<String, dynamic>.from(quotation) : null;
     return ErpPurchaseOrderDetail(
       id: json['id']?.toString() ?? '',
       poNumber: json['poNumber']?.toString() ?? '',
@@ -154,6 +198,10 @@ class ErpPurchaseOrderDetail {
       remarks: json['remarks']?.toString(),
       project: project is Map ? Map<String, dynamic>.from(project) : null,
       organization: organization is Map ? Map<String, dynamic>.from(organization) : null,
+      freightMode: (q?['freightMode']?.toString() ?? 'INCLUSIVE').toUpperCase(),
+      freightAmount: double.tryParse('${q?['freightAmount'] ?? 0}') ?? 0,
+      freightGstApplicable: q?['freightGstApplicable'] == true ||
+          q?['freightGstApplicable']?.toString() == 'true',
     );
   }
 }

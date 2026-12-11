@@ -362,6 +362,59 @@ export const purchaseService = {
     };
   },
 
+  /** Active projects with their own PR/PO sequence start (for purchase config UI). */
+  async listProjectSequenceStarts() {
+    const rows = await prisma.erpProject.findMany({
+      where: { isActive: true },
+      orderBy: [{ name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        purchaseCode: true,
+        projectNo: true,
+        docSequenceStart: true,
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      purchaseCode: r.purchaseCode,
+      projectNo: r.projectNo,
+      docSequenceStart: r.docSequenceStart ?? 1,
+    }));
+  },
+
+  async updateProjectSequenceStart(projectId: string, body: Record<string, unknown>) {
+    const id = String(projectId || '').trim();
+    if (!id) throw new Error('projectId is required');
+    const n = num(body.docSequenceStart);
+    if (n == null || n < 1 || n > 9999) throw new Error('PR/PO start number must be 1–9999');
+    const start = Math.floor(n);
+    const existing = await prisma.erpProject.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) throw new Error('Project not found');
+    const row = await prisma.erpProject.update({
+      where: { id },
+      data: { docSequenceStart: start },
+      select: {
+        id: true,
+        name: true,
+        purchaseCode: true,
+        projectNo: true,
+        docSequenceStart: true,
+      },
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      purchaseCode: row.purchaseCode,
+      projectNo: row.projectNo,
+      docSequenceStart: row.docSequenceStart ?? 1,
+    };
+  },
+
   async getPurchaseOrder(id: string) {
     const po = await prisma.erpPurchaseOrder.findUnique({
       where: { id },
@@ -459,8 +512,29 @@ export const purchaseService = {
       where: { isActive: true, deletedAt: null },
       orderBy: { sortOrder: 'asc' },
     });
+    const quotation = po.quotation
+      ? {
+          ...po.quotation,
+          totalAmount: Number(po.quotation.totalAmount),
+          finalAmount: Number(po.quotation.finalAmount),
+          freightAmount: Number(po.quotation.freightAmount),
+          freightMode: po.quotation.freightMode ?? 'INCLUSIVE',
+          freightGstApplicable: Boolean(po.quotation.freightGstApplicable),
+          gstMode: po.quotation.gstMode ?? 'INCLUSIVE',
+          gstTaxType: po.quotation.gstTaxType,
+          cgstRate: po.quotation.cgstRate != null ? Number(po.quotation.cgstRate) : null,
+          sgstRate: po.quotation.sgstRate != null ? Number(po.quotation.sgstRate) : null,
+          igstRate: po.quotation.igstRate != null ? Number(po.quotation.igstRate) : null,
+          cgstAmount: Number(po.quotation.cgstAmount),
+          sgstAmount: Number(po.quotation.sgstAmount),
+          igstAmount: Number(po.quotation.igstAmount),
+          rating: po.quotation.rating != null ? Number(po.quotation.rating) : null,
+        }
+      : null;
+
     return {
       ...po,
+      quotation,
       totalAmount: po.totalAmount != null ? Number(po.totalAmount) : null,
       cgstRate: po.cgstRate != null ? Number(po.cgstRate) : 9,
       sgstRate: po.sgstRate != null ? Number(po.sgstRate) : 9,
@@ -657,6 +731,10 @@ export const purchaseService = {
             cgstRate: po.quotation.cgstRate != null ? Number(po.quotation.cgstRate) : null,
             sgstRate: po.quotation.sgstRate != null ? Number(po.quotation.sgstRate) : null,
             igstRate: po.quotation.igstRate != null ? Number(po.quotation.igstRate) : null,
+            freightMode: po.quotation.freightMode ?? 'INCLUSIVE',
+            freightAmount:
+              po.quotation.freightAmount != null ? Number(po.quotation.freightAmount) : 0,
+            freightGstApplicable: Boolean(po.quotation.freightGstApplicable),
           }
         : null,
       vendor: po.vendor,

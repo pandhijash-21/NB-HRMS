@@ -77,10 +77,17 @@ function mapBody(body: Record<string, unknown>) {
   const purchaseCode = purchaseCodeRaw
     ? purchaseCodeRaw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)
     : null;
+  const docSequenceStartRaw =
+    body.docSequenceStart !== undefined ? num(body.docSequenceStart) : undefined;
+  const docSequenceStart =
+    docSequenceStartRaw == null
+      ? undefined
+      : Math.max(1, Math.min(9999, Math.floor(docSequenceStartRaw)));
   return {
     projectNo: num(body.projectNo),
     name: str(body.name),
     purchaseCode,
+    docSequenceStart,
     organizationId: str(body.organizationId),
     instituteId: str(body.instituteId),
     categoryCode: str(body.categoryCode),
@@ -199,11 +206,24 @@ export const projectService = {
 
     const documents = parseDocuments(body.documents);
 
+    // New projects inherit global purchase default when start not provided.
+    let docSequenceStart = data.docSequenceStart ?? 1;
+    if (data.docSequenceStart == null) {
+      const settings = await prisma.erpPurchaseSettings.findFirst({
+        orderBy: { createdAt: 'asc' },
+        select: { docSequenceStart: true },
+      });
+      if (settings?.docSequenceStart != null) {
+        docSequenceStart = Math.max(1, Math.min(9999, settings.docSequenceStart));
+      }
+    }
+
     const row = await prisma.erpProject.create({
       data: {
         projectNo: data.projectNo,
         name: data.name,
         purchaseCode: data.purchaseCode,
+        docSequenceStart,
         organizationId: data.organizationId,
         instituteId: data.instituteId,
         categoryCode: data.categoryCode,
@@ -301,11 +321,16 @@ export const projectService = {
         if (conflict) throw new Error(`Purchase code ${data.purchaseCode} already exists`);
       }
 
+      if (data.docSequenceStart != null && data.docSequenceStart < 1) {
+        throw new Error('PR/PO start number must be 1–9999');
+      }
+
       const updated = await tx.erpProject.update({
         where: { id },
         data: {
           ...(data.name != null ? { name: data.name } : {}),
           ...(data.purchaseCode != null ? { purchaseCode: data.purchaseCode } : {}),
+          ...(data.docSequenceStart != null ? { docSequenceStart: data.docSequenceStart } : {}),
           organizationId: data.organizationId,
           instituteId: data.instituteId,
           categoryCode: data.categoryCode,

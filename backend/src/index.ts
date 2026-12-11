@@ -24,19 +24,6 @@ const { startLeaveApproverTimeoutWorker } = require('./jobs/leave/leaveApproverT
 const { ensureAttendanceRepeatableJobs } = require('./jobs/attendance/attendanceSchedulers') as typeof import('./jobs/attendance/attendanceSchedulers');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { startAttendanceSyncWorker } = require('./jobs/attendance/attendanceSync.worker') as typeof import('./jobs/attendance/attendanceSync.worker');
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { startPushDispatchWorker } = require('./jobs/push/pushDispatch.worker') as typeof import('./jobs/push/pushDispatch.worker');
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const {
-  startPushScheduledWorker,
-  ensurePushRepeatableJobs,
-} = require('./jobs/push/pushSchedulers') as typeof import('./jobs/push/pushSchedulers');
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const {
-  startPushPruneWorker,
-  ensurePushPruneRepeatable,
-} = require('./jobs/push/pushPrune.worker') as typeof import('./jobs/push/pushPrune.worker');
-
 async function start() {
   let redisReady = false;
   try {
@@ -58,6 +45,16 @@ async function start() {
   } catch (err) {
     console.warn('Collaboration socket failed to start:', err);
   }
+
+  // Listen BEFORE heavy bootstrap so deploy health checks (/health) can pass.
+  // Prior push deploy failed health because bootstrap blocked listen past the wait window;
+  // rollback then left API 502 because DB migrations were already ahead of the old image.
+  await new Promise<void>((resolve) => {
+    server.listen(env.PORT, () => {
+      console.log(`Server running on port ${env.PORT}`);
+      resolve();
+    });
+  });
 
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -185,16 +182,29 @@ async function start() {
       startLeaveYearEndWorker();
       startLeaveApproverTimeoutWorker();
       startAttendanceSyncWorker();
-      startPushDispatchWorker();
-      startPushScheduledWorker();
-      startPushPruneWorker();
       await ensureLeaveRepeatableJobs();
       await ensureAttendanceRepeatableJobs();
       try {
+        // Lazy-load push workers so a push/BullMQ import failure cannot block /health.
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const { startPushDispatchWorker } = require('./jobs/push/pushDispatch.worker') as typeof import('./jobs/push/pushDispatch.worker');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const {
+          startPushScheduledWorker,
+          ensurePushRepeatableJobs,
+        } = require('./jobs/push/pushSchedulers') as typeof import('./jobs/push/pushSchedulers');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const {
+          startPushPruneWorker,
+          ensurePushPruneRepeatable,
+        } = require('./jobs/push/pushPrune.worker') as typeof import('./jobs/push/pushPrune.worker');
+        startPushDispatchWorker();
+        startPushScheduledWorker();
+        startPushPruneWorker();
         await ensurePushRepeatableJobs();
         await ensurePushPruneRepeatable();
       } catch (err) {
-        console.warn('Push repeatable jobs skipped:', err);
+        console.warn('Push workers/repeatables skipped:', err);
       }
       console.log('Leave, attendance & push jobs started');
 
@@ -330,10 +340,6 @@ async function start() {
   } catch (err) {
     console.warn('Ops backup scheduler setup notice:', err);
   }
-
-  server.listen(env.PORT, () => {
-    console.log(`Server running on port ${env.PORT}`);
-  });
 }
 
 start();

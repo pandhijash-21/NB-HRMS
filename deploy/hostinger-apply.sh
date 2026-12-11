@@ -65,35 +65,21 @@ rollback() {
   fi
 
   # Old backend images may lack /vpn-gate; new nginx auth_request then 500s the whole site.
-  gate_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4000/vpn-gate || echo 000)
+  # Wait briefly for rolled-back API before deciding — avoid destroying VPN-exempt conf on a cold start.
+  gate_code=000
+  for _g in 1 2 3 4 5 6; do
+    gate_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4000/vpn-gate || echo 000)
+    case "$gate_code" in
+      204|403) break ;;
+    esac
+    sleep 2
+  done
   case "$gate_code" in
     204|403) ;;
     *)
-      echo "vpn-gate unavailable (HTTP $gate_code) — writing nginx conf without auth_request"
-      cat > "$ROOT/deploy/nginx/frontend.conf" <<'EOF'
-server {
-    listen 80;
-    server_name _;
-    root /usr/share/nginx/html;
-    index index.html;
-    location = /frontend-health {
-        access_log off;
-        default_type text/plain;
-        return 200 'ok\n';
-    }
-    location ^~ /downloads/ {
-        gzip off;
-        default_type application/vnd.android.package-archive;
-        add_header Content-Disposition 'attachment; filename="nb-crm.apk"' always;
-        add_header Cache-Control "public, max-age=300" always;
-        try_files $uri =404;
-    }
-    location / {
-        add_header Cache-Control "no-store" always;
-        try_files $uri $uri/ /index.html;
-    }
-}
-EOF
+      echo "vpn-gate unavailable (HTTP $gate_code) — keeping shipped frontend.conf (visitor-scanner exemptions)"
+      # Do NOT overwrite deploy/nginx/frontend.conf with a stripped server block.
+      # The rsynced conf already has public /visitor-scanner + /visitor-pass locations.
       ;;
   esac
 
@@ -151,17 +137,17 @@ sleep 8
 echo "==> Wait for local API health"
 i=0
 max_wait=90
-until curl -fsS http://127.0.0.1:4000/health >/dev/null 2>&1; do
+until curl -fsS --max-time 5 http://127.0.0.1:4000/health >/dev/null 2>&1; do
   i=$((i + 1))
   if [ "$i" -ge "$max_wait" ]; then
     echo "Local API health check timed out after $((max_wait * 2))s"
-    compose logs --tail=120 backend || true
+    compose logs --tail=200 backend || true
     rollback
   fi
   if [ $((i % 10)) -eq 0 ]; then
     st=$(docker inspect -f '{{.State.Status}}' nb-crm-backend-1 2>/dev/null || echo missing)
     echo "  still waiting (${i}/${max_wait}) backend status=$st"
-    compose logs --tail=15 backend 2>/dev/null || true
+    compose logs --tail=40 backend 2>/dev/null || true
   fi
   sleep 2
 done

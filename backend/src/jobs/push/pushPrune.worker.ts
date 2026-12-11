@@ -4,10 +4,16 @@ import { prisma } from '../../config/prisma';
 
 export const PUSH_PRUNE_QUEUE = 'push:prune';
 
-const connection = getBullmqConnection();
-export const pushPruneQueue = new Queue(PUSH_PRUNE_QUEUE, { connection });
+let _pruneQueue: Queue | null = null;
 
-/** Remove revoked endpoints older than 30 days; touch-stale inactive optional. */
+function getPushPruneQueue(): Queue {
+  if (!_pruneQueue) {
+    _pruneQueue = new Queue(PUSH_PRUNE_QUEUE, { connection: getBullmqConnection() });
+  }
+  return _pruneQueue;
+}
+
+/** Remove revoked endpoints older than 30 days. */
 export function startPushPruneWorker() {
   return new Worker(
     PUSH_PRUNE_QUEUE,
@@ -20,20 +26,21 @@ export function startPushPruneWorker() {
       });
       return { deleted: deleted.count };
     },
-    { connection },
+    { connection: getBullmqConnection() },
   );
 }
 
 export async function ensurePushPruneRepeatable() {
-  const existing = await pushPruneQueue.getRepeatableJobs();
+  const q = getPushPruneQueue();
+  const existing = await q.getRepeatableJobs();
   for (const r of existing) {
     if (String(r.id || '').startsWith('push-prune:')) {
       try {
-        await pushPruneQueue.removeRepeatableByKey(r.key);
+        await q.removeRepeatableByKey(r.key);
       } catch (_) {}
     }
   }
-  await pushPruneQueue.add(
+  await q.add(
     'prune',
     {},
     {

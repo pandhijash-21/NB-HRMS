@@ -26,12 +26,39 @@ unstick_idempotent_migrations() {
 }
 
 echo "==> Apply pending migrations only (no data-loss / no db push)"
-# Auto-unstick idempotent migrations in case of any previously interrupted deployment
 unstick_idempotent_migrations
-if ! npx prisma migrate deploy; then
-  echo "==> migrate deploy failed — retrying unstick and deploy"
-  unstick_idempotent_migrations
-  npx prisma migrate deploy
+
+set +e
+MIG_OUT=$(npx prisma migrate deploy 2>&1)
+MIG_EXIT=$?
+set -e
+printf '%s\n' "$MIG_OUT"
+
+if [ "$MIG_EXIT" -ne 0 ]; then
+  # After a failed deploy, rollback restores an older image while newer migrations
+  # remain applied in Postgres. Prisma then errors with "missing from the local
+  # migrations directory" and would refuse to start — leaving the API 502.
+  if printf '%s\n' "$MIG_OUT" | grep -qiE \
+    'missing from the local migrations directory|P3009|P3005|migrate found failed migrations'; then
+    echo "==> DB migrations are ahead of this image (rollback/drift) — continuing startup"
+  else
+    echo "==> migrate deploy failed — retrying unstick and deploy"
+    unstick_idempotent_migrations
+    set +e
+    MIG_OUT2=$(npx prisma migrate deploy 2>&1)
+    MIG_EXIT2=$?
+    set -e
+    printf '%s\n' "$MIG_OUT2"
+    if [ "$MIG_EXIT2" -ne 0 ]; then
+      if printf '%s\n' "$MIG_OUT2" | grep -qiE \
+        'missing from the local migrations directory|P3009|P3005'; then
+        echo "==> DB still ahead of this image — continuing startup"
+      else
+        echo "==> migrate deploy failed fatally (exit $MIG_EXIT2)"
+        exit "$MIG_EXIT2"
+      fi
+    fi
+  fi
 fi
 
 echo "==> Starting API ($(date -Iseconds 2>/dev/null || date))"

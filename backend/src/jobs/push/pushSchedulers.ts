@@ -2,7 +2,7 @@ import { prisma } from '../../config/prisma';
 import { notifyUsers } from '../../modules/push/notifyUsers';
 import { Worker } from 'bullmq';
 import { getBullmqConnection } from '../../config/bullmq';
-import { PUSH_QUEUE_NAMES, pushScheduledQueue } from './push.queues';
+import { PUSH_QUEUE_NAMES, getPushScheduledQueue } from './push.queues';
 
 /**
  * Scheduled / reminder jobs (punch, approvals pending, visitor expected).
@@ -23,8 +23,9 @@ export async function enqueueScheduledPush(
   opts?: { delayMs?: number; repeat?: { pattern: string; tz?: string } },
 ) {
   const jobId = job.idempotencyKey.slice(0, 120);
+  const q = getPushScheduledQueue();
   if (opts?.repeat) {
-    await pushScheduledQueue.add('scheduled', job, {
+    await q.add('scheduled', job, {
       jobId,
       repeat: {
         pattern: opts.repeat.pattern,
@@ -35,7 +36,7 @@ export async function enqueueScheduledPush(
     });
     return;
   }
-  await pushScheduledQueue.add('scheduled', job, {
+  await q.add('scheduled', job, {
     jobId,
     delay: opts?.delayMs ?? 0,
     removeOnComplete: 500,
@@ -75,18 +76,19 @@ export function startPushScheduledWorker() {
 /** Daily Asia/Kolkata repeatables for catch-up style reminders (opt-in kinds). */
 export async function ensurePushRepeatableJobs() {
   // Only remove our known repeatable keys (do not wipe delayed visitor jobs).
-  const existing = await pushScheduledQueue.getRepeatableJobs();
+  const q = getPushScheduledQueue();
+  const existing = await q.getRepeatableJobs();
   for (const r of existing) {
     const id = String(r.id || r.name || '');
     if (id.startsWith('push-repeat:')) {
       try {
-        await pushScheduledQueue.removeRepeatableByKey(r.key);
+        await q.removeRepeatableByKey(r.key);
       } catch (_) {}
     }
   }
 
   // Approvals pending digest — 10:00 Asia/Kolkata weekdays
-  await pushScheduledQueue.add(
+  await q.add(
     'scheduled',
     {
       idempotencyKey: 'push-repeat:approvals-pending-daily',

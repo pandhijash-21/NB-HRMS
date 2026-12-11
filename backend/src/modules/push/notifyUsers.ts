@@ -6,7 +6,7 @@ import { kindToCatalogKey } from '../notification-admin/catalog.types';
 import { sanitizeInternalPath } from './pathSanitize';
 import { sanitizeCrmPushBody } from './pushKinds';
 import { filterRecipientsForKind } from './recipientFilter';
-import { pushDispatchQueue } from '../../jobs/push/push.queues';
+import { getPushDispatchQueue } from '../../jobs/push/push.queues';
 
 export type NotifyUsersInput = {
   userIds: string[];
@@ -125,7 +125,7 @@ export async function notifyUsers(input: NotifyUsersInput): Promise<{ recipients
       input.pushBody != null ? String(input.pushBody) : sanitizeCrmPushBody(body, kind);
     const jobId = input.id ? `push:${String(input.id).slice(0, 100)}` : undefined;
     try {
-      await pushDispatchQueue.add(
+      await getPushDispatchQueue().add(
         'dispatch',
         {
           userIds: unique,

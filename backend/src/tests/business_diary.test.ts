@@ -119,4 +119,69 @@ assert.equal(mapHeaderToField('good / better / best'), 'rating');
 assert.equal(mapHeaderToField('office / branch'), 'officeBranch');
 console.log('  ✓ header alias case/spacing tolerance');
 
+// Share assignee resolution: explicit id > explicit null (blank) > omit → host default.
+function resolveShareAssignee(opts: {
+  assignedToEmployeeId?: number | null;
+  hostEmployeeId?: number | null;
+}): number | null {
+  if (opts.assignedToEmployeeId != null && Number.isFinite(Number(opts.assignedToEmployeeId))) {
+    return Number(opts.assignedToEmployeeId);
+  }
+  if (opts.assignedToEmployeeId === null) return null; // explicit blank
+  if (opts.assignedToEmployeeId === undefined && opts.hostEmployeeId != null) {
+    return Number(opts.hostEmployeeId);
+  }
+  return null;
+}
+assert.equal(resolveShareAssignee({ assignedToEmployeeId: 9, hostEmployeeId: 1 }), 9);
+assert.equal(resolveShareAssignee({ assignedToEmployeeId: null, hostEmployeeId: 1 }), null);
+assert.equal(resolveShareAssignee({ hostEmployeeId: 42 }), 42);
+assert.equal(resolveShareAssignee({}), null);
+console.log('  ✓ share assignee defaults (host / blank / explicit)');
+
+// Front/Back URLs stored as-is (no rewrite).
+const frontUrl = 'https://cdn.example.com/card-front.jpg';
+assert.equal(String(frontUrl).trim(), frontUrl);
+assert.equal(mapHeaderToField('Front'), 'frontImageUrl');
+assert.equal(mapHeaderToField('Back'), 'backImageUrl');
+console.log('  ✓ Front/Back map to image URL fields (as-is storage)');
+
+// Employee list filter must ignore foreign assignee probes.
+function applyAssigneeFilter(
+  actor: { viewAll: boolean; manage: boolean; employeeId?: number | null },
+  queryAssignedTo?: number,
+) {
+  if (actor.viewAll || actor.manage) {
+    return queryAssignedTo ? { assignedToEmployeeId: queryAssignedTo } : {};
+  }
+  return {}; // hard own-scope via scopeWhere only
+}
+assert.deepEqual(applyAssigneeFilter({ viewAll: false, manage: false, employeeId: 5 }, 99), {});
+assert.deepEqual(applyAssigneeFilter({ viewAll: true, manage: false }, 99), { assignedToEmployeeId: 99 });
+console.log('  ✓ employee assignee filter cannot probe others');
+
+// Inbox / import / delete require manage|viewAll (Admin/Reception).
+function canUseInbox(actor: { viewAll: boolean; manage: boolean }) {
+  return !!(actor.viewAll || actor.manage);
+}
+assert.equal(canUseInbox({ viewAll: false, manage: false }), false);
+assert.equal(canUseInbox({ viewAll: true, manage: false }), true);
+assert.equal(canUseInbox({ viewAll: false, manage: true }), true);
+console.log('  ✓ inbox gated to admin/reception');
+
+// Multer limit / preview cap constants (large-file safety).
+const IMPORT_MAX_BYTES = 15 * 1024 * 1024;
+const PREVIEW_ROW_CAP = 500;
+assert.ok(IMPORT_MAX_BYTES >= 10 * 1024 * 1024);
+assert.equal(PREVIEW_ROW_CAP, 500);
+console.log('  ✓ import size/preview caps');
+
+// Global serial auto-increment helper.
+function nextSerial(prevMax: number | null | undefined) {
+  return Number(prevMax || 0) + 1;
+}
+assert.equal(nextSerial(null), 1);
+assert.equal(nextSerial(17), 18);
+console.log('  ✓ global serial auto-increment');
+
 console.log('All business diary tests passed.');

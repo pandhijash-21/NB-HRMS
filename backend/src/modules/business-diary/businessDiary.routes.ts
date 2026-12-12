@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { requireAuth } from '../../middleware/auth';
-import { requireFeatureOrParent, requireAnyPermission, type PermissionAction } from '../../middleware/rbac';
+import { requireAnyPermission, type PermissionAction } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
 import { isAdminRole } from '../auth/permissions-map';
 import { uploadService } from '../personal-education/upload.service';
@@ -22,9 +22,10 @@ function action(req: Request): PermissionAction {
 }
 
 /**
- * Soft gate: Admin/Reception via BUSINESS_DIARY* or VISITOR desk write.
- * Any authenticated employee may enter (service scopes to own assigned/created rows).
- * Assumption: shared employees can open their diary without a prior RBAC grant.
+ * Access gate:
+ * - Admin / BUSINESS_DIARY* / DESK_MANAGE / VISITOR_DESK → full module entry
+ * - Any authenticated employee (employeeId) → own-scope only (hard-enforced in service)
+ * Inbox / share / import / delete require manage|viewAll (Admin/Reception).
  */
 function requireDiaryAccess(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user || {};
@@ -35,7 +36,6 @@ function requireDiaryAccess(req: Request, res: Response, next: NextFunction) {
     hasModule(req, 'BUSINESS_DIARY_MANAGE') ||
     hasModule(req, 'VISITOR_DESK') ||
     hasModule(req, 'DESK_MANAGE') ||
-    hasModule(req, 'DESK_CHECKIN') ||
     user.employeeId != null
   ) {
     return next();
@@ -55,31 +55,36 @@ function hasModule(req: Request, key: string, needWrite = false): boolean {
   const perms = ((req as any).user?.permissions || {}) as Record<string, any>;
   const p = perms[key] || perms[key.toLowerCase()];
   if (!p) return false;
+  // PermissionMap style: ['READ','WRITE'] or object style: { read, write }
+  if (Array.isArray(p)) {
+    const upper = p.map((x) => String(x).toUpperCase());
+    if (needWrite) return upper.includes('WRITE') || upper.includes('MANAGE') || upper.includes('DELETE');
+    return upper.includes('READ') || upper.includes('WRITE') || upper.includes('MANAGE');
+  }
   if (needWrite) return !!(p.write || p.canWrite || p.can_write);
   return !!(p.read || p.write || p.canRead || p.canWrite || p.can_read || p.can_write);
 }
 
-function actorFromReq(req: Request): DiaryActor {
+/** Admin + Reception (DESK_MANAGE / BUSINESS_DIARY_MANAGE|VIEW_ALL). Not bare DESK_CHECKIN. */
+export function actorFromReq(req: Request): DiaryActor {
   const user = (req as any).user || {};
   const role = String(user.role || '');
   const manage =
     isAdminRole(role) ||
     hasModule(req, 'BUSINESS_DIARY_MANAGE', true) ||
-    (hasModule(req, 'BUSINESS_DIARY', true) &&
-      (hasModule(req, 'BUSINESS_DIARY_VIEW_ALL') || hasModule(req, 'DESK_MANAGE', true)));
+    hasModule(req, 'DESK_MANAGE', true);
   const viewAll =
     manage ||
     isAdminRole(role) ||
     hasModule(req, 'BUSINESS_DIARY_VIEW_ALL', false) ||
-    hasModule(req, 'DESK_MANAGE', true) ||
-    (hasModule(req, 'VISITOR_DESK', true) && hasModule(req, 'DESK_CHECKIN', true));
+    hasModule(req, 'DESK_MANAGE', false);
   return {
     userId: user.id || user.userId || null,
     employeeId: user.employeeId != null ? Number(user.employeeId) : null,
     name: user.name || user.fullName || user.email || null,
     role,
     viewAll,
-    manage: manage || viewAll,
+    manage,
   };
 }
 
@@ -98,10 +103,15 @@ businessDiaryRouter.get('/inbox', async (req, res) => {
 
 businessDiaryRouter.post('/share-visitor', async (req, res) => {
   try {
+    const rawAssign = req.body?.assignedToEmployeeId;
+    const assignedToEmployeeId =
+      rawAssign == null || rawAssign === '' ? null : Number(rawAssign);
     const entry = await businessDiaryService.shareVisitor(
       String(req.body?.visitorId || ''),
       {
-        assignedToEmployeeId: Number(req.body?.assignedToEmployeeId),
+        assignedToEmployeeId: Number.isFinite(assignedToEmployeeId as number)
+          ? (assignedToEmployeeId as number)
+          : null,
         officeBranch: req.body?.officeBranch,
         note: req.body?.note,
       },
@@ -208,20 +218,16 @@ businessDiaryRouter.post('/import/commit', async (req, res) => {
   }
 });
 
-businessDiaryRouter.post(
-  '/upload-card',
-  requireFeatureOrParent(['BUSINESS_DIARY_MANAGE', 'BUSINESS_DIARY'], 'BUSINESS_DIARY', 'WRITE'),
-  upload.single('file'),
-  async (req, res) => {
-    try {
-      if (!req.file?.buffer) return res.status(400).json(fail('Image file required'));
-      const url = await uploadService.uploadToCloudinary(req.file, 'business-diary');
-      return res.status(201).json(ok({ url }));
-    } catch (e: any) {
-      return res.status(400).json(fail(e.message || 'Upload failed'));
-    }
-  },
-);
+/** Own-scope employees may upload card images for records they can edit; no extra WRITE grant required. */
+businessDiaryRouter.post('/upload-card', upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file?.buffer) return res.status(400).json(fail('Image file required'));
+    const url = await uploadService.uploadToCloudinary(req.file, 'business-diary');
+    return res.status(201).json(ok({ url }));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Upload failed'));
+  }
+});
 
 businessDiaryRouter.get('/:id', async (req, res) => {
   try {

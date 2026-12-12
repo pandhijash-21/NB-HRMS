@@ -174,6 +174,34 @@ async function runAsyncCases() {
   }
 }
 
+assert.equal(SCHEDULE_WINDOW_BEFORE_MS, 30 * 60 * 1000);
+assert.equal(SCHEDULE_WINDOW_AFTER_MS, 2 * 60 * 60 * 1000);
+console.log('  ✓ schedule window defaults are −30m / +2h');
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const nginxConf = path.resolve(__dirname, '../../../deploy/nginx/frontend.conf');
+const nginxText = fs.readFileSync(nginxConf, 'utf8');
+assert.ok(nginxText.includes('location ^~ /visitor-entry'), 'nginx must exempt /visitor-entry');
+assert.ok(!/location \^~ \/visitor-entry[\s\S]{0,200}auth_request/.test(nginxText), 'visitor-entry must not use auth_request');
+assert.ok(nginxText.includes('try_files /index.html'), 'visitor-entry serves SPA shell');
+console.log('  ✓ nginx /visitor-entry VPN exemption present');
+
+const diaryMigration = path.resolve(
+  __dirname,
+  '../../prisma/migrations/20261212170000_business_diary/migration.sql',
+);
+const mig = fs.readFileSync(diaryMigration, 'utf8');
+assert.ok(/CREATE TABLE IF NOT EXISTS "business_diary_entries"/.test(mig));
+// Ignore comments + FK "ON DELETE CASCADE"; flag real destructive DDL/DML only.
+const migNoComments = mig.replace(/--.*$/gm, '');
+assert.equal(/\bDROP\s+(TABLE|INDEX|COLUMN|CONSTRAINT)\b/i.test(migNoComments), false);
+assert.equal(/\bTRUNCATE\b/i.test(migNoComments), false);
+assert.equal(/\bDELETE\s+FROM\b/i.test(migNoComments), false);
+assert.equal(/\bALTER\s+TABLE\b[\s\S]{0,80}\bDROP\b/i.test(migNoComments), false);
+console.log('  ✓ business diary migration is additive (no DROP/TRUNCATE/DELETE FROM)');
+
 runAsyncCases()
   .then(() => {
     console.log('All visitor redesign tests passed.');

@@ -177,7 +177,11 @@ export const businessDiaryService = {
 
   async shareVisitor(
     visitorId: string,
-    opts: { assignedToEmployeeId: number; officeBranch?: string | null; note?: string | null },
+    opts: {
+      assignedToEmployeeId?: number | null;
+      officeBranch?: string | null;
+      note?: string | null;
+    },
     actor: DiaryActor,
   ) {
     if (!actor.manage && !actor.viewAll) {
@@ -194,16 +198,23 @@ export const businessDiaryService = {
     if (existing) {
       throw Object.assign(new Error('This visitor is already in Business Diary'), { status: 409, entry: existing });
     }
-    const emp = await resolveEmployee({ employeeId: opts.assignedToEmployeeId });
-    if (!emp) throw Object.assign(new Error('Assigned employee not found'), { status: 400 });
+
+    // Default to host when caller omits assignee; explicit null keeps unassigned.
+    let emp: { employeeId: number; name: string } | null = null;
+    if (opts.assignedToEmployeeId != null && Number.isFinite(Number(opts.assignedToEmployeeId))) {
+      emp = await resolveEmployee({ employeeId: opts.assignedToEmployeeId });
+      if (!emp) throw Object.assign(new Error('Assigned employee not found'), { status: 400 });
+    } else if (opts.assignedToEmployeeId === undefined && visitor.hostEmployeeId != null) {
+      emp = await resolveEmployee({ employeeId: Number(visitor.hostEmployeeId) });
+    }
 
     const serialNo = await nextSerialNo();
     const entry = await asPrisma().businessDiaryEntry.create({
       data: {
         serialNo,
-        officeBranch: opts.officeBranch?.trim() || null,
-        assignedToEmployeeId: emp.employeeId,
-        assignedToName: emp.name,
+        officeBranch: opts.officeBranch?.trim() || 'MUMB',
+        assignedToEmployeeId: emp?.employeeId ?? null,
+        assignedToName: emp?.name ?? null,
         contactName: visitor.visitorName,
         mobileNumber: normalizeMobile(visitor.phoneNumber),
         companyName: visitor.companyName || null,
@@ -211,7 +222,7 @@ export const businessDiaryService = {
         remarks: visitor.purpose || null,
         visitorLogId: visitor.id,
         source: 'VISITOR',
-        status: 'SHARED',
+        status: emp ? 'SHARED' : 'OPEN',
         createdByUserId: actor.userId || null,
         createdByEmployeeId: actor.employeeId != null ? Number(actor.employeeId) : null,
         sharedAt: new Date(),
@@ -227,21 +238,23 @@ export const businessDiaryService = {
       note: opts.note || undefined,
     });
 
-    const userId = await userIdForEmployee(emp.employeeId);
-    if (userId) {
-      await notifyUsers({
-        userIds: [userId],
-        title: 'Business Diary assignment',
-        body: `${visitor.visitorName} was shared to your Business Diary`,
-        kind: 'business_diary_assigned',
-        path: `/business-diary?id=${encodeURIComponent(entry.id)}`,
-        persist: true,
-        socket: true,
-        push: true,
-        id: `business-diary:${entry.id}:share`,
-        skipPermissionFilter: true,
-        catalogKey: null,
-      });
+    if (emp) {
+      const userId = await userIdForEmployee(emp.employeeId);
+      if (userId) {
+        await notifyUsers({
+          userIds: [userId],
+          title: 'Business Diary assignment',
+          body: `${visitor.visitorName} was shared to your Business Diary`,
+          kind: 'business_diary_assigned',
+          path: `/business-diary?id=${encodeURIComponent(entry.id)}`,
+          persist: true,
+          socket: true,
+          push: true,
+          id: `business-diary:${entry.id}:share`,
+          skipPermissionFilter: true,
+          catalogKey: null,
+        });
+      }
     }
     return entry;
   },
@@ -254,7 +267,14 @@ export const businessDiaryService = {
     if (query.city) where.city = { contains: query.city, mode: 'insensitive' };
     if (query.year) where.year = Number(query.year);
     if (query.rating) where.rating = normalizeRating(query.rating) || query.rating;
-    if (query.assignedToEmployeeId) where.assignedToEmployeeId = Number(query.assignedToEmployeeId);
+    // Hard own-scope: employees cannot probe other assignees via filter.
+    if (actor.viewAll || actor.manage) {
+      if (query.assignedToEmployeeId) where.assignedToEmployeeId = Number(query.assignedToEmployeeId);
+    } else if (actor.employeeId != null) {
+      // Keep scopeWhere OR; ignore client assignee filter to prevent enumeration.
+    } else {
+      where.id = '__none__';
+    }
     if (query.officeBranch) where.officeBranch = { contains: query.officeBranch, mode: 'insensitive' };
     if (query.search?.trim()) {
       const q = query.search.trim();
@@ -317,15 +337,17 @@ export const businessDiaryService = {
       throw Object.assign(new Error('Not allowed to create Business Diary entries'), { status: 403 });
     }
     const data = sanitizePatch(input);
-    if (data.assignedToEmployeeId) {
+    // Store Front/Back as provided URL/text (no download/re-upload on create/import).
+    if (!actor.manage && !actor.viewAll) {
+      // Employees may only create rows assigned to themselves.
+      data.assignedToEmployeeId = Number(actor.employeeId);
+      data.assignedToName = actor.name || data.assignedToName || null;
+    } else if (data.assignedToEmployeeId) {
       const emp = await resolveEmployee({ employeeId: data.assignedToEmployeeId, name: data.assignedToName });
       if (emp) {
         data.assignedToEmployeeId = emp.employeeId;
         data.assignedToName = emp.name;
       }
-    } else if (!actor.manage && !actor.viewAll && actor.employeeId) {
-      data.assignedToEmployeeId = Number(actor.employeeId);
-      data.assignedToName = actor.name || data.assignedToName || null;
     }
     const serialNo = await nextSerialNo();
     const sourceRaw = String(input.source || 'MANUAL').toUpperCase();

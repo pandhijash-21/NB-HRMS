@@ -123,9 +123,10 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
     final employees = await admin.listEmployeeNames();
     if (!mounted) return;
     final usable = employees.where((e) => e.employeeId != null).toList();
+    // Default to host employee; receptionist may change or leave blank.
     int? selectedId = item.hostEmployeeId;
     if (selectedId != null && !usable.any((e) => e.employeeId == selectedId)) {
-      selectedId = usable.isNotEmpty ? usable.first.employeeId : null;
+      selectedId = null;
     }
     final branchCtrl = TextEditingController(text: 'MUMB');
     final ok = await showDialog<bool>(
@@ -141,10 +142,11 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
               children: [
                 Text('${item.visitorName} · ${item.phoneNumber ?? ""}'),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
+                DropdownButtonFormField<int?>(
                   // ignore: deprecated_member_use
                   value: selectedId,
                   items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('Unassigned')),
                     for (final EmployeeNameOption e in usable)
                       DropdownMenuItem(
                         value: e.employeeId,
@@ -152,7 +154,10 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                       ),
                   ],
                   onChanged: (v) => setLocal(() => selectedId = v),
-                  decoration: const InputDecoration(labelText: 'Assign to employee', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                    labelText: 'Assign to employee (defaults to host)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -165,18 +170,18 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             FilledButton(
-              onPressed: selectedId == null ? null : () => Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Share'),
             ),
           ],
         ),
       ),
     );
-    if (ok != true || selectedId == null) return;
+    if (ok != true) return;
     try {
       await _repo.shareVisitor(
         visitorId: item.visitorId,
-        assignedToEmployeeId: selectedId!,
+        assignedToEmployeeId: selectedId,
         officeBranch: branchCtrl.text.trim(),
       );
       if (!mounted) return;

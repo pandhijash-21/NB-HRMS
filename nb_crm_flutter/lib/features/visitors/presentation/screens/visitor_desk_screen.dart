@@ -166,7 +166,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   // Retained for profile autofill compatibility; not shown on minimal walk-in form.
   // ignore: unused_field, prefer_final_fields
   String _selectedMeetingLocation = 'RECEPTION_LOUNGE';
-  // ignore: prefer_final_fields
+  // Retained for profile autofill compatibility; not shown on minimal walk-in form.
+  // ignore: unused_field, prefer_final_fields
   String _selectedIdType = 'AADHAAR';
   EmployeeNameOption? _selectedHost;
   List<ChannelPartnerOption> _channelPartners = [];
@@ -1032,6 +1033,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     return Permissions.canDeskCheckIn(a.perms, a.role);
   }
 
+  // Checkout UI intentionally removed (no-checkout default); keep helper for RBAC parity.
+  // ignore: unused_element
   bool get _canCheckOut {
     final a = _authPerms();
     return Permissions.canDeskCheckOut(a.perms, a.role);
@@ -1776,6 +1779,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   /// Side-by-side on wide panes; stacks vertically when the check-in column is narrow.
+  // ignore: unused_element
   Widget _responsiveFieldPair(Widget left, Widget right, {double gap = 10}) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -4070,28 +4074,29 @@ class _PosterCornerPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
     final paint = Paint()
       ..color = color
-      ..strokeWidth = math.max(1.5, size * 0.08)
+      ..strokeWidth = math.max(1.5, s * 0.08)
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.square;
     final path = Path();
     if (tl) {
-      path.moveTo(0, size);
+      path.moveTo(0, s);
       path.lineTo(0, 0);
-      path.lineTo(size, 0);
+      path.lineTo(s, 0);
     } else if (tr) {
       path.moveTo(0, 0);
-      path.lineTo(size, 0);
-      path.lineTo(size, size);
+      path.lineTo(s, 0);
+      path.lineTo(s, s);
     } else if (bl) {
       path.moveTo(0, 0);
-      path.lineTo(0, size);
-      path.lineTo(size, size);
+      path.lineTo(0, s);
+      path.lineTo(s, s);
     } else if (br) {
-      path.moveTo(size, 0);
-      path.lineTo(size, size);
-      path.lineTo(0, size);
+      path.moveTo(s, 0);
+      path.lineTo(s, s);
+      path.lineTo(0, s);
     }
     canvas.drawPath(path, paint);
   }

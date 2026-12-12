@@ -22,7 +22,7 @@ class BusinessDiaryRepository {
 
   Future<BusinessDiaryEntry> shareVisitor({
     required String visitorId,
-    required int assignedToEmployeeId,
+    int? assignedToEmployeeId,
     String? officeBranch,
     String? note,
   }) {

@@ -77,6 +77,9 @@ export async function previewImport(opts: {
   unmatchedAssignees: string[];
   stats: { total: number; valid: number; invalid: number; duplicates: number };
 }> {
+  if (!opts.actor.manage && !opts.actor.viewAll) {
+    throw Object.assign(new Error('Only reception/admin can import Business Diary rows'), { status: 403 });
+  }
   const matrix = parseWorkbookBuffer(opts.buffer, opts.filename);
   if (!matrix.length) throw new Error('File is empty');
   const { headerIndex, mapping } = detectHeaderRow(matrix);
@@ -117,6 +120,15 @@ export async function previewImport(opts: {
     }
     if (!values.contactName && !values.companyName) {
       warnings.push('Name and Company Name are both empty');
+    }
+    // Front/Back: store provided URL/text as-is (no download/re-upload).
+    if (values.frontImageUrl != null) {
+      const u = String(values.frontImageUrl).trim();
+      values.frontImageUrl = u || null;
+    }
+    if (values.backImageUrl != null) {
+      const u = String(values.backImageUrl).trim();
+      values.backImageUrl = u || null;
     }
 
     let matchedEmployeeId: number | null = null;

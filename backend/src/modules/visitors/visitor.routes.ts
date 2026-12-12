@@ -441,7 +441,14 @@ visitorRouter.get(
       return res.status(400).json(fail('Select a building to download that building’s entry poster QR'));
     }
     const meta = await visitorService.getPublicEntryMeta(buildingId);
-    const { POSTER_SIZE_LIST, POSTER_TITLE } = await import('./visitorPoster');
+    const {
+      POSTER_SIZE_LIST,
+      POSTER_TITLE,
+      POSTER_BRAND,
+      POSTER_DIM_MIN_MM,
+      POSTER_DIM_MAX_MM,
+      POSTER_PRINT_DPI,
+    } = await import('./visitorPoster');
     return res.json(ok({
       ...meta,
       neverExpires: true,
@@ -449,8 +456,9 @@ visitorRouter.get(
       posterTitle: POSTER_TITLE,
       posterArt: {
         title: POSTER_TITLE,
-        elements: ['title', 'qr', 'nbLogo'],
+        elements: ['title', 'qrWhitePanel', 'nbLogo'],
         omitFromArt: ['url', 'buildingName'],
+        brand: POSTER_BRAND,
       },
       sizes: POSTER_SIZE_LIST.map((s) => ({
         id: s.id,
@@ -458,12 +466,19 @@ visitorRouter.get(
         widthMm: s.widthMm,
         heightMm: s.heightMm,
       })),
+      customSize: {
+        enabled: true,
+        units: ['mm', 'cm', 'inch'],
+        minMm: POSTER_DIM_MIN_MM,
+        maxMm: POSTER_DIM_MAX_MM,
+        dpi: POSTER_PRINT_DPI,
+      },
       formats: [
-        { id: 'png', label: 'High-resolution PNG (300 DPI)' },
-        { id: 'pdf', label: 'Vector PDF (print)' },
+        { id: 'png', label: `High-resolution PNG (${POSTER_PRINT_DPI} DPI)` },
+        { id: 'pdf', label: 'Vector PDF (exact physical size)' },
       ],
       downloadHint:
-        'Printable art is title + QR + NB logo only. Building name stays in the desk dialog, not on the poster. Download PNG/PDF per size via /entry-poster/download.',
+        'Printable art is title + QR + NB logo only on a charcoal/gold frame. Use presets or custom width/height (mm|cm|inch).',
     }));
   } catch (e: any) {
     return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
@@ -486,12 +501,17 @@ visitorRouter.get(
         return res.status(400).json(fail('format must be png or pdf'));
       }
       const {
-        assertPosterSize,
+        resolvePosterSize,
         posterFilename,
         renderVisitorPosterPdf,
         renderVisitorPosterPng,
       } = await import('./visitorPoster');
-      const size = assertPosterSize(req.query.size as string | undefined);
+      const size = resolvePosterSize({
+        size: req.query.size as string | undefined,
+        width: req.query.width as string | undefined,
+        height: req.query.height as string | undefined,
+        unit: req.query.unit as string | undefined,
+      });
       const meta = await visitorService.getPublicEntryMeta(buildingId);
       const entryUrl = String(meta.entryUrl || '');
       if (!entryUrl.includes(`/visitor-entry/${buildingId}`)) {

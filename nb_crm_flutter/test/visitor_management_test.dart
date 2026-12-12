@@ -41,10 +41,31 @@ void main() {
 
     test('Printable poster art is title + QR + logo only', () {
       const title = 'Self Check-IN';
-      const sizes = ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER'];
+      const sizes = ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER', 'CUSTOM'];
       expect(title, 'Self Check-IN');
-      expect(sizes, containsAll(['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER']));
+      expect(sizes, containsAll(['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER', 'CUSTOM']));
       expect(sizes, isNot(contains('GLOBAL')));
+    });
+
+    test('Custom poster dimensions convert units with sane limits', () {
+      double toMm(double v, String unit) {
+        switch (unit) {
+          case 'cm':
+            return v * 10;
+          case 'inch':
+            return v * 25.4;
+          default:
+            return v;
+        }
+      }
+
+      expect(toMm(21, 'cm'), 210);
+      expect(toMm(1, 'inch'), 25.4);
+      const minMm = 40.0;
+      const maxMm = 1200.0;
+      expect(toMm(3, 'cm') < minMm, isTrue);
+      expect(toMm(50, 'inch') > maxMm, isTrue);
+      expect(toMm(210, 'mm') >= minMm && toMm(210, 'mm') <= maxMm, isTrue);
     });
 
     test('Staff times include seconds; visitor-facing times do not', () {

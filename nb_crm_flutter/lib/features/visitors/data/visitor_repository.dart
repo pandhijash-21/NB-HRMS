@@ -361,6 +361,9 @@ class VisitorRepository {
     required String buildingId,
     required String size,
     required String format,
+    double? width,
+    double? height,
+    String unit = 'mm',
   }) async {
     final id = buildingId.trim();
     if (id.isEmpty) {
@@ -372,6 +375,9 @@ class VisitorRepository {
         'buildingId': id,
         'size': size,
         'format': format,
+        if (size.toUpperCase() == 'CUSTOM' && width != null) 'width': width,
+        if (size.toUpperCase() == 'CUSTOM' && height != null) 'height': height,
+        if (size.toUpperCase() == 'CUSTOM') 'unit': unit,
       },
       options: Options(responseType: ResponseType.bytes),
     );

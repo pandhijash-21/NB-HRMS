@@ -1,66 +1,92 @@
 import fs from 'fs';
 import path from 'path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { renderVisitorPosterPng, POSTER_SIZES } from '../src/modules/visitors/visitorPoster';
+import jsQR from 'jsqr';
+import {
+  POSTER_SIZES,
+  resolvePosterSize,
+  renderVisitorPosterPng,
+} from '../src/modules/visitors/visitorPoster';
 
 const media =
   'C:/Users/DELL/AppData/Local/Cursor/AgentStores/cursor_agent_stores/bc-941bcb1f-eccc-459e-9d50-2e34afa77e9c/files/media';
 const sampleUrl = 'https://crm.example.com/visitor-entry/sample-hq-tower';
 
+async function decodePosterQr(png: Buffer, expectUrl: string, label: string) {
+  const img = await loadImage(png);
+  const canvas = createCanvas(img.width, img.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, img.width, img.height);
+  const code = jsQR(data.data as unknown as Uint8ClampedArray, data.width, data.height, {
+    inversionAttempts: 'dontInvert',
+  });
+  if (!code) throw new Error(`QR decode failed for ${label} (${img.width}×${img.height})`);
+  if (code.data !== expectUrl) {
+    throw new Error(`QR payload mismatch for ${label}: got ${code.data}`);
+  }
+  console.log(`  ✓ scannable ${label}: ${code.data}`);
+}
+
 async function main() {
   fs.mkdirSync(media, { recursive: true });
 
   const a4 = POSTER_SIZES.A4;
-  const preview = await renderVisitorPosterPng({
+  const portrait = await renderVisitorPosterPng({
     entryUrl: sampleUrl,
     size: a4,
     widthPx: Math.round((a4.widthMm / 25.4) * 150),
     heightPx: Math.round((a4.heightMm / 25.4) * 150),
   });
-  const out1 = path.join(media, 'visitor-poster-preview.png');
-  fs.writeFileSync(out1, preview);
-  console.log('wrote', out1, preview.length, 'bytes');
+  const outPortrait = path.join(media, 'visitor-poster-v2-a4.png');
+  fs.writeFileSync(outPortrait, portrait);
+  console.log('wrote', outPortrait, portrait.length);
 
-  const a4Art = await renderVisitorPosterPng({
+  const landscape = resolvePosterSize({ size: 'CUSTOM', width: 297, height: 210, unit: 'mm' });
+  const landscapePng = await renderVisitorPosterPng({
     entryUrl: sampleUrl,
-    size: a4,
-    widthPx: 420,
-    heightPx: 594,
+    size: landscape,
+    widthPx: Math.round((297 / 25.4) * 140),
+    heightPx: Math.round((210 / 25.4) * 140),
   });
-  const stickerArt = await renderVisitorPosterPng({
+  const outLandscape = path.join(media, 'visitor-poster-v2-landscape.png');
+  fs.writeFileSync(outLandscape, landscapePng);
+  console.log('wrote', outLandscape, landscapePng.length);
+
+  const sticker = POSTER_SIZES.STICKER;
+  const stickerPng = await renderVisitorPosterPng({
     entryUrl: sampleUrl,
-    size: POSTER_SIZES.STICKER,
-    widthPx: 420,
-    heightPx: 420,
+    size: sticker,
+    widthPx: Math.round((80 / 25.4) * 200),
+    heightPx: Math.round((80 / 25.4) * 200),
   });
-  const left = await loadImage(a4Art);
-  const right = await loadImage(stickerArt);
-  const pad = 36;
-  const labelH = 48;
-  const gap = 48;
-  const W = pad * 2 + left.width + gap + right.width;
-  const H = pad * 2 + labelH + Math.max(left.height, right.height) + 28;
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#E8E4DC';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#1C1917';
-  ctx.font = 'bold 22px Arial';
-  ctx.textAlign = 'center';
-  const leftX = pad;
-  const rightX = pad + left.width + gap;
-  const artY = pad + labelH;
-  ctx.fillText('A4 poster', leftX + left.width / 2, pad + 28);
-  ctx.fillText('Sticker (80×80 mm)', rightX + right.width / 2, pad + 28);
-  ctx.fillStyle = 'rgba(0,0,0,0.12)';
-  ctx.fillRect(leftX + 6, artY + 6, left.width, left.height);
-  ctx.fillRect(rightX + 6, artY + 6, right.width, right.height);
-  ctx.drawImage(left, leftX, artY);
-  ctx.drawImage(right, rightX, artY);
-  const out2 = path.join(media, 'visitor-poster-preview-sizes.png');
-  const buf2 = Buffer.from(canvas.toBuffer('image/png'));
-  fs.writeFileSync(out2, buf2);
-  console.log('wrote', out2, buf2.length, 'bytes');
+  const outSticker = path.join(media, 'visitor-poster-v2-sticker.png');
+  fs.writeFileSync(outSticker, stickerPng);
+  console.log('wrote', outSticker, stickerPng.length);
+
+  console.log('Decoding QR from rendered posters…');
+  await decodePosterQr(portrait, sampleUrl, 'A4 portrait');
+  await decodePosterQr(landscapePng, sampleUrl, 'landscape 297×210');
+  await decodePosterQr(stickerPng, sampleUrl, 'sticker 80×80');
+
+  // Extra aspect-ratio scannability checks (not saved)
+  const wide = resolvePosterSize({ size: 'CUSTOM', width: 12, height: 5, unit: 'inch' });
+  const widePng = await renderVisitorPosterPng({
+    entryUrl: sampleUrl,
+    size: wide,
+    widthPx: 720,
+    heightPx: 300,
+  });
+  await decodePosterQr(widePng, sampleUrl, 'custom 12×5 in');
+
+  const tall = resolvePosterSize({ size: 'CUSTOM', width: 60, height: 120, unit: 'mm' });
+  const tallPng = await renderVisitorPosterPng({
+    entryUrl: sampleUrl,
+    size: tall,
+    widthPx: 240,
+    heightPx: 480,
+  });
+  await decodePosterQr(tallPng, sampleUrl, 'custom 60×120 mm');
 }
 
 main().catch((e) => {

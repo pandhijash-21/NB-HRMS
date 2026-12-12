@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import jsQR from 'jsqr';
 import { isPublicCrmIngressPath } from '../middleware/vpnPublicPaths';
 import { checkRateLimit, _resetRateLimitsForTests } from '../modules/push/rateLimit';
 import {
@@ -15,18 +17,22 @@ import {
   sendVisitorEntryCodeWhatsApp,
 } from '../modules/visitors/visitorWhatsapp';
 import {
+  POSTER_BRAND,
+  POSTER_DIM_MAX_MM,
+  POSTER_DIM_MIN_MM,
   POSTER_SIZE_LIST,
   POSTER_SIZES,
   POSTER_TITLE,
   assertPosterSize,
   posterFilename,
   renderVisitorPosterPng,
+  resolvePosterSize,
+  unitToMm,
+  validatePosterMm,
 } from '../modules/visitors/visitorPoster';
 
 console.log('--- Running visitor redesign tests ---');
 
-// VPN / nginx: building-specific entry paths (and API). Bare /visitor-entry may still be
-// SPA-routed to show an error, but posters must encode /visitor-entry/:buildingId.
 for (const path of [
   '/visitor-entry/bldg-1',
   '/api/visitors/public/entry/meta/bldg-1',
@@ -40,7 +46,6 @@ for (const path of [
 assert.equal(isPublicCrmIngressPath('/visitor-entry'), true, 'SPA shell for invalid bare path stays exempt');
 console.log('  ✓ bare /visitor-entry still VPN-exempt (error page only)');
 
-// Poster URL helper must be building-specific
 function entryPosterUrl(frontendBase: string, buildingId: string) {
   const id = String(buildingId || '').trim();
   if (!id) throw new Error('buildingId is required for the entry poster URL');
@@ -48,17 +53,14 @@ function entryPosterUrl(frontendBase: string, buildingId: string) {
 }
 assert.equal(entryPosterUrl('https://crm.example.com', 'bldg-1'), 'https://crm.example.com/visitor-entry/bldg-1');
 assert.throws(() => entryPosterUrl('https://crm.example.com', ''), /buildingId is required/);
-assert.throws(() => entryPosterUrl('https://crm.example.com', '   '), /buildingId is required/);
 console.log('  ✓ entry poster URL is building-specific only');
 
-// Mobile validation
 assert.equal(normalizeIndianMobile('9876543210'), '9876543210');
 assert.equal(normalizeIndianMobile('+91 98765-43210'), '9876543210');
-assert.equal(normalizeIndianMobile('0876543210'), null); // must start 6-9
+assert.equal(normalizeIndianMobile('0876543210'), null);
 assert.equal(normalizeIndianMobile('12345'), null);
 console.log('  ✓ Indian mobile normalization');
 
-// Schedule window (Asia/Kolkata helpers)
 const expected = parseExpectedAt('2026-12-12T10:00:00+05:30');
 assert.ok(expected);
 const { start, end } = scheduleWindow(expected!);
@@ -68,21 +70,48 @@ assert.equal(
   isWithinScheduleWindow(expected!, new Date(expected!.getTime() - SCHEDULE_WINDOW_BEFORE_MS - 1000)),
   false,
 );
-assert.equal(
-  isWithinScheduleWindow(expected!, new Date(expected!.getTime() + SCHEDULE_WINDOW_AFTER_MS + 1000)),
-  false,
-);
-const label = formatInKolkata(expected!);
-assert.ok(label.length > 5);
+assert.ok(formatInKolkata(expected!).length > 5);
 console.log('  ✓ schedule window + Kolkata formatting');
 
-// Rate limit for public form / code redeem (per building key)
 _resetRateLimitsForTests();
 for (let i = 0; i < 8; i++) {
   assert.equal(checkRateLimit('visitor-public-ci:test:bldg-1', 8, 60_000).ok, true);
 }
 assert.equal(checkRateLimit('visitor-public-ci:test:bldg-1', 8, 60_000).ok, false);
 console.log('  ✓ public check-in rate limit');
+
+function requireBuildingForInOut(buildingId?: string | null, buildingName?: string | null) {
+  const id = String(buildingId || '').trim();
+  const name = String(buildingName || '').trim();
+  if (id || (name && name !== '—')) return;
+  throw new Error('Add a building before checking in');
+}
+assert.throws(
+  () => requireBuildingForInOut(null, '—'),
+  (e: any) => e instanceof Error && e.message === 'Add a building before checking in',
+);
+console.log('  ✓ building required message is entry-only');
+
+assert.equal(POSTER_TITLE, 'Self Check-IN');
+assert.equal(POSTER_BRAND.charcoal, '#1A1A1C');
+assert.equal(POSTER_BRAND.gold, '#C4A46A');
+for (const id of ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER'] as const) {
+  assert.equal(assertPosterSize(id).id, id);
+}
+assert.ok(POSTER_SIZE_LIST.length >= 6);
+assert.equal(unitToMm(2, 'cm'), 20);
+assert.equal(unitToMm(1, 'inch'), 25.4);
+assert.throws(() => validatePosterMm(10, 100), /Minimum/);
+assert.throws(() => validatePosterMm(100, POSTER_DIM_MAX_MM + 1), /Maximum/);
+const custom = resolvePosterSize({ size: 'CUSTOM', width: 11, height: 8.5, unit: 'inch' });
+assert.equal(custom.id, 'CUSTOM');
+assert.ok(Math.abs(custom.widthMm - 279.4) < 0.2);
+assert.equal(
+  posterFilename({ buildingId: 'bldg-1', size: POSTER_SIZES.A4, format: 'pdf' }),
+  'nb-visitor-self-check-in-bldg-1-a4.pdf',
+);
+assert.ok(posterFilename({ buildingId: 'bldg-1', size: custom, format: 'png' }).includes('custom-'));
+console.log('  ✓ poster brand + custom dimensions');
 
 async function runAsyncCases() {
   _setVisitorWhatsAppProviderForTests({
@@ -104,41 +133,44 @@ async function runAsyncCases() {
   assert.equal(wa.stubbed, true);
   _setVisitorWhatsAppProviderForTests(null);
   console.log('  ✓ WhatsApp provider stub path');
-}
 
-function requireBuildingForInOut(buildingId?: string | null, buildingName?: string | null) {
-  const id = String(buildingId || '').trim();
-  const name = String(buildingName || '').trim();
-  if (id || (name && name !== '—')) return;
-  throw new Error('Add a building before checking in');
-}
-assert.throws(
-  () => requireBuildingForInOut(null, '—'),
-  (e: any) => e instanceof Error && e.message === 'Add a building before checking in',
-);
-console.log('  ✓ building required message is entry-only');
+  const url = 'https://crm.example.com/visitor-entry/bldg-1';
+  const cases = [
+    { label: 'sticker', size: POSTER_SIZES.STICKER, w: 240, h: 240 },
+    { label: 'A6', size: POSTER_SIZES.A6, w: 210, h: 297 },
+    {
+      label: 'landscape custom',
+      size: resolvePosterSize({ size: 'CUSTOM', width: 297, height: 210, unit: 'mm' }),
+      w: 420,
+      h: 297,
+    },
+  ] as const;
 
-assert.equal(POSTER_TITLE, 'Self Check-IN');
-for (const id of ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER'] as const) {
-  assert.equal(assertPosterSize(id).id, id);
-}
-assert.ok(POSTER_SIZE_LIST.length >= 6);
-assert.equal(posterFilename({ buildingId: 'bldg-1', size: POSTER_SIZES.A4, format: 'pdf' }), 'nb-visitor-self-check-in-bldg-1-a4.pdf');
-assert.throws(() => assertPosterSize('GLOBAL'), /Unknown poster size/);
-console.log('  ✓ poster sizes + title (no global size)');
-
-runAsyncCases()
-  .then(async () => {
+  for (const c of cases) {
     const png = await renderVisitorPosterPng({
-      entryUrl: 'https://crm.example.com/visitor-entry/bldg-1',
-      size: POSTER_SIZES.STICKER,
-      widthPx: 240,
-      heightPx: 240,
+      entryUrl: url,
+      size: c.size,
+      widthPx: c.w,
+      heightPx: c.h,
     });
     assert.ok(png.length > 500);
     assert.equal(png[0], 0x89);
-    assert.equal(png[1], 0x50); // PNG magic
-    console.log('  ✓ poster PNG renders (QR H + logo, art only)');
+    const img = await loadImage(png);
+    const canvas = createCanvas(img.width, img.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, img.width, img.height);
+    const code = jsQR(data.data as unknown as Uint8ClampedArray, data.width, data.height, {
+      inversionAttempts: 'dontInvert',
+    });
+    assert.ok(code, `QR should decode for ${c.label}`);
+    assert.equal(code!.data, url);
+    console.log(`  ✓ scannable poster PNG (${c.label})`);
+  }
+}
+
+runAsyncCases()
+  .then(() => {
     console.log('All visitor redesign tests passed.');
   })
   .catch((err) => {

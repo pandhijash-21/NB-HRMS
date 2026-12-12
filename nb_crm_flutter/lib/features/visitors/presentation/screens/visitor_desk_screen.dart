@@ -3143,23 +3143,111 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       }
       if (!mounted) return;
       final p = _VmsPalette.of(context);
+
+      const presets = <String, ({double w, double h})>{
+        'A3': (w: 297, h: 420),
+        'A4': (w: 210, h: 297),
+        'A5': (w: 148, h: 210),
+        'A6': (w: 105, h: 148),
+        'TENT': (w: 100, h: 150),
+        'STICKER': (w: 80, h: 80),
+      };
+      const minMm = 40.0;
+      const maxMm = 1200.0;
+
       var selectedSize = 'A4';
+      var unit = 'mm';
+      var widthCtrl = TextEditingController(text: '210');
+      var heightCtrl = TextEditingController(text: '297');
       var downloading = false;
+      String? sizeError;
+
+      double toMm(double v, String u) {
+        switch (u) {
+          case 'cm':
+            return v * 10;
+          case 'inch':
+            return v * 25.4;
+          default:
+            return v;
+        }
+      }
+
+      double fromMm(double mm, String u) {
+        switch (u) {
+          case 'cm':
+            return mm / 10;
+          case 'inch':
+            return mm / 25.4;
+          default:
+            return mm;
+        }
+      }
+
+      String fmtDim(double v) {
+        final s = v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+        return s.replaceFirst(RegExp(r'\.?0+$'), '');
+      }
+
       await showDialog(
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setLocal) {
+            void applyPreset(String id) {
+              final dims = presets[id];
+              if (dims == null) return;
+              selectedSize = id;
+              sizeError = null;
+              widthCtrl.text = fmtDim(fromMm(dims.w, unit));
+              heightCtrl.text = fmtDim(fromMm(dims.h, unit));
+            }
+
+            void markCustom() {
+              selectedSize = 'CUSTOM';
+            }
+
+            ({double wMm, double hMm})? parseDims() {
+              final w = double.tryParse(widthCtrl.text.trim());
+              final h = double.tryParse(heightCtrl.text.trim());
+              if (w == null || h == null || w <= 0 || h <= 0) {
+                sizeError = 'Enter valid width and height';
+                return null;
+              }
+              final wMm = toMm(w, unit);
+              final hMm = toMm(h, unit);
+              if (wMm < minMm || hMm < minMm) {
+                sizeError = 'Minimum is ${minMm.toInt()} mm per side';
+                return null;
+              }
+              if (wMm > maxMm || hMm > maxMm) {
+                sizeError = 'Maximum is ${maxMm.toInt()} mm per side';
+                return null;
+              }
+              sizeError = null;
+              return (wMm: wMm, hMm: hMm);
+            }
+
             Future<void> download(String format) async {
               if (downloading) return;
+              final dims = parseDims();
+              setLocal(() {});
+              if (dims == null) return;
               setLocal(() => downloading = true);
               try {
+                final sizeKey = selectedSize == 'CUSTOM' ? 'CUSTOM' : selectedSize;
                 final bytes = await _visitorRepo.downloadEntryPoster(
                   buildingId: buildingId,
-                  size: selectedSize,
+                  size: sizeKey,
                   format: format,
+                  width: sizeKey == 'CUSTOM' ? double.tryParse(widthCtrl.text.trim()) : null,
+                  height: sizeKey == 'CUSTOM' ? double.tryParse(heightCtrl.text.trim()) : null,
+                  unit: unit,
                 );
+                final dimTag = sizeKey == 'CUSTOM'
+                    ? 'custom-${dims.wMm.round()}x${dims.hMm.round()}mm'
+                    : sizeKey.toLowerCase();
                 final name =
-                    'nb-visitor-self-check-in-${buildingId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}-${selectedSize.toLowerCase()}.$format';
+                    'nb-visitor-self-check-in-${buildingId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}-$dimTag.$format';
                 final ok = await downloadBytes(
                   bytes,
                   name,
@@ -3167,7 +3255,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 );
                 if (!ctx.mounted) return;
                 _showToast(ok
-                    ? 'Downloaded $selectedSize ${format.toUpperCase()} for $label'
+                    ? 'Downloaded ${format.toUpperCase()} for $label (${dims.wMm.round()}×${dims.hMm.round()} mm)'
                     : 'Download blocked — allow downloads in the browser');
               } catch (e) {
                 if (ctx.mounted) _showToast('Download failed: $e', isError: true);
@@ -3176,14 +3264,25 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               }
             }
 
-            const sizes = <MapEntry<String, String>>[
-              MapEntry('A3', 'A3'),
-              MapEntry('A4', 'A4'),
-              MapEntry('A5', 'A5'),
-              MapEntry('A6', 'A6'),
-              MapEntry('TENT', 'Tent'),
-              MapEntry('STICKER', 'Sticker'),
-            ];
+            final dims = parseDims();
+            final aspect = dims == null ? (210 / 297) : (dims.wMm / dims.hMm);
+            const previewMaxW = 280.0;
+            const previewMaxH = 320.0;
+            late final double previewW;
+            late final double previewH;
+            if (aspect >= previewMaxW / previewMaxH) {
+              previewW = previewMaxW;
+              previewH = previewMaxW / aspect;
+            } else {
+              previewH = previewMaxH;
+              previewW = previewMaxH * aspect;
+            }
+            final short = math.min(previewW, previewH);
+            final qrBox = short * 0.48;
+
+            const charcoal = Color(0xFF1A1A1C);
+            const gold = Color(0xFFC4A46A);
+            const goldSoft = Color(0xFFD4BC88);
 
             return AlertDialog(
               backgroundColor: p.card,
@@ -3192,66 +3291,126 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary),
               ),
               content: SizedBox(
-                width: 380,
+                width: 420,
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Building-specific · never expires. Printable art has only the title, QR, and NB logo (no URL or building name on the sheet).',
+                        'Building-specific · never expires. Sheet shows only “Self Check-IN”, QR, and NB logo.',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.inter(fontSize: 12.5, color: p.textMuted),
                       ),
                       const SizedBox(height: 14),
-                      // Printable art preview — matches downloaded PNG/PDF composition.
+                      // Live printable-art preview (branded charcoal + gold).
                       Container(
-                        width: 260,
+                        width: previewW,
+                        height: previewH,
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          border: Border.all(color: p.border),
+                          color: charcoal,
+                          border: Border.all(color: gold, width: 2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
-                        child: Column(
+                        child: Stack(
                           children: [
-                            Text(
-                              'Self Check-IN',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.inter(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: const Color(0xFF111111),
-                              ),
+                            Positioned(
+                              left: short * 0.04,
+                              top: short * 0.04,
+                              child: _PosterCorner(color: gold, size: short * 0.08, tl: true),
                             ),
-                            const SizedBox(height: 14),
-                            QrImageView(
-                              data: url,
-                              size: 188,
-                              backgroundColor: Colors.white,
-                              eyeStyle: const QrEyeStyle(
-                                eyeShape: QrEyeShape.square,
-                                color: Color(0xFF000000),
-                              ),
-                              dataModuleStyle: const QrDataModuleStyle(
-                                dataModuleShape: QrDataModuleShape.square,
-                                color: Color(0xFF000000),
-                              ),
-                              errorCorrectionLevel: QrErrorCorrectLevel.H,
-                              padding: const EdgeInsets.all(10),
+                            Positioned(
+                              right: short * 0.04,
+                              top: short * 0.04,
+                              child: _PosterCorner(color: gold, size: short * 0.08, tr: true),
                             ),
-                            const SizedBox(height: 14),
-                            Image.asset(
-                              'assets/images/nb-logo.png',
-                              height: 44,
-                              fit: BoxFit.contain,
+                            Positioned(
+                              left: short * 0.04,
+                              bottom: short * 0.04,
+                              child: _PosterCorner(color: gold, size: short * 0.08, bl: true),
+                            ),
+                            Positioned(
+                              right: short * 0.04,
+                              bottom: short * 0.04,
+                              child: _PosterCorner(color: gold, size: short * 0.08, br: true),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: short * 0.08,
+                                vertical: short * 0.07,
+                              ),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    'Self Check-IN',
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.libreBaskerville(
+                                      fontSize: short * 0.07,
+                                      fontWeight: FontWeight.w700,
+                                      color: goldSoft,
+                                    ),
+                                  ),
+                                  SizedBox(height: short * 0.02),
+                                  Container(width: short * 0.22, height: 1, color: gold),
+                                  SizedBox(height: short * 0.035),
+                                  Expanded(
+                                    child: Center(
+                                      child: Container(
+                                        width: qrBox + 16,
+                                        height: qrBox + 16,
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(short * 0.025),
+                                          border: Border.all(color: gold.withValues(alpha: 0.45)),
+                                        ),
+                                        child: QrImageView(
+                                          data: url,
+                                          size: qrBox,
+                                          backgroundColor: Colors.white,
+                                          eyeStyle: const QrEyeStyle(
+                                            eyeShape: QrEyeShape.square,
+                                            color: Color(0xFF000000),
+                                          ),
+                                          dataModuleStyle: const QrDataModuleStyle(
+                                            dataModuleShape: QrDataModuleShape.square,
+                                            color: Color(0xFF000000),
+                                          ),
+                                          errorCorrectionLevel: QrErrorCorrectLevel.H,
+                                          padding: EdgeInsets.zero,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(height: short * 0.03),
+                                  Image.asset(
+                                    'assets/images/nb-logo.png',
+                                    height: short * 0.14,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
+                      if (dims != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          '${dims.wMm.toStringAsFixed(dims.wMm == dims.wMm.roundToDouble() ? 0 : 1)} × ${dims.hMm.toStringAsFixed(dims.hMm == dims.hMm.roundToDouble() ? 0 : 1)} mm · 300 DPI',
+                          style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          'Print size',
+                          'Presets',
                           style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary),
                         ),
                       ),
@@ -3260,16 +3419,92 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         spacing: 6,
                         runSpacing: 6,
                         children: [
-                          for (final s in sizes)
+                          for (final id in presets.keys)
                             ChoiceChip(
-                              label: Text(s.value),
-                              selected: selectedSize == s.key,
+                              label: Text(id == 'TENT' ? 'Tent' : (id == 'STICKER' ? 'Sticker' : id)),
+                              selected: selectedSize == id,
                               onSelected: downloading
                                   ? null
-                                  : (_) => setLocal(() => selectedSize = s.key),
+                                  : (_) => setLocal(() => applyPreset(id)),
                             ),
+                          ChoiceChip(
+                            label: const Text('Custom'),
+                            selected: selectedSize == 'CUSTOM',
+                            onSelected: downloading
+                                ? null
+                                : (_) => setLocal(() {
+                                      selectedSize = 'CUSTOM';
+                                      sizeError = null;
+                                    }),
+                          ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Dimensions',
+                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: widthCtrl,
+                              enabled: !downloading,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: InputDecoration(
+                                labelText: 'Width',
+                                isDense: true,
+                                border: const OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => setLocal(markCustom),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: heightCtrl,
+                              enabled: !downloading,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: InputDecoration(
+                                labelText: 'Height',
+                                isDense: true,
+                                border: const OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => setLocal(markCustom),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          DropdownButton<String>(
+                            value: unit,
+                            items: const [
+                              DropdownMenuItem(value: 'mm', child: Text('mm')),
+                              DropdownMenuItem(value: 'cm', child: Text('cm')),
+                              DropdownMenuItem(value: 'inch', child: Text('inch')),
+                            ],
+                            onChanged: downloading
+                                ? null
+                                : (v) {
+                                    if (v == null) return;
+                                    setLocal(() {
+                                      final cur = parseDims();
+                                      unit = v;
+                                      if (cur != null) {
+                                        widthCtrl.text = fmtDim(fromMm(cur.wMm, unit));
+                                        heightCtrl.text = fmtDim(fromMm(cur.hMm, unit));
+                                      }
+                                    });
+                                  },
+                          ),
+                        ],
+                      ),
+                      if (sizeError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(sizeError!, style: GoogleFonts.inter(fontSize: 12, color: Colors.redAccent)),
+                      ],
                       const SizedBox(height: 12),
                       if (downloading) const LinearProgressIndicator(minHeight: 2),
                     ],
@@ -3301,6 +3536,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           },
         ),
       );
+      widthCtrl.dispose();
+      heightCtrl.dispose();
     } catch (e) {
       _showToast('Entry poster failed: $e', isError: true);
     }
@@ -3780,4 +4017,79 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.red)),
     );
   }
+}
+
+/// Gold L-corner accent for the branded entry-poster live preview.
+class _PosterCorner extends StatelessWidget {
+  const _PosterCorner({
+    required this.color,
+    required this.size,
+    this.tl = false,
+    this.tr = false,
+    this.bl = false,
+    this.br = false,
+  });
+
+  final Color color;
+  final double size;
+  final bool tl;
+  final bool tr;
+  final bool bl;
+  final bool br;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(size, size),
+      painter: _PosterCornerPainter(color: color, tl: tl, tr: tr, bl: bl, br: br),
+    );
+  }
+}
+
+class _PosterCornerPainter extends CustomPainter {
+  _PosterCornerPainter({
+    required this.color,
+    required this.tl,
+    required this.tr,
+    required this.bl,
+    required this.br,
+  });
+
+  final Color color;
+  final bool tl;
+  final bool tr;
+  final bool bl;
+  final bool br;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = math.max(1.5, size * 0.08)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+    final path = Path();
+    if (tl) {
+      path.moveTo(0, size);
+      path.lineTo(0, 0);
+      path.lineTo(size, 0);
+    } else if (tr) {
+      path.moveTo(0, 0);
+      path.lineTo(size, 0);
+      path.lineTo(size, size);
+    } else if (bl) {
+      path.moveTo(0, 0);
+      path.lineTo(0, size);
+      path.lineTo(size, size);
+    } else if (br) {
+      path.moveTo(size, 0);
+      path.lineTo(size, size);
+      path.lineTo(0, size);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PosterCornerPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.tl != tl || oldDelegate.tr != tr || oldDelegate.bl != bl || oldDelegate.br != br;
 }

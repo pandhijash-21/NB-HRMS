@@ -57,4 +57,16 @@ assert.ok(
   'hostinger-apply must one-shot migrate before API recreate',
 );
 
+const notifMig = fs.readFileSync(
+  path.join(
+    __dirname,
+    '../../prisma/migrations/20261211140000_notification_catalog_and_admin/migration.sql',
+  ),
+  'utf8',
+);
+assert.ok(
+  /INSERT INTO "role_permissions"[\s\S]*"updated_at"/.test(notifMig),
+  'notification catalog migration must set role_permissions.updated_at',
+);
+
 console.log('  ✓ migrate entrypoint + apply schema gate');

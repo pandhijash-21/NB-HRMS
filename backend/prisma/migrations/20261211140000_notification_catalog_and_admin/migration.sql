@@ -78,15 +78,29 @@ ON CONFLICT ("key") DO UPDATE SET
   "description" = EXCLUDED."description",
   "is_active" = true;
 
--- Grant to elevated system roles (EMPLOYEE stays denied by default)
-INSERT INTO "role_permissions" ("id", "role_id", "module_key", "can_read", "can_write", "can_approve", "can_delete", "can_export")
-SELECT gen_random_uuid()::text, r.id, 'NOTIFICATION_ADMIN', true, true, false, true, false
+-- Grant to elevated system roles (EMPLOYEE stays denied by default).
+-- Must set updated_at / can_assign / can_config — role_permissions.updated_at is NOT NULL
+-- (prod P3018/23502 when this INSERT omitted them).
+INSERT INTO "role_permissions" (
+  "id", "role_id", "module_key",
+  "can_read", "can_write", "can_approve", "can_delete", "can_export",
+  "can_assign", "can_config", "employee_view_scope", "updated_at"
+)
+SELECT
+  gen_random_uuid()::text,
+  r.id,
+  'NOTIFICATION_ADMIN',
+  true, true, false, true, false,
+  false, false, 'NONE'::"EmployeeViewScope", CURRENT_TIMESTAMP
 FROM "roles" r
 WHERE UPPER(r.name) IN ('SUPERADMIN', 'SUPER_ADMIN', 'ADMIN', 'SYSTEMADMIN', 'SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR', 'HR', 'HR_MANAGER')
 ON CONFLICT ("role_id", "module_key") DO UPDATE SET
   "can_read" = true,
   "can_write" = true,
-  "can_delete" = true;
+  "can_delete" = true,
+  "can_assign" = COALESCE("role_permissions"."can_assign", false),
+  "can_config" = COALESCE("role_permissions"."can_config", false),
+  "updated_at" = CURRENT_TIMESTAMP;
 
 -- Seed catalog (location unavailable email OFF)
 INSERT INTO "notification_type_settings"

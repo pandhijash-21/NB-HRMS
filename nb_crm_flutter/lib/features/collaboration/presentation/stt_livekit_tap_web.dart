@@ -99,7 +99,9 @@ class LivekitWebSttTap {
     _mute = mute;
     _boundId = track.id;
     if (ctx.state == 'suspended') {
-      ctx.resume();
+      // PWA/standalone often leaves AudioContext suspended until a gesture;
+      // best-effort resume so Whisper STT still receives mic frames.
+      ctx.resume().toDart.catchError((_) => null);
     }
   }
 

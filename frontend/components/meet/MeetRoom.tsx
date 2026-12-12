@@ -816,6 +816,14 @@ export function MeetRoom({ code }: { code: string }) {
     });
     r.on(RoomEvent.AudioPlaybackStatusChanged, () => {
       if (!r.canPlaybackAudio) {
+        // Installed PWA / standalone windows need an explicit unlock + retry.
+        try {
+          const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AC) {
+            const ctx = new AC();
+            void ctx.resume().finally(() => ctx.close().catch(() => {}));
+          }
+        } catch (_) {}
         r.startAudio().catch(() => {});
       }
     });

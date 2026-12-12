@@ -21,6 +21,7 @@ import '../end_meet_progress.dart';
 import '../meet_helpers.dart';
 import '../meet_local_recorder.dart';
 import '../meet_stt_capture.dart';
+import '../meet_web_audio.dart';
 import '../meet_android_share_stub.dart' if (dart.library.io) '../meet_android_share.dart';
 import '../widgets/meet_collaboration_board.dart';
 
@@ -99,6 +100,8 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
   bool _speakerOn = true;
   MediaDevice? _selectedAudioOutput;
   bool _audioPlaybackBlocked = false;
+  bool _webAudioUnlockInFlight = false;
+  DateTime? _lastWebAudioUnlockAt;
   StreamSubscription? _deviceChangeSub;
 
   static const _connectTimeouts = Timeouts(
@@ -280,7 +283,16 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
                       onTap: () async {
                         Navigator.pop(ctx);
                         try {
-                          await Hardware.instance.selectAudioOutput(d);
+                          // Hardware.selectAudioOutput is a no-op on web; LiveKit's
+                          // Room.setAudioOutputDevice uses HTMLAudioElement.setSinkId.
+                          final room = _room;
+                          if (room != null) {
+                            await room.setAudioOutputDevice(d);
+                          } else if (!kIsWeb) {
+                            await Hardware.instance.selectAudioOutput(d);
+                          } else {
+                            Hardware.instance.selectedAudioOutput = d;
+                          }
                           if (!mounted) return;
                           setState(() => _selectedAudioOutput = d);
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -376,7 +388,16 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
   }
 
   Future<void> _ensureMedia() async {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      // Web / PWA: permission prompts come from getUserMedia. Warm the mic under
+      // a user gesture so later setMicrophoneEnabled (after network awaits) works
+      // in installed desktop-app windows where activation expires quickly.
+      try {
+        final track = await LocalAudioTrack.create().timeout(const Duration(seconds: 8));
+        await track.stop();
+      } catch (_) {}
+      return;
+    }
     try {
       final perms = <Permission>[
         Permission.microphone,
@@ -384,6 +405,61 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
       ];
       await perms.request().timeout(const Duration(seconds: 8));
     } catch (_) {}
+  }
+
+  /// Call from Join / pointer handlers *before* long awaits so Chrome/Edge
+  /// installed PWAs keep autoplay permission for LiveKit remote audio.
+  Future<void> _primeWebMediaForJoin() async {
+    if (!kIsWeb) return;
+    await unlockMeetWebAudio();
+    await _ensureMedia();
+  }
+
+  Future<void> _ensureWebAudioPlayback(Room room) async {
+    if (!kIsWeb) return;
+    await unlockMeetWebAudio();
+    try {
+      await room.startAudio();
+    } catch (_) {}
+    if (!mounted) return;
+    final blocked = meetWebAudioNeedsUserUnlock(
+      isWeb: true,
+      canPlaybackAudio: room.canPlaybackAudio,
+      playbackStatusPlaying: room.canPlaybackAudio,
+      standaloneDisplayMode: isMeetStandaloneDisplayMode(),
+    );
+    setState(() => _audioPlaybackBlocked = blocked);
+  }
+
+  Future<void> _retryWebAudioUnlock({bool force = false}) async {
+    final room = _room;
+    if (!kIsWeb || room == null) return;
+    final now = DateTime.now();
+    if (!force && _webAudioUnlockInFlight) return;
+    if (!force &&
+        _lastWebAudioUnlockAt != null &&
+        now.difference(_lastWebAudioUnlockAt!) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    _webAudioUnlockInFlight = true;
+    _lastWebAudioUnlockAt = now;
+    try {
+      await unlockMeetWebAudio();
+      try {
+        await room.startAudio();
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _audioPlaybackBlocked = meetWebAudioNeedsUserUnlock(
+          isWeb: true,
+          canPlaybackAudio: room.canPlaybackAudio,
+          playbackStatusPlaying: room.canPlaybackAudio,
+          standaloneDisplayMode: isMeetStandaloneDisplayMode(),
+        );
+      });
+    } finally {
+      _webAudioUnlockInFlight = false;
+    }
   }
 
   Future<void> _startLobbyPreview() async {
@@ -1034,8 +1110,18 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
         }
       })
       ..on<AudioPlaybackStatusChanged>((e) {
-        if (mounted) {
-          setState(() => _audioPlaybackBlocked = !e.isPlaying && !room.canPlaybackAudio);
+        if (!mounted) return;
+        final blocked = meetWebAudioNeedsUserUnlock(
+          isWeb: kIsWeb,
+          canPlaybackAudio: room.canPlaybackAudio,
+          playbackStatusPlaying: e.isPlaying,
+          standaloneDisplayMode: kIsWeb && isMeetStandaloneDisplayMode(),
+        );
+        setState(() => _audioPlaybackBlocked = blocked);
+        // Match React MeetRoom: retry startAudio when the browser blocks playback
+        // (common in installed PWA / standalone windows without a sticky gesture).
+        if (blocked && kIsWeb) {
+          unawaited(_retryWebAudioUnlock());
         }
       });
   }
@@ -1107,6 +1193,8 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
     await _publishLocalMedia(room);
     if (!mounted) return;
     _bindSttRoomEvents(room);
+    await _ensureWebAudioPlayback(room);
+    if (!mounted) return;
     _transcriptLang = payload.meeting.transcriptLanguage ?? 'en';
     _whisperOnline = payload.meeting.whisperOnline;
     _whisperEnabled = payload.meeting.whisperEnabled;
@@ -1199,6 +1287,8 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
 
   Future<void> _joinMember() async {
     if (_connecting) return;
+    await _primeWebMediaForJoin();
+    if (!mounted) return;
     setState(() => _connecting = true);
     try {
       final payload = await ref.read(meetRepositoryProvider).join(_code);
@@ -1232,6 +1322,8 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
 
   Future<void> _enterGuest(String guestToken) async {
     if (_connecting) return;
+    await _primeWebMediaForJoin();
+    if (!mounted) return;
     setState(() => _connecting = true);
     try {
       final payload = await ref.read(meetRepositoryProvider).guestEnter(guestToken);
@@ -1271,6 +1363,8 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
 
   Future<void> _joinGuest() async {
     if (_connecting) return;
+    await _primeWebMediaForJoin();
+    if (!mounted) return;
     setState(() => _connecting = true);
     try {
       final saved = await loadMeetSession(_code);
@@ -2139,7 +2233,12 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Column(
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) {
+          if (_audioPlaybackBlocked) unawaited(_retryWebAudioUnlock());
+        },
+        child: Column(
         children: [
           SafeArea(
             bottom: false,
@@ -2169,8 +2268,7 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
                         const SizedBox(width: 8),
                         FilledButton(
                           onPressed: () async {
-                            await _room?.startAudio();
-                            if (mounted) setState(() => _audioPlaybackBlocked = false);
+                            await _retryWebAudioUnlock(force: true);
                           },
                           style: FilledButton.styleFrom(
                             backgroundColor: Colors.white,
@@ -2776,6 +2874,7 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

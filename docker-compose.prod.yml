@@ -105,7 +105,8 @@ services:
       - traefik.http.middlewares.nbcrm-secure-headers.headers.contentTypeNosniff=true
       - traefik.http.middlewares.nbcrm-secure-headers.headers.frameDeny=true
       - traefik.http.middlewares.nbcrm-secure-headers.headers.referrerPolicy=strict-origin-when-cross-origin
-      - traefik.http.middlewares.nbcrm-secure-headers.headers.permissionsPolicy=geolocation=(self), microphone=(self), camera=(self)
+      # autoplay=(self) is required for LiveKit remote audio in installed PWA / standalone windows.
+      - traefik.http.middlewares.nbcrm-secure-headers.headers.permissionsPolicy=geolocation=(self), microphone=(self), camera=(self), autoplay=(self), display-capture=(self)
 
   whisper:
     build: ./whisper

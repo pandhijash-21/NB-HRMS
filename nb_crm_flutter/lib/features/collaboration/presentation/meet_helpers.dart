@@ -224,3 +224,21 @@ Future<void> clearMeetSession(String code) async {
 }
 
 const meetReactionEmojis = ['👍', '👏', '❤️', '😂', '🎉', '😮', '👋', '🔥'];
+
+/// Traefik / CDN Permissions-Policy for Meet media (mic, cam, autoplay, screenshare).
+const kMeetWebPermissionsPolicy =
+    'geolocation=(self), microphone=(self), camera=(self), autoplay=(self), display-capture=(self)';
+
+/// Whether the Meet UI should treat remote audio as blocked and prompt for a gesture unlock.
+bool meetWebAudioNeedsUserUnlock({
+  required bool isWeb,
+  required bool canPlaybackAudio,
+  bool playbackStatusPlaying = true,
+  bool standaloneDisplayMode = false,
+}) {
+  if (!isWeb) return false;
+  if (!canPlaybackAudio || !playbackStatusPlaying) return true;
+  // Installed PWA / desktop-app windows are stricter; keep the banner until
+  // startAudio has confirmed playback after a gesture.
+  return standaloneDisplayMode && !canPlaybackAudio;
+}

@@ -17,6 +17,7 @@ const DESK_FEATURE_KEYS = [
   'DESK_COURIER',
   'DESK_EVACUATION',
   'DESK_MEMBERS',
+  'DESK_MANAGE',
 ] as const;
 
 function deskAction(req: Request): PermissionAction {
@@ -88,6 +89,79 @@ visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Resp
     if (!sessionToken) return res.status(400).json(fail('sessionToken is required'));
     if (!code) return res.status(400).json(fail('Scan code is required'));
     const result = await visitorService.scanWithSession(sessionToken, code);
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+/** Lifetime public self check-in form (poster QR → /visitor-entry/:buildingId). */
+visitorPublicRouter.get('/entry/meta', async (req: Request, res: Response) => {
+  try {
+    const buildingId = (req.query.buildingId as string | undefined) || undefined;
+    const meta = await visitorService.getPublicEntryMeta(buildingId);
+    return res.json(ok(meta));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.get('/entry/meta/:buildingId', async (req: Request, res: Response) => {
+  try {
+    const meta = await visitorService.getPublicEntryMeta(paramId(req, 'buildingId'));
+    return res.json(ok(meta));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
+  try {
+    const hosts = await visitorService.searchPublicHosts(
+      req.query.q as string | undefined,
+      Number(req.query.limit) || 20,
+    );
+    return res.json(ok(hosts));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to search hosts'));
+  }
+});
+
+visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) => {
+  try {
+    const rateKey =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]
+        : req.ip) || 'unknown';
+    const visitor = await visitorService.publicSelfCheckIn(
+      {
+        visitorName: req.body?.visitorName || req.body?.name,
+        phoneNumber: req.body?.phoneNumber || req.body?.phone || req.body?.mobile,
+        hostEmployeeId: Number(req.body?.hostEmployeeId || req.body?.toMeetEmployeeId),
+        purpose: req.body?.purpose,
+        visitorType: req.body?.visitorType,
+        companyName: req.body?.companyName || req.body?.company,
+        clientName: req.body?.clientName || req.body?.client,
+        buildingId: req.body?.buildingId,
+      },
+      rateKey,
+    );
+    return res.status(201).json(ok(visitor));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.post('/entry/redeem-code', async (req: Request, res: Response) => {
+  try {
+    const rateKey =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]
+        : req.ip) || 'unknown';
+    const result = await visitorService.redeemEntryCode(req.body?.code || req.body?.entryCode, {
+      buildingId: req.body?.buildingId,
+      rateKey,
+    });
     return res.json(ok(result));
   } catch (e: any) {
     return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
@@ -337,10 +411,10 @@ visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
   }
 });
 
-/** Desk / authenticated QR scan: EXPECTED → check-in, CHECKED_IN → check-out */
+/** Desk / authenticated QR scan: EXPECTED → check-in only (entry-only). */
 visitorRouter.post(
   '/scan',
-  requireFeatureOrParent(['DESK_SCANNER', 'DESK_CHECKIN', 'DESK_CHECKOUT'], 'VISITOR_DESK', 'WRITE'),
+  requireFeatureOrParent(['DESK_SCANNER', 'DESK_CHECKIN'], 'VISITOR_DESK', 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const code = req.body?.code || req.body?.token || req.body?.entryCode || req.body?.qrToken || '';
@@ -349,6 +423,26 @@ visitorRouter.post(
     const buildingId = req.body?.buildingId || scope.effectiveBuildingId;
     const result = await visitorService.scan(code, { via: 'QR_DESK', buildingId });
     return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+/** Lifetime poster QR URL for a building (never expires). */
+visitorRouter.get(
+  '/entry-poster',
+  requireFeatureOrParent(['DESK_SCANNER_LINK', 'DESK_CHECKIN', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
+  async (req: Request, res: Response) => {
+  try {
+    const scope = await resolveBuildingScope(req);
+    const buildingId = (req.query.buildingId as string | undefined) || scope.effectiveBuildingId;
+    if (!buildingId) return res.status(400).json(fail('buildingId is required to generate the entry poster QR'));
+    const meta = await visitorService.getPublicEntryMeta(buildingId);
+    return res.json(ok({
+      ...meta,
+      neverExpires: true,
+      downloadHint: 'Encode entryUrl as a printable QR (PNG/PDF). The URL stays valid forever.',
+    }));
   } catch (e: any) {
     return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
   }
@@ -393,14 +487,12 @@ visitorRouter.post(
 visitorRouter.patch(
   '/:id/check-out',
   requireFeatureOrParent('DESK_CHECKOUT', 'VISITOR_DESK', 'WRITE'),
-  async (req: Request, res: Response) => {
-  try {
-    const visitor = await visitorService.checkOut(paramId(req), req.body.remarks);
-    return res.json(ok(visitor));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to check out visitor'));
-  }
-});
+  async (_req: Request, res: Response) => {
+    return res.status(410).json(
+      fail('Visitor checkout recording has been removed. Entry-only mode is active; historical check-out data remains readable.'),
+    );
+  },
+);
 
 /** Desk check-in of a pre-registered EXPECTED visitor (no QR scan). */
 visitorRouter.patch(
@@ -426,18 +518,75 @@ visitorRouter.post(
     const buildingId = req.body.buildingId || scope.effectiveBuildingId;
     const buildingName = req.body.buildingName || scope.assignment?.name;
 
+    if (!req.body?.expectedAt) {
+      return res.status(400).json(fail('expectedAt (date and time) is required to schedule a visitor'));
+    }
+
     const visitor = await visitorService.preRegister(
       {
         ...req.body,
         subOrganization: subOrg,
         buildingId,
         buildingName,
+        sendWhatsApp: req.body?.sendWhatsApp !== false,
       },
       userId
     );
     return res.json(ok(visitor));
   } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to pre-register visitor'));
+    return res.status(400).json(fail(e.message || 'Failed to schedule visitor'));
+  }
+});
+
+visitorRouter.patch(
+  '/:id',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_CHECKIN', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const visitor = await visitorService.updateVisitor(paramId(req), req.body || {});
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to update visitor'));
+  }
+});
+
+visitorRouter.post(
+  '/:id/cancel',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const visitor = await visitorService.cancelScheduled(paramId(req), req.body?.remarks);
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to cancel visit'));
+  }
+});
+
+visitorRouter.post(
+  '/:id/reschedule',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const expectedAt = req.body?.expectedAt;
+    if (!expectedAt) return res.status(400).json(fail('expectedAt (date and time) is required'));
+    const visitor = await visitorService.reschedule(paramId(req), expectedAt, {
+      sendWhatsApp: req.body?.sendWhatsApp !== false,
+    });
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to reschedule visit'));
+  }
+});
+
+visitorRouter.post(
+  '/:id/resend-code',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const result = await visitorService.resendEntryCode(paramId(req));
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to resend entry code'));
   }
 });
 

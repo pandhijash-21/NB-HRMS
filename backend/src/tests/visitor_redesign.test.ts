@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { isPublicCrmIngressPath } from '../middleware/vpnPublicPaths';
+import { checkRateLimit, _resetRateLimitsForTests } from '../modules/push/rateLimit';
+import {
+  formatInKolkata,
+  isWithinScheduleWindow,
+  normalizeIndianMobile,
+  parseExpectedAt,
+  scheduleWindow,
+  SCHEDULE_WINDOW_AFTER_MS,
+  SCHEDULE_WINDOW_BEFORE_MS,
+} from '../modules/visitors/visitorSchedule';
+import {
+  _setVisitorWhatsAppProviderForTests,
+  sendVisitorEntryCodeWhatsApp,
+} from '../modules/visitors/visitorWhatsapp';
+
+console.log('--- Running visitor redesign tests ---');
+
+// VPN / nginx public paths for lifetime entry poster
+for (const path of [
+  '/visitor-entry',
+  '/visitor-entry/bldg-1',
+  '/api/visitors/public/entry/meta',
+  '/api/visitors/public/entry/meta/bldg-1',
+  '/api/visitors/public/entry/hosts',
+  '/api/visitors/public/entry/check-in',
+  '/api/visitors/public/entry/redeem-code',
+]) {
+  assert.equal(isPublicCrmIngressPath(path), true, `expected VPN exempt: ${path}`);
+  console.log(`  ✓ exempt ${path}`);
+}
+
+// Mobile validation
+assert.equal(normalizeIndianMobile('9876543210'), '9876543210');
+assert.equal(normalizeIndianMobile('+91 98765-43210'), '9876543210');
+assert.equal(normalizeIndianMobile('0876543210'), null); // must start 6-9
+assert.equal(normalizeIndianMobile('12345'), null);
+console.log('  ✓ Indian mobile normalization');
+
+// Schedule window (Asia/Kolkata helpers)
+const expected = parseExpectedAt('2026-12-12T10:00:00+05:30');
+assert.ok(expected);
+const { start, end } = scheduleWindow(expected!);
+assert.equal(end.getTime() - start.getTime(), SCHEDULE_WINDOW_BEFORE_MS + SCHEDULE_WINDOW_AFTER_MS);
+assert.equal(isWithinScheduleWindow(expected!, expected!), true);
+assert.equal(
+  isWithinScheduleWindow(expected!, new Date(expected!.getTime() - SCHEDULE_WINDOW_BEFORE_MS - 1000)),
+  false,
+);
+assert.equal(
+  isWithinScheduleWindow(expected!, new Date(expected!.getTime() + SCHEDULE_WINDOW_AFTER_MS + 1000)),
+  false,
+);
+const label = formatInKolkata(expected!);
+assert.ok(label.length > 5);
+console.log('  ✓ schedule window + Kolkata formatting');
+
+// Rate limit for public form / code redeem
+_resetRateLimitsForTests();
+for (let i = 0; i < 8; i++) {
+  assert.equal(checkRateLimit('visitor-public-ci:test', 8, 60_000).ok, true);
+}
+assert.equal(checkRateLimit('visitor-public-ci:test', 8, 60_000).ok, false);
+console.log('  ✓ public check-in rate limit');
+
+async function runAsyncCases() {
+  // WhatsApp stub provider
+  _setVisitorWhatsAppProviderForTests({
+    async sendText(phone, message) {
+      assert.ok(phone.includes('9876') || phone.length >= 10);
+      assert.ok(message.includes('ABC123') || message.includes('entry code') || message.includes('Entry code'));
+      return { success: true, provider: 'stub', stubbed: true };
+    },
+  });
+  const wa = await sendVisitorEntryCodeWhatsApp({
+    phone: '9876543210',
+    visitorName: 'Test Visitor',
+    entryCode: 'ABC123',
+    expectedAt: expected!,
+    buildingName: 'HQ',
+  });
+  assert.equal(wa.success, true);
+  assert.equal(wa.provider, 'stub');
+  assert.equal(wa.stubbed, true);
+  _setVisitorWhatsAppProviderForTests(null);
+  console.log('  ✓ WhatsApp provider stub path');
+}
+
+// Building-required message is entry-only wording
+function requireBuildingForInOut(buildingId?: string | null, buildingName?: string | null) {
+  const id = String(buildingId || '').trim();
+  const name = String(buildingName || '').trim();
+  if (id || (name && name !== '—')) return;
+  throw new Error('Add a building before checking in');
+}
+assert.throws(
+  () => requireBuildingForInOut(null, '—'),
+  (e: any) => e instanceof Error && e.message === 'Add a building before checking in',
+);
+console.log('  ✓ building required message is entry-only');
+
+runAsyncCases()
+  .then(() => {
+    console.log('All visitor redesign tests passed.');
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

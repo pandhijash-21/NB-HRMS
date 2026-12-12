@@ -97,6 +97,7 @@ import '../../features/org_tree/presentation/screens/employee_tree_screen.dart';
 import '../../features/visitors/presentation/screens/visitor_desk_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_pass_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_scanner_screen.dart';
+import '../../features/visitors/presentation/screens/public_visitor_entry_screen.dart';
 import '../../features/erp/presentation/screens/erp_home_screen.dart';
 import '../../features/erp/presentation/screens/erp_configurations_screen.dart';
 import '../../features/erp/presentation/screens/payment_terms_config_screen.dart';
@@ -223,8 +224,10 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       final isContactUs = loc == '/contactus' || state.uri.path == '/contactus';
       final isVisitorPublic = loc.startsWith('/visitor-scanner') ||
           loc.startsWith('/visitor-pass') ||
+          loc.startsWith('/visitor-entry') ||
           state.uri.path.startsWith('/visitor-scanner') ||
-          state.uri.path.startsWith('/visitor-pass');
+          state.uri.path.startsWith('/visitor-pass') ||
+          state.uri.path.startsWith('/visitor-entry');
       final authenticated = auth.isAuthenticated;
       final isSuperAdmin = Permissions.isSuperAdmin(auth.user?.role);
       final isPlatformPath = loc.startsWith('/platform');
@@ -525,6 +528,16 @@ GoRouter createAppRouter(AuthBloc authBloc) {
         path: '/visitor-pass/:qrToken',
         builder: (context, state) => PublicVisitorPassScreen(
           qrToken: state.pathParameters['qrToken'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: '/visitor-entry',
+        builder: (context, state) => const PublicVisitorEntryScreen(),
+      ),
+      GoRoute(
+        path: '/visitor-entry/:buildingId',
+        builder: (context, state) => PublicVisitorEntryScreen(
+          buildingId: state.pathParameters['buildingId'],
         ),
       ),
       GoRoute(

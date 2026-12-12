@@ -4535,6 +4535,8 @@ model VisitorLog {
   phoneNumber     String    @map("phone_number")
   email           String?
   companyName     String?   @map("company_name")
+  /// Client name for CP / DSA walk-ins (additive; optional)
+  clientName      String?   @map("client_name")
   photoUrl        String?   @map("photo_url")
   govIdType       String?   @map("gov_id_type")
   govIdNumber     String?   @map("gov_id_number")
@@ -4545,7 +4547,7 @@ model VisitorLog {
   
   hostEmployeeId  Int       @map("host_employee_id")
   
-  status          String    @default("CHECKED_IN") // EXPECTED, CHECKED_IN, CHECKED_OUT, REJECTED
+  status          String    @default("CHECKED_IN") // EXPECTED, CHECKED_IN, CHECKED_OUT, CANCELLED, REJECTED
   checkInTime     DateTime  @default(now()) @map("check_in_time")
   checkOutTime    DateTime? @map("check_out_time")
   durationMinutes Int?      @map("duration_minutes")
@@ -4569,13 +4571,18 @@ model VisitorLog {
   membersCount           Int       @default(1) @map("members_count")
   memberNames            String?   @map("member_names")
   expectedAt             DateTime? @map("expected_at")
+  /// When the scheduled entry code was WhatsApp'd
+  codeSentAt             DateTime? @map("code_sent_at")
+  /// When the scheduled entry code was redeemed (single-use)
+  codeUsedAt             DateTime? @map("code_used_at")
+  cancelledAt            DateTime? @map("cancelled_at")
   /// CP who brought this customer (visitor type CP_CUSTOMER)
   referredByCpId         String?   @map("referred_by_cp_id")
   referredByCpName       String?   @map("referred_by_cp_name")
   crmLeadId              String?   @map("crm_lead_id")
   cpMatchScore           Int?      @map("cp_match_score")
-  checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK
-  checkOutVia            String?   @map("check_out_via")
+  checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK, PUBLIC_FORM, ENTRY_CODE
+  checkOutVia            String?   @map("check_out_via") // retained for historical rows; checkout recording removed
   createdAt              DateTime  @default(now()) @map("created_at")
   updatedAt              DateTime  @updatedAt @map("updated_at")
 
@@ -4583,6 +4590,7 @@ model VisitorLog {
   @@index([status])
   @@index([hostEmployeeId])
   @@index([checkInTime])
+  @@index([expectedAt])
   @@index([referredByCpId])
   @@map("visitor_logs")
 }

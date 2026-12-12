@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
 bool isVisitorPublicPath(String path) {
-  return path.startsWith('/visitor-scanner') || path.startsWith('/visitor-pass');
+  return path.startsWith('/visitor-scanner') ||
+      path.startsWith('/visitor-pass') ||
+      path.startsWith('/visitor-entry');
 }
 
 void main() {
@@ -13,7 +15,7 @@ void main() {
       expect(kVisitorPassBrandBadge.length, greaterThan('NB GROUP'.length));
     });
 
-    test('Public visitor scanner/pass paths are recognized without login', () {
+    test('Public visitor scanner/pass/entry paths are recognized without login', () {
       expect(
         isVisitorPublicPath(
           '/visitor-scanner/c3c1415ccec8b1f3b4f4878eb0ef6c18029b94ccc2ec0cd0',
@@ -21,6 +23,8 @@ void main() {
         isTrue,
       );
       expect(isVisitorPublicPath('/visitor-pass/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), isTrue);
+      expect(isVisitorPublicPath('/visitor-entry'), isTrue);
+      expect(isVisitorPublicPath('/visitor-entry/bldg-1'), isTrue);
       expect(isVisitorPublicPath('/visitors'), isFalse);
       expect(isVisitorPublicPath('/login'), isFalse);
       expect(isVisitorPublicPath('/crm/visitor-desk'), isFalse);
@@ -33,12 +37,12 @@ void main() {
       expect(kVisitorFacingTimePattern.contains('ss'), isFalse);
     });
 
-    test('Building assignment is required before check-in/out', () {
+    test('Building assignment is required before check-in', () {
       expect(visitorHasBuildingAssigned(buildingId: null, buildingName: null), isFalse);
       expect(visitorHasBuildingAssigned(buildingId: '', buildingName: '—'), isFalse);
       expect(visitorHasBuildingAssigned(buildingId: 'bldg-1', buildingName: null), isTrue);
       expect(visitorHasBuildingAssigned(buildingId: null, buildingName: 'HQ'), isTrue);
-      expect(kVisitorBuildingRequiredMessage, 'Add a building before checking in/out');
+      expect(kVisitorBuildingRequiredMessage, 'Add a building before checking in');
 
       final noBuilding = VisitorLog.fromJson({
         'id': 'vis-nb',
@@ -67,38 +71,28 @@ void main() {
       expect(withBuilding.hasBuildingAssigned, isTrue);
     });
 
-    test('VisitorLog parsing and stay duration calculation', () {
-      final now = DateTime.now();
-      final oneHourAgo = now.subtract(const Duration(minutes: 75));
-
+    test('VisitorLog parsing includes clientName for CP/DSA', () {
       final visitor = VisitorLog.fromJson({
         'id': 'vis-101',
         'passNumber': 'NB-VIS-0042',
         'visitorName': 'Rohan Sharma',
         'phoneNumber': '9876543210',
         'companyName': 'Tata Motors',
-        'visitorType': 'VENDOR',
+        'clientName': 'Acme Client',
+        'visitorType': 'DSA',
         'purpose': 'AUDIT',
-        'meetingLocation': 'Conference Room B',
         'hostEmployeeId': 12,
-        'hostEmployeeName': 'Amit Verma',
         'status': 'CHECKED_IN',
-        'checkInTime': oneHourAgo.toIso8601String(),
+        'checkInTime': DateTime.now().toIso8601String(),
       });
 
       expect(visitor.id, 'vis-101');
-      expect(visitor.passNumber, 'NB-VIS-0042');
-      expect(visitor.visitorName, 'Rohan Sharma');
+      expect(visitor.clientName, 'Acme Client');
+      expect(visitor.visitorType, 'DSA');
       expect(visitor.isCheckedIn, isTrue);
-      expect(visitor.isCheckedOut, isFalse);
-      expect(visitor.currentStayMinutes, greaterThanOrEqualTo(74));
-      // With a 4-hour threshold, 75 mins should NOT be overstay
-      expect(visitor.isOverstay(4), isFalse);
-      // With a 1-hour threshold (60 mins), 75 mins SHOULD be overstay
-      expect(visitor.isOverstay(1), isTrue);
     });
 
-    test('VisitorLog calculates checkout duration correctly', () {
+    test('Historical CHECKED_OUT rows remain readable', () {
       final checkIn = DateTime(2026, 11, 30, 10, 0);
       final checkOut = DateTime(2026, 11, 30, 11, 30);
 
@@ -119,7 +113,6 @@ void main() {
       expect(visitor.isCheckedOut, isTrue);
       expect(visitor.durationMinutes, 90);
       expect(visitor.currentStayMinutes, 90);
-      expect(visitor.isOverstay(4), isFalse);
     });
 
     test('VisitorStats parses KPI dashboard counters correctly', () {
@@ -128,7 +121,7 @@ void main() {
         'expectedToday': 4,
         'checkedOutToday': 12,
         'totalToday': 20,
-        'overstayCount': 1,
+        'overstayCount': 0,
         'couriersPending': 3,
       });
 
@@ -136,7 +129,7 @@ void main() {
       expect(stats.expectedToday, 4);
       expect(stats.checkedOutToday, 12);
       expect(stats.totalToday, 20);
-      expect(stats.overstayCount, 1);
+      expect(stats.overstayCount, 0);
       expect(stats.couriersPending, 3);
     });
 
@@ -185,9 +178,8 @@ void main() {
       expect(collectedCourier.isCollected, isTrue);
     });
 
-    test('VisitorDeskConfig handles custom threshold configurations', () {
+    test('VisitorDeskConfig still parses legacy overstay field without requiring it', () {
       const defaultConfig = VisitorDeskConfig();
-      expect(defaultConfig.overstayThresholdHours, 4);
       expect(defaultConfig.passNumberPrefix, 'NB-VIS-');
 
       final customConfig = VisitorDeskConfig.fromJson({
@@ -196,7 +188,6 @@ void main() {
         'requirePhoto': true,
       });
 
-      expect(customConfig.overstayThresholdHours, 2);
       expect(customConfig.passNumberPrefix, 'NB-HQ-');
       expect(customConfig.requirePhoto, isTrue);
     });

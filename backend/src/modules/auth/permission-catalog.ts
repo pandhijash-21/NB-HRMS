@@ -92,15 +92,16 @@ export const MODULES: CatalogModule[] = [
   // ── HRMS · Visitor Desk ──────────────────────────────────────────────────
   m('VISITOR_DESK', 'Front Desk · Visitors & Couriers', 'HRMS', 110, 'Parent access for the Front Desk Visitor Terminal (check-in, ledger, couriers).'),
   f('DESK_CHECKIN', 'Desk › Check-In', 'HRMS', 'VISITOR_DESK', 111, 'Create / complete visitor check-in and issue QR badge from the desk.'),
-  f('DESK_CHECKOUT', 'Desk › Check-Out', 'HRMS', 'VISITOR_DESK', 112, 'Mark visitors as checked out from the desk or via QR scan.'),
-  f('DESK_PREREGISTER', 'Desk › Pre-Register', 'HRMS', 'VISITOR_DESK', 113, 'Create EXPECTED visits ahead of arrival (QR used later for in and out).'),
-  f('DESK_SCANNER', 'Desk › Scanner', 'HRMS', 'VISITOR_DESK', 114, 'Use the in-app camera scanner for QR check-in and check-out.'),
+  f('DESK_CHECKOUT', 'Desk › Check-Out (legacy)', 'HRMS', 'VISITOR_DESK', 112, 'Legacy permission. Checkout recording is retired; kept for RBAC compatibility only.'),
+  f('DESK_PREREGISTER', 'Desk › Schedule Visitor', 'HRMS', 'VISITOR_DESK', 113, 'Schedule expected visits with date/time; generates an entry code and WhatsApp notification.'),
+  f('DESK_SCANNER', 'Desk › Scanner', 'HRMS', 'VISITOR_DESK', 114, 'Use the in-app camera scanner for QR / entry-code check-in.'),
   f('DESK_SCANNER_LINK', 'Desk › Scanner Link', 'HRMS', 'VISITOR_DESK', 115, 'Create PIN-protected open scanner links for another reception device.'),
   f('DESK_BUILDINGS', 'Desk › Buildings', 'HRMS', 'VISITOR_DESK', 116, 'Manage visitor buildings, operators, and geofence links.'),
   f('DESK_CP_TRANSFER', 'Desk › CP Transfer', 'HRMS', 'VISITOR_DESK', 117, 'Transfer a CP customer to another Channel Partner from the desk.'),
   f('DESK_COURIER', 'Desk › Courier', 'HRMS', 'VISITOR_DESK', 118, 'Log and manage courier packages at the desk.'),
   f('DESK_EVACUATION', 'Desk › Evacuation', 'HRMS', 'VISITOR_DESK', 119, 'Run emergency evacuation roll-call for visitors currently in-building.'),
   f('DESK_MEMBERS', 'Desk › Members', 'HRMS', 'VISITOR_DESK', 120, 'Set total members (and names) checking in with a visitor.'),
+  f('DESK_MANAGE', 'Desk › Manage Visitors', 'HRMS', 'VISITOR_DESK', 121, 'Edit any visitor field, cancel/reschedule expected visits, and resend entry codes.'),
 
   // ── ERP ──────────────────────────────────────────────────────────────────
   m('PROJECTS', 'Projects & Sites', 'ERP', 10),

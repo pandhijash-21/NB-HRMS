@@ -4,12 +4,22 @@ import { env } from '../../config/env';
 import { emitErpUpdate } from '../collaboration/socket';
 import { hubApiService } from '../hub/hub.service';
 import { crmService } from '../crm/crm.service';
+import { checkRateLimit } from '../push/rateLimit';
+import {
+  formatInKolkata,
+  isWithinScheduleWindow,
+  normalizeIndianMobile,
+  parseExpectedAt,
+} from './visitorSchedule';
+import { sendVisitorEntryCodeWhatsApp } from './visitorWhatsapp';
 
 const CP_VISITOR_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP']);
+/** Types that require company + client name on the minimal walk-in form. */
+const COMPANY_CLIENT_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP', 'DSA', 'CP']);
 const ENTRY_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const SCANNER_SESSION_HOURS = 12;
 
-export type ScanVia = 'QR_DESK' | 'QR_LINK';
+export type ScanVia = 'QR_DESK' | 'QR_LINK' | 'PUBLIC_FORM' | 'ENTRY_CODE';
 
 export class VisitorScanError extends Error {
   constructor(message: string, public readonly visitor?: any, public readonly status = 400) {
@@ -72,6 +82,7 @@ export interface CheckInVisitorInput {
   phoneNumber: string;
   email?: string;
   companyName?: string;
+  clientName?: string;
   photoUrl?: string;
   govIdType?: string;
   govIdNumber?: string;
@@ -94,13 +105,45 @@ export interface CheckInVisitorInput {
   isNewCp?: boolean;
   membersCount?: number;
   memberNames?: string;
-  /** false creates the pass without checking in; the QR is then scanned for both entry and exit */
+  /** false creates EXPECTED visit (schedule); true checks in immediately */
   checkInNow?: boolean;
   expectedAt?: string;
   referredByCpId?: string;
   referredByCpName?: string;
   crmLeadId?: string;
   cpMatchScore?: number;
+  /** DESK | PUBLIC_FORM | ENTRY_CODE | QR_DESK | QR_LINK */
+  checkInVia?: string;
+  /** When true, send WhatsApp entry code after scheduling (default true for pre-register) */
+  sendWhatsApp?: boolean;
+}
+
+function needsCompanyClient(visitorType: string) {
+  return COMPANY_CLIENT_TYPES.has((visitorType || '').toUpperCase());
+}
+
+function assertMinimalWalkInFields(input: {
+  visitorName?: string;
+  phoneNumber?: string;
+  hostEmployeeId?: number;
+  purpose?: string;
+  visitorType?: string;
+  companyName?: string;
+  clientName?: string;
+}) {
+  if (!String(input.visitorName || '').trim()) throw new Error('Visitor name is required');
+  const phone = normalizeIndianMobile(input.phoneNumber);
+  if (!phone) throw new Error('Valid 10-digit Indian mobile number is required');
+  if (!input.hostEmployeeId || !Number.isFinite(Number(input.hostEmployeeId))) {
+    throw new Error('Host employee (To meet) is required');
+  }
+  if (!String(input.purpose || '').trim()) throw new Error('Purpose is required');
+  const type = (input.visitorType || 'CLIENT').toUpperCase();
+  if (needsCompanyClient(type)) {
+    if (!String(input.companyName || '').trim()) throw new Error('Company name is required for CP / DSA');
+    if (!String(input.clientName || '').trim()) throw new Error('Client name is required for CP / DSA');
+  }
+  return { phone, visitorType: type };
 }
 
 export const visitorService = {
@@ -127,6 +170,13 @@ export const visitorService = {
 
   passLink(qrToken: string) {
     return `${frontendBase()}/visitor-pass/${qrToken}`;
+  },
+
+  /** Lifetime, never-expiring public self check-in URL (poster QR). */
+  entryPosterUrl(buildingId?: string | null) {
+    const base = `${frontendBase()}/visitor-entry`;
+    const id = String(buildingId || '').trim();
+    return id ? `${base}/${id}` : base;
   },
 
   async enrichVisitors(rows: any[]) {
@@ -162,7 +212,7 @@ export const visitorService = {
     const id = String(buildingId || '').trim();
     const name = String(buildingName || '').trim();
     if (id || (name && name !== '—')) return;
-    throw new Error('Add a building before checking in/out');
+    throw new Error('Add a building before checking in');
   },
 
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
@@ -174,7 +224,11 @@ export const visitorService = {
     if (checkInNow) {
       this.requireBuildingForInOut(input.buildingId, input.buildingName);
     }
-    const expectedAt = input.expectedAt ? new Date(input.expectedAt) : null;
+    const expectedAt = parseExpectedAt(input.expectedAt);
+    if (!checkInNow && !expectedAt) {
+      throw new Error('Scheduled visits require both date and time (expectedAt)');
+    }
+    const phone = normalizeIndianMobile(input.phoneNumber) || String(input.phoneNumber || '').trim();
     const effectiveHostId =
       input.currentlyHandledById ?? input.assignedToEmployeeId ?? input.hostEmployeeId;
     const assignedToId = isCp ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
@@ -182,7 +236,7 @@ export const visitorService = {
 
     let isNewCp = Boolean(input.isNewCp) || visitorType === 'VISITOR_CP';
     if (isCp && !input.hubPartnerId) {
-      const existingCp = await hubApiService.lookupChannelPartnerByPhone(input.phoneNumber).catch(() => null);
+      const existingCp = await hubApiService.lookupChannelPartnerByPhone(phone).catch(() => null);
       if (!existingCp) {
         isNewCp = true;
       }
@@ -194,6 +248,8 @@ export const visitorService = {
       this.generateEntryCode(),
     ]);
 
+    const via = checkInNow ? (input.checkInVia || 'DESK') : null;
+
     const row = await (prisma as any).visitorLog.create({
       data: {
         passNumber,
@@ -201,18 +257,19 @@ export const visitorService = {
         entryCode,
         membersCount,
         memberNames: normalizeMemberNames(input.memberNames),
-        expectedAt: expectedAt && !Number.isNaN(expectedAt.getTime()) ? expectedAt : null,
+        expectedAt: expectedAt,
         referredByCpId: isCpCustomer ? (input.referredByCpId?.trim() || null) : null,
         referredByCpName: isCpCustomer ? (input.referredByCpName?.trim() || null) : null,
         crmLeadId: input.crmLeadId?.trim() || null,
         cpMatchScore: isCpCustomer && Number.isFinite(Number(input.cpMatchScore))
           ? Math.round(Number(input.cpMatchScore))
           : null,
-        checkInVia: checkInNow ? 'DESK' : null,
+        checkInVia: via,
         visitorName: input.visitorName.trim(),
-        phoneNumber: input.phoneNumber.trim(),
+        phoneNumber: phone,
         email: input.email?.trim() || null,
         companyName: input.companyName?.trim() || null,
+        clientName: input.clientName?.trim() || null,
         photoUrl: input.photoUrl || null,
         govIdType: input.govIdType || null,
         govIdNumber: input.govIdNumber?.trim() || null,
@@ -224,7 +281,7 @@ export const visitorService = {
         vehicleNumber: input.vehicleNumber?.trim() || null,
         remarks: input.remarks?.trim() || null,
         status: checkInNow ? 'CHECKED_IN' : 'EXPECTED',
-        checkInTime: checkInNow ? new Date() : (expectedAt && !Number.isNaN(expectedAt.getTime()) ? expectedAt : new Date()),
+        checkInTime: checkInNow ? new Date() : (expectedAt || new Date()),
         receptionistId: receptionistId || null,
         subOrganization: input.subOrganization || null,
         buildingId: input.buildingId || null,
@@ -245,7 +302,7 @@ export const visitorService = {
         await hubApiService.upsertPartnerAssignment({
           hubPartnerId: input.hubPartnerId || null,
           email: input.email || null,
-          phone: input.phoneNumber,
+          phone,
           companyOrFirmName: input.companyName || null,
           contactPersonName: input.visitorName,
           assignedToEmployeeId: assignedToId,
@@ -270,45 +327,44 @@ export const visitorService = {
       });
     } catch (_) {}
 
-    return this.enrichVisitor(row);
+    let whatsapp: any = null;
+    if (!checkInNow && input.sendWhatsApp !== false && expectedAt && entryCode) {
+      whatsapp = await this.dispatchEntryCodeWhatsApp(row);
+    }
+
+    const enriched = await this.enrichVisitor(row);
+    return whatsapp ? { ...enriched, whatsapp } : enriched;
   },
 
-  async checkOut(id: string, remarks?: string, via?: string) {
-    const existing = await (prisma as any).visitorLog.findUnique({
-      where: { id },
-    });
-    if (!existing) {
-      throw new Error('Visitor log not found');
+  async dispatchEntryCodeWhatsApp(row: any) {
+    if (!row?.entryCode || !row?.expectedAt) {
+      return { success: false, error: 'Missing entry code or scheduled time' };
     }
-    if (existing.status !== 'CHECKED_IN') {
-      throw new Error(
-        existing.status === 'CHECKED_OUT'
-          ? 'Visitor has already checked out'
-          : 'Visitor has not checked in yet',
-      );
-    }
-    this.requireBuildingForInOut(existing.buildingId, existing.buildingName);
-
-    const checkOutTime = new Date();
-    const checkInTime = new Date(existing.checkInTime);
-    const durationMinutes = Math.max(1, Math.round((checkOutTime.getTime() - checkInTime.getTime()) / 60000));
-
-    const updated = await (prisma as any).visitorLog.update({
-      where: { id },
-      data: {
-        status: 'CHECKED_OUT',
-        checkOutTime,
-        durationMinutes,
-        checkOutVia: via || 'DESK',
-        remarks: remarks?.trim() || existing.remarks,
-      },
+    const result = await sendVisitorEntryCodeWhatsApp({
+      phone: row.phoneNumber,
+      visitorName: row.visitorName,
+      entryCode: row.entryCode,
+      expectedAt: new Date(row.expectedAt),
+      buildingName: row.buildingName,
     });
+    if (result.success) {
+      try {
+        await (prisma as any).visitorLog.update({
+          where: { id: row.id },
+          data: { codeSentAt: new Date() },
+        });
+      } catch (_) {}
+    }
+    return result;
+  },
 
-    try {
-      emitErpUpdate('visitors', 'desk', 'check-out');
-    } catch (_) {}
-
-    return this.enrichVisitor(updated);
+  /** Checkout recording retired — keep method for API compatibility; always reject new checkouts. */
+  async checkOut(_id: string, _remarks?: string, _via?: string) {
+    throw new VisitorScanError(
+      'Visitor checkout recording has been removed. Entry-only mode is active; historical check-out data remains readable.',
+      undefined,
+      410,
+    );
   },
 
   /** Desk check-in of a pre-registered (EXPECTED) visitor without scanning. */
@@ -380,11 +436,15 @@ export const visitorService = {
   },
 
   /**
-   * Scan a visitor QR or entry code: EXPECTED -> check in, CHECKED_IN -> check out.
+   * Scan a visitor QR or entry code: EXPECTED -> check in only (entry-only mode).
    */
   async scan(code: string, ctx: { via: ScanVia; buildingId?: string | null }) {
     const visitor = await this.findByScanCode(code);
     if (!visitor) throw new VisitorScanError('Invalid or unknown visitor pass', undefined, 404);
+
+    if (visitor.status === 'CANCELLED') {
+      throw new VisitorScanError('This visit was cancelled', await this.enrichVisitor(visitor), 409);
+    }
 
     if (ctx.buildingId && visitor.buildingId && !(await this.desksShareLocation(ctx.buildingId, visitor.buildingId))) {
       throw new VisitorScanError(
@@ -398,22 +458,43 @@ export const visitorService = {
       this.requireBuildingForInOut(visitor.buildingId, visitor.buildingName);
     } catch (e: any) {
       throw new VisitorScanError(
-        e?.message || 'Add a building before checking in/out',
+        e?.message || 'Add a building before checking in',
         await this.enrichVisitor(visitor),
         400,
       );
     }
 
     if (visitor.status === 'EXPECTED') {
+      if (visitor.expectedAt && !isWithinScheduleWindow(new Date(visitor.expectedAt))) {
+        throw new VisitorScanError(
+          `Entry code is only valid around the scheduled time (${formatInKolkata(new Date(visitor.expectedAt))} Asia/Kolkata)`,
+          await this.enrichVisitor(visitor),
+          400,
+        );
+      }
+      if (visitor.codeUsedAt) {
+        throw new VisitorScanError('This entry code has already been used', await this.enrichVisitor(visitor), 409);
+      }
       const updated = await this.checkInExpected(visitor.id, ctx.via);
-      return { action: 'CHECKED_IN' as const, visitor: updated };
+      try {
+        await (prisma as any).visitorLog.update({
+          where: { id: updated.id },
+          data: { codeUsedAt: new Date() },
+        });
+      } catch (_) {}
+      return { action: 'CHECKED_IN' as const, visitor: await this.enrichVisitor({ ...updated, codeUsedAt: new Date() }) };
     }
     if (visitor.status === 'CHECKED_IN') {
-      const updated = await this.checkOut(visitor.id, undefined, ctx.via);
-      return { action: 'CHECKED_OUT' as const, visitor: updated };
+      throw new VisitorScanError(
+        'Visitor is already checked in (entry-only — checkout is not recorded)',
+        await this.enrichVisitor(visitor),
+        409,
+      );
     }
     throw new VisitorScanError(
-      visitor.status === 'CHECKED_OUT' ? 'This pass has already been used for check-out' : 'This pass is no longer valid',
+      visitor.status === 'CHECKED_OUT'
+        ? 'This pass was already completed historically'
+        : 'This pass is no longer valid',
       await this.enrichVisitor(visitor),
       409,
     );
@@ -431,6 +512,7 @@ export const visitorService = {
       passNumber: v.passNumber,
       visitorName: v.visitorName,
       companyName: v.companyName,
+      clientName: v.clientName,
       visitorType: v.visitorType,
       purpose: v.purpose,
       meetingLocation: v.meetingLocation,
@@ -728,6 +810,7 @@ export const visitorService = {
         { visitorName: { contains: q, mode: 'insensitive' } },
         { phoneNumber: { contains: q, mode: 'insensitive' } },
         { companyName: { contains: q, mode: 'insensitive' } },
+        { clientName: { contains: q, mode: 'insensitive' } },
         { passNumber: { contains: q, mode: 'insensitive' } },
         { entryCode: { contains: q, mode: 'insensitive' } },
         { purpose: { contains: q, mode: 'insensitive' } },
@@ -783,22 +866,13 @@ export const visitorService = {
       }),
     ]);
 
-    // Overstay: checked in earlier than 4 hours ago and still CHECKED_IN
-    const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
-    const overstayCount = await (prisma as any).visitorLog.count({
-      where: {
-        ...whereBase,
-        status: 'CHECKED_IN',
-        checkInTime: { lte: fourHoursAgo },
-      },
-    });
-
+    // Overstay tracking retired — always 0 for new dashboards; historical rows stay readable.
     return {
       inBuilding,
       expectedToday,
       checkedOutToday,
       totalToday,
-      overstayCount,
+      overstayCount: 0,
       couriersPending,
     };
   },
@@ -1176,5 +1250,293 @@ export const visitorService = {
       },
       update: data,
     });
+  },
+
+  // ── Public self check-in (lifetime poster QR) ─────────────────────────────
+
+  async getPublicEntryMeta(buildingId?: string | null) {
+    const id = String(buildingId || '').trim();
+    let building: any = null;
+    if (id) {
+      building = await (prisma as any).visitorBuilding.findFirst({
+        where: { id, isActive: true },
+      });
+      if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+    } else {
+      const active = await (prisma as any).visitorBuilding.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+        take: 50,
+      });
+      if (active.length === 1) building = active[0];
+      return {
+        buildingId: building?.id ?? null,
+        buildingName: building?.name ?? null,
+        buildings: active.map((b: any) => ({ id: b.id, name: b.name, gateName: b.gateName })),
+        entryUrl: this.entryPosterUrl(building?.id),
+        requiresBuilding: !building,
+        visitorTypes: [
+          { code: 'CLIENT', label: 'Visitor' },
+          { code: 'CHANNEL_PARTNER', label: 'CP' },
+          { code: 'DSA', label: 'DSA' },
+        ],
+        timezone: 'Asia/Kolkata',
+      };
+    }
+    return {
+      buildingId: building.id,
+      buildingName: building.name,
+      buildings: [{ id: building.id, name: building.name, gateName: building.gateName }],
+      entryUrl: this.entryPosterUrl(building.id),
+      requiresBuilding: false,
+      visitorTypes: [
+        { code: 'CLIENT', label: 'Visitor' },
+        { code: 'CHANNEL_PARTNER', label: 'CP' },
+        { code: 'DSA', label: 'DSA' },
+      ],
+      timezone: 'Asia/Kolkata',
+    };
+  },
+
+  async searchPublicHosts(query?: string, limit = 20) {
+    const q = String(query || '').trim();
+    const take = Math.min(50, Math.max(1, Number(limit) || 20));
+    const where: any = q
+      ? {
+          OR: [
+            { fullName: { contains: q, mode: 'insensitive' } },
+            { employeeCode: { contains: q, mode: 'insensitive' } },
+            { department: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const rows = await prisma.employeeGeneralInfo.findMany({
+      where,
+      select: {
+        employeeId: true,
+        fullName: true,
+        department: true,
+        designation: true,
+        employeeCode: true,
+      },
+      orderBy: { fullName: 'asc' },
+      take,
+    });
+    return rows.map((r) => ({
+      employeeId: r.employeeId,
+      fullName: r.fullName,
+      department: r.department,
+      designation: r.designation,
+      employeeCode: r.employeeCode,
+    }));
+  },
+
+  async publicSelfCheckIn(
+    input: {
+      visitorName: string;
+      phoneNumber: string;
+      hostEmployeeId: number;
+      purpose: string;
+      visitorType?: string;
+      companyName?: string;
+      clientName?: string;
+      buildingId?: string;
+    },
+    rateKey: string,
+  ) {
+    const rl = checkRateLimit(`visitor-public-ci:${rateKey}`, 8, 10 * 60 * 1000);
+    if (!rl.ok) {
+      throw new VisitorScanError(`Too many attempts. Try again in ${rl.retryAfterSec}s`, undefined, 429);
+    }
+
+    const { phone, visitorType } = assertMinimalWalkInFields(input);
+    const buildingId = String(input.buildingId || '').trim();
+    if (!buildingId) throw new VisitorScanError('Building is required for self check-in', undefined, 400);
+    const building = await (prisma as any).visitorBuilding.findFirst({
+      where: { id: buildingId, isActive: true },
+    });
+    if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+
+    // Soft duplicate guard: same phone + building already CHECKED_IN today.
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const dup = await (prisma as any).visitorLog.findFirst({
+      where: {
+        phoneNumber: { endsWith: phone },
+        buildingId,
+        status: 'CHECKED_IN',
+        checkInTime: { gte: todayStart },
+      },
+      orderBy: { checkInTime: 'desc' },
+    });
+    if (dup) {
+      throw new VisitorScanError(
+        'You already checked in today at this building. Ask reception if you need help.',
+        await this.enrichVisitor(dup),
+        409,
+      );
+    }
+
+    return this.checkIn(
+      {
+        visitorName: input.visitorName,
+        phoneNumber: phone,
+        hostEmployeeId: Number(input.hostEmployeeId),
+        purpose: input.purpose,
+        visitorType,
+        companyName: input.companyName,
+        clientName: input.clientName,
+        buildingId: building.id,
+        buildingName: building.name,
+        subOrganization: building.subOrganization || undefined,
+        checkInNow: true,
+        checkInVia: 'PUBLIC_FORM',
+        sendWhatsApp: false,
+      },
+      undefined,
+    );
+  },
+
+  async redeemEntryCode(code: string, opts: { buildingId?: string | null; rateKey: string }) {
+    const rl = checkRateLimit(`visitor-redeem:${opts.rateKey}`, 10, 10 * 60 * 1000);
+    if (!rl.ok) {
+      throw new VisitorScanError(`Too many code attempts. Try again in ${rl.retryAfterSec}s`, undefined, 429);
+    }
+    const entry = String(code || '').replace(/[\s-]/g, '').toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(entry)) {
+      throw new VisitorScanError('Enter the 6-character entry code', undefined, 400);
+    }
+    return this.scan(entry, { via: 'ENTRY_CODE', buildingId: opts.buildingId });
+  },
+
+  async updateVisitor(id: string, patch: Record<string, any>) {
+    const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
+    if (!existing) throw new Error('Visitor log not found');
+
+    const data: any = {};
+    const str = (k: string, src?: string) => {
+      const key = src || k;
+      if (patch[key] !== undefined) data[k] = patch[key] == null ? null : String(patch[key]).trim() || null;
+    };
+    str('visitorName');
+    if (patch.phoneNumber !== undefined || patch.phone !== undefined) {
+      const raw = patch.phoneNumber ?? patch.phone;
+      const phone = normalizeIndianMobile(raw);
+      if (!phone) throw new Error('Valid 10-digit Indian mobile number is required');
+      data.phoneNumber = phone;
+    }
+    str('email');
+    str('companyName');
+    str('clientName');
+    str('photoUrl');
+    str('govIdType');
+    str('govIdNumber');
+    if (patch.visitorType !== undefined) data.visitorType = String(patch.visitorType).toUpperCase();
+    str('purpose');
+    str('meetingLocation');
+    if (patch.hostEmployeeId !== undefined) data.hostEmployeeId = Number(patch.hostEmployeeId);
+    str('assetsDeclared');
+    str('vehicleNumber');
+    str('remarks');
+    str('buildingId');
+    str('buildingName');
+    str('subOrganization');
+    if (patch.assignedToEmployeeId !== undefined) {
+      data.assignedToEmployeeId = patch.assignedToEmployeeId == null ? null : Number(patch.assignedToEmployeeId);
+    }
+    str('assignedToName');
+    if (patch.currentlyHandledById !== undefined) {
+      data.currentlyHandledById = patch.currentlyHandledById == null ? null : Number(patch.currentlyHandledById);
+    }
+    str('currentlyHandledByName');
+    str('hubPartnerId');
+    if (patch.isNewCp !== undefined) data.isNewCp = Boolean(patch.isNewCp);
+    if (patch.membersCount !== undefined) {
+      data.membersCount = Math.max(1, Math.min(500, Math.floor(Number(patch.membersCount) || 1)));
+    }
+    if (patch.memberNames !== undefined) data.memberNames = normalizeMemberNames(patch.memberNames);
+    str('referredByCpId');
+    str('referredByCpName');
+    str('crmLeadId');
+    if (patch.expectedAt !== undefined) {
+      data.expectedAt = parseExpectedAt(patch.expectedAt);
+    }
+    if (patch.status !== undefined) {
+      const st = String(patch.status).toUpperCase();
+      const allowed = new Set(['EXPECTED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'REJECTED']);
+      if (!allowed.has(st)) throw new Error(`Invalid status ${st}`);
+      data.status = st;
+      if (st === 'CANCELLED') data.cancelledAt = new Date();
+    }
+
+    const updated = await (prisma as any).visitorLog.update({ where: { id }, data });
+    try {
+      emitErpUpdate('visitors', 'desk', 'update');
+    } catch (_) {}
+    return this.enrichVisitor(updated);
+  },
+
+  async cancelScheduled(id: string, remarks?: string) {
+    const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
+    if (!existing) throw new Error('Visitor log not found');
+    if (existing.status !== 'EXPECTED') {
+      throw new Error('Only scheduled (EXPECTED) visits can be cancelled');
+    }
+    const updated = await (prisma as any).visitorLog.update({
+      where: { id },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        remarks: remarks?.trim() || existing.remarks,
+      },
+    });
+    try {
+      emitErpUpdate('visitors', 'desk', 'cancel');
+    } catch (_) {}
+    return this.enrichVisitor(updated);
+  },
+
+  async reschedule(id: string, expectedAtInput: string, opts?: { sendWhatsApp?: boolean }) {
+    const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
+    if (!existing) throw new Error('Visitor log not found');
+    if (existing.status !== 'EXPECTED' && existing.status !== 'CANCELLED') {
+      throw new Error('Only scheduled or cancelled visits can be rescheduled');
+    }
+    const expectedAt = parseExpectedAt(expectedAtInput);
+    if (!expectedAt) throw new Error('A valid date and time is required');
+
+    // New single-use code on reschedule
+    const entryCode = await this.generateEntryCode();
+    const updated = await (prisma as any).visitorLog.update({
+      where: { id },
+      data: {
+        status: 'EXPECTED',
+        expectedAt,
+        checkInTime: expectedAt,
+        entryCode,
+        codeUsedAt: null,
+        cancelledAt: null,
+      },
+    });
+
+    let whatsapp: any = null;
+    if (opts?.sendWhatsApp !== false) {
+      whatsapp = await this.dispatchEntryCodeWhatsApp(updated);
+    }
+    try {
+      emitErpUpdate('visitors', 'desk', 'reschedule');
+    } catch (_) {}
+    const enriched = await this.enrichVisitor(updated);
+    return whatsapp ? { ...enriched, whatsapp } : enriched;
+  },
+
+  async resendEntryCode(id: string) {
+    const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
+    if (!existing) throw new Error('Visitor log not found');
+    if (existing.status !== 'EXPECTED') throw new Error('Only scheduled visits can resend an entry code');
+    if (!existing.entryCode) throw new Error('No entry code on this visit');
+    if (!existing.expectedAt) throw new Error('Scheduled date/time is missing');
+    const whatsapp = await this.dispatchEntryCodeWhatsApp(existing);
+    return { visitor: await this.enrichVisitor(existing), whatsapp };
   },
 };

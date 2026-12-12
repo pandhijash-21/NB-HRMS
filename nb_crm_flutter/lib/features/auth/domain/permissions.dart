@@ -807,6 +807,7 @@ class Permissions {
     'DESK_COURIER',
     'DESK_EVACUATION',
     'DESK_MEMBERS',
+    'DESK_MANAGE',
   ];
 
   static bool canReadVisitorDesk(PermissionMap? perms, [String? role]) {
@@ -838,16 +839,19 @@ class Permissions {
   static bool canDeskCheckIn(PermissionMap? perms, [String? role]) =>
       canDeskFeature(perms, 'DESK_CHECKIN', 'WRITE', role);
 
-  static bool canDeskCheckOut(PermissionMap? perms, [String? role]) =>
-      canDeskFeature(perms, 'DESK_CHECKOUT', 'WRITE', role);
+  static bool canDeskCheckOut(PermissionMap? perms, [String? role]) => false;
 
   static bool canDeskPreRegister(PermissionMap? perms, [String? role]) =>
       canDeskFeature(perms, 'DESK_PREREGISTER', 'WRITE', role);
 
+  static bool canDeskManage(PermissionMap? perms, [String? role]) =>
+      canDeskFeature(perms, 'DESK_MANAGE', 'WRITE', role) ||
+      canDeskCheckIn(perms, role) ||
+      canDeskPreRegister(perms, role);
+
   static bool canDeskScan(PermissionMap? perms, [String? role]) =>
       canDeskFeature(perms, 'DESK_SCANNER', 'WRITE', role) ||
-      canDeskCheckIn(perms, role) ||
-      canDeskCheckOut(perms, role);
+      canDeskCheckIn(perms, role);
 
   static bool canDeskScannerLink(PermissionMap? perms, [String? role]) =>
       canDeskFeature(perms, 'DESK_SCANNER_LINK', 'WRITE', role);

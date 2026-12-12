@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check:schema": "node ../deploy/ci-check-schema-coverage.js",
     "test:push": "tsx src/tests/push/quiet_hours.test.ts && tsx src/tests/push/senders_noop.test.ts && tsx src/tests/push/endpoints_registry.test.ts && tsx src/tests/push/catalog_and_authz.test.ts",
-    "test": "npm run typecheck && npm run test:push && tsx src/tests/visitor_public_access.test.ts && tsx src/tests/visitor_building_required.test.ts && tsx src/tests/location_unavailable_no_email.test.ts"
+    "test": "npm run typecheck && npm run test:push && tsx src/tests/visitor_public_access.test.ts && tsx src/tests/visitor_building_required.test.ts && tsx src/tests/visitor_redesign.test.ts && tsx src/tests/location_unavailable_no_email.test.ts"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"

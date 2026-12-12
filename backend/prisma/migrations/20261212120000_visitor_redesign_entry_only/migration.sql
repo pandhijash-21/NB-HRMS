@@ -19,8 +19,9 @@ WHERE NOT EXISTS (
 );
 
 -- Full visitor data management for receptionists (edit / cancel / reschedule / resend).
+-- system_modules has created_at only (no updated_at) — prod P3018/42703.
 INSERT INTO "system_modules" (
-  "id", "key", "name", "description", "category", "parent_key", "is_feature", "sort_order", "is_active", "updated_at"
+  "id", "key", "name", "description", "category", "parent_key", "is_feature", "sort_order", "is_active", "created_at"
 )
 SELECT
   gen_random_uuid()::text,

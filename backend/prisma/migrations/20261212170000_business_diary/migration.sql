@@ -86,9 +86,9 @@ BEGIN
   END IF;
 END $$;
 
--- RBAC modules
+-- RBAC modules (system_modules has created_at only — no updated_at).
 INSERT INTO "system_modules" (
-  "id", "key", "name", "description", "category", "parent_key", "is_feature", "sort_order", "is_active", "updated_at"
+  "id", "key", "name", "description", "category", "parent_key", "is_feature", "sort_order", "is_active", "created_at"
 )
 SELECT gen_random_uuid()::text, v.key, v.name, v.description, 'HRMS', v.parent_key, v.is_feature, v.sort_order, true, CURRENT_TIMESTAMP
 FROM (VALUES

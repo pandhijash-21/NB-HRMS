@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
@@ -285,7 +286,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       const SizedBox(height: 12),
       Text('Visitor type', style: _labelStyle),
       const SizedBox(height: 6),
-      DropdownButtonFormField<String>(
+      NbDropdownButtonFormField<String>(
         // ignore: deprecated_member_use — controlled field; value tracks visitor type
         value: _visitorType,
         items: const [

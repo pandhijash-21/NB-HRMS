@@ -3489,7 +3489,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          DropdownButton<String>(
+                          NbDropdownButton<String>(
                             value: unit,
                             items: const [
                               DropdownMenuItem(value: 'mm', child: Text('mm')),
@@ -3670,7 +3670,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: remarksCtrl, decoration: _inputDecoration(p, hint: 'Remarks', prefixIcon: Icons.notes_rounded)),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   value: visitorType,
                   items: kDefaultVisitorTypes
                       .map((t) => DropdownMenuItem(value: t.code, child: Text(t.label)))

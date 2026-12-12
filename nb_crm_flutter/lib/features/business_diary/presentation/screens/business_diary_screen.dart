@@ -6,6 +6,7 @@ import 'package:nb_crm_flutter/core/theme/app_breakpoints.dart';
 import 'package:nb_crm_flutter/core/utils/open_url.dart';
 import 'package:nb_crm_flutter/core/utils/platform_file_picker.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_form_layout.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:nb_crm_flutter/features/auth/domain/permissions.dart';
 import 'package:nb_crm_flutter/features/business_diary/data/business_diary_repository.dart';
@@ -142,7 +143,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
               children: [
                 Text('${item.visitorName} · ${item.phoneNumber ?? ""}'),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<int?>(
+                NbDropdownButtonFormField<int?>(
                   // ignore: deprecated_member_use
                   value: selectedId,
                   items: [
@@ -235,7 +236,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                     ),
                   ],
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     // ignore: deprecated_member_use
                     value: onDuplicate,
                     items: const [
@@ -539,7 +540,7 @@ class _RecordsPane extends StatelessWidget {
                   keyboardType: TextInputType.number,
                 ),
                 NbFormDropdownWidth(
-                  child: DropdownButtonFormField<String?>(
+                  child: NbDropdownButtonFormField<String?>(
                     // ignore: deprecated_member_use
                     value: rating,
                     items: const [
@@ -849,7 +850,7 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
                           TextField(controller: _branch, decoration: const InputDecoration(labelText: 'Office / Branch', border: OutlineInputBorder())),
                           TextField(controller: _dept, decoration: const InputDecoration(labelText: 'Department / Category', border: OutlineInputBorder())),
                           NbFormDropdownWidth(
-                            child: DropdownButtonFormField<int?>(
+                            child: NbDropdownButtonFormField<int?>(
                               // ignore: deprecated_member_use
                               value: _assignId != null && _employees.any((e) => e.employeeId == _assignId)
                                   ? _assignId
@@ -889,7 +890,7 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
                           TextField(controller: _alt, decoration: const InputDecoration(labelText: 'Alternate Number', border: OutlineInputBorder()), keyboardType: TextInputType.phone),
                           TextField(controller: _email, decoration: const InputDecoration(labelText: 'Company Email ID', border: OutlineInputBorder()), keyboardType: TextInputType.emailAddress),
                           NbFormDropdownWidth(
-                            child: DropdownButtonFormField<String?>(
+                            child: NbDropdownButtonFormField<String?>(
                               // ignore: deprecated_member_use
                               value: _rating,
                               items: const [

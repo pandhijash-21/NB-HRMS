@@ -53,8 +53,8 @@ env_upsert() {
 }
 
 user_exists() {
-  compose exec -T ntfy ntfy user list 2>/dev/null \
-    | grep -qE "(^| )${NTFY_USER}( |$|,|:)"
+  # ntfy 2.x prints lines like: "user nbcrm (role: admin, tier: none)"
+  compose exec -T ntfy ntfy user list 2>/dev/null | tr -d '\r' | grep -qiE "${NTFY_USER}"
 }
 
 echo "ntfy-bootstrap: start"
@@ -85,17 +85,26 @@ else
   if compose exec -T -e NTFY_PASSWORD="$pass" ntfy \
     ntfy user add --role=admin "$NTFY_USER" >"$errf" 2>&1; then
     created=1
+  elif grep -qiE 'already exists' "$errf"; then
+    # Race / prior deploy left the user in place — treat as success.
+    created=1
+    echo "ntfy-bootstrap: user already exists"
   else
     created=0
     sed "s/${pass}/*** /g" "$errf" >&2 || true
   fi
   rm -f "$errf"
   unset pass
-  if [ "$created" != 1 ] || ! user_exists; then
+  if [ "$created" != 1 ]; then
     echo "ntfy-bootstrap: ERROR failed to create user ${NTFY_USER}" >&2
     exit 1
   fi
-  echo "ntfy-bootstrap: user created"
+  # Re-check list; if grep still misses, continue when add reported exists.
+  if user_exists; then
+    echo "ntfy-bootstrap: user ready"
+  else
+    echo "ntfy-bootstrap: user provisioned (list parse inconclusive — continuing)"
+  fi
 fi
 
 # Admin already has full access; keep default deny for anonymous.

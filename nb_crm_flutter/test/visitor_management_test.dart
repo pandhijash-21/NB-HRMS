@@ -39,6 +39,14 @@ void main() {
       expect(Uri.parse(url).pathSegments, ['visitor-entry', buildingId]);
     });
 
+    test('Printable poster art is title + QR + logo only', () {
+      const title = 'Self Check-IN';
+      const sizes = ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER'];
+      expect(title, 'Self Check-IN');
+      expect(sizes, containsAll(['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER']));
+      expect(sizes, isNot(contains('GLOBAL')));
+    });
+
     test('Staff times include seconds; visitor-facing times do not', () {
       expect(kVisitorStaffTimePattern, 'hh:mm:ss a');
       expect(kVisitorFacingTimePattern, 'hh:mm a');

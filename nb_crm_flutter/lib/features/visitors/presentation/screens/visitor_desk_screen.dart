@@ -11,6 +11,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nb_crm_flutter/core/network/app_config.dart';
+import 'package:nb_crm_flutter/core/utils/open_url.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
 import 'package:nb_crm_flutter/features/admin/domain/admin_models.dart';
@@ -3142,65 +3143,162 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       }
       if (!mounted) return;
       final p = _VmsPalette.of(context);
+      var selectedSize = 'A4';
+      var downloading = false;
       await showDialog(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: p.card,
-          title: Text(
-            'Entry poster · $label',
-            style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary),
-          ),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: p.textPrimary),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Building-specific · never expires. Visitors scan this poster for $label only.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(fontSize: 13, color: p.textMuted),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.all(12),
-                  child: QrImageView(
-                    data: url,
-                    size: 220,
-                    backgroundColor: Colors.white,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            Future<void> download(String format) async {
+              if (downloading) return;
+              setLocal(() => downloading = true);
+              try {
+                final bytes = await _visitorRepo.downloadEntryPoster(
+                  buildingId: buildingId,
+                  size: selectedSize,
+                  format: format,
+                );
+                final name =
+                    'nb-visitor-self-check-in-${buildingId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}-${selectedSize.toLowerCase()}.$format';
+                final ok = await downloadBytes(
+                  bytes,
+                  name,
+                  mimeType: format == 'pdf' ? 'application/pdf' : 'image/png',
+                );
+                if (!ctx.mounted) return;
+                _showToast(ok
+                    ? 'Downloaded $selectedSize ${format.toUpperCase()} for $label'
+                    : 'Download blocked — allow downloads in the browser');
+              } catch (e) {
+                if (ctx.mounted) _showToast('Download failed: $e', isError: true);
+              } finally {
+                if (ctx.mounted) setLocal(() => downloading = false);
+              }
+            }
+
+            const sizes = <MapEntry<String, String>>[
+              MapEntry('A3', 'A3'),
+              MapEntry('A4', 'A4'),
+              MapEntry('A5', 'A5'),
+              MapEntry('A6', 'A6'),
+              MapEntry('TENT', 'Tent'),
+              MapEntry('STICKER', 'Sticker'),
+            ];
+
+            return AlertDialog(
+              backgroundColor: p.card,
+              title: Text(
+                'Entry poster · $label',
+                style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary),
+              ),
+              content: SizedBox(
+                width: 380,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Building-specific · never expires. Printable art has only the title, QR, and NB logo (no URL or building name on the sheet).',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(fontSize: 12.5, color: p.textMuted),
+                      ),
+                      const SizedBox(height: 14),
+                      // Printable art preview — matches downloaded PNG/PDF composition.
+                      Container(
+                        width: 260,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: p.border),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+                        child: Column(
+                          children: [
+                            Text(
+                              'Self Check-IN',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF111111),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            QrImageView(
+                              data: url,
+                              size: 188,
+                              backgroundColor: Colors.white,
+                              eyeStyle: const QrEyeStyle(
+                                eyeShape: QrEyeShape.square,
+                                color: Color(0xFF000000),
+                              ),
+                              dataModuleStyle: const QrDataModuleStyle(
+                                dataModuleShape: QrDataModuleShape.square,
+                                color: Color(0xFF000000),
+                              ),
+                              errorCorrectionLevel: QrErrorCorrectLevel.H,
+                              padding: const EdgeInsets.all(10),
+                            ),
+                            const SizedBox(height: 14),
+                            Image.asset(
+                              'assets/images/nb-logo.png',
+                              height: 44,
+                              fit: BoxFit.contain,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Print size',
+                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final s in sizes)
+                            ChoiceChip(
+                              label: Text(s.value),
+                              selected: selectedSize == s.key,
+                              onSelected: downloading
+                                  ? null
+                                  : (_) => setLocal(() => selectedSize = s.key),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (downloading) const LinearProgressIndicator(minHeight: 2),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                SelectableText(url, style: GoogleFonts.inter(fontSize: 11, color: p.textPrimary)),
-                const SizedBox(height: 8),
-                Text(
-                  'Print this dialog (Ctrl/Cmd+P) for a PDF poster labeled with the building name, or copy the URL.',
-                  style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: downloading
+                      ? null
+                      : () async {
+                          await Clipboard.setData(ClipboardData(text: url));
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          _showToast('Entry URL for $label copied');
+                        },
+                  child: const Text('Copy URL'),
+                ),
+                TextButton(
+                  onPressed: downloading ? null : () => download('png'),
+                  child: const Text('PNG'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+                  onPressed: downloading ? null : () => download('pdf'),
+                  child: const Text('PDF'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: url));
-                if (ctx.mounted) Navigator.pop(ctx);
-                _showToast('Entry URL for $label copied');
-              },
-              child: const Text('Copy URL'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Done'),
-            ),
-          ],
+            );
+          },
         ),
       );
     } catch (e) {

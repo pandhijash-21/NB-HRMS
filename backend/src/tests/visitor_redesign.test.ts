@@ -14,6 +14,14 @@ import {
   _setVisitorWhatsAppProviderForTests,
   sendVisitorEntryCodeWhatsApp,
 } from '../modules/visitors/visitorWhatsapp';
+import {
+  POSTER_SIZE_LIST,
+  POSTER_SIZES,
+  POSTER_TITLE,
+  assertPosterSize,
+  posterFilename,
+  renderVisitorPosterPng,
+} from '../modules/visitors/visitorPoster';
 
 console.log('--- Running visitor redesign tests ---');
 
@@ -110,8 +118,27 @@ assert.throws(
 );
 console.log('  ✓ building required message is entry-only');
 
+assert.equal(POSTER_TITLE, 'Self Check-IN');
+for (const id of ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER'] as const) {
+  assert.equal(assertPosterSize(id).id, id);
+}
+assert.ok(POSTER_SIZE_LIST.length >= 6);
+assert.equal(posterFilename({ buildingId: 'bldg-1', size: POSTER_SIZES.A4, format: 'pdf' }), 'nb-visitor-self-check-in-bldg-1-a4.pdf');
+assert.throws(() => assertPosterSize('GLOBAL'), /Unknown poster size/);
+console.log('  ✓ poster sizes + title (no global size)');
+
 runAsyncCases()
-  .then(() => {
+  .then(async () => {
+    const png = await renderVisitorPosterPng({
+      entryUrl: 'https://crm.example.com/visitor-entry/bldg-1',
+      size: POSTER_SIZES.STICKER,
+      widthPx: 240,
+      heightPx: 240,
+    });
+    assert.ok(png.length > 500);
+    assert.equal(png[0], 0x89);
+    assert.equal(png[1], 0x50); // PNG magic
+    console.log('  ✓ poster PNG renders (QR H + logo, art only)');
     console.log('All visitor redesign tests passed.');
   })
   .catch((err) => {

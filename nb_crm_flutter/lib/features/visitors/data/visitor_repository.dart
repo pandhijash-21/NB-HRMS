@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../domain/visitor_models.dart';
 
@@ -350,6 +354,28 @@ class VisitorRepository {
         return <String, dynamic>{};
       },
     );
+  }
+
+  /// Printable art PNG/PDF: title + QR + NB logo only (building-specific lifetime URL encoded in QR).
+  Future<Uint8List> downloadEntryPoster({
+    required String buildingId,
+    required String size,
+    required String format,
+  }) async {
+    final id = buildingId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError('buildingId is required to download a building entry poster');
+    }
+    final response = await _dio.dio.get<List<int>>(
+      'visitors/entry-poster/download',
+      queryParameters: {
+        'buildingId': id,
+        'size': size,
+        'format': format,
+      },
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
   }
 
   Future<VisitorLog> updateVisitor(String id, Map<String, dynamic> data) async {

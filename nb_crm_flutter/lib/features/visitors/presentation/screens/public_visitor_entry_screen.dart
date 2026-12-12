@@ -7,11 +7,11 @@ import 'package:intl/intl.dart';
 import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
-/// Lifetime public self check-in page: `/visitor-entry` or `/visitor-entry/:buildingId`.
+/// Lifetime public self check-in page — building-specific only: `/visitor-entry/:buildingId`.
 class PublicVisitorEntryScreen extends StatefulWidget {
-  const PublicVisitorEntryScreen({super.key, this.buildingId});
+  const PublicVisitorEntryScreen({super.key, required this.buildingId});
 
-  final String? buildingId;
+  final String buildingId;
 
   @override
   State<PublicVisitorEntryScreen> createState() => _PublicVisitorEntryScreenState();
@@ -31,9 +31,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
   bool _codeMode = false;
   String? _error;
   String? _success;
-  String? _buildingId;
+  late final String _buildingId;
   String? _buildingName;
-  List<Map<String, dynamic>> _buildings = const [];
   List<Map<String, dynamic>> _hosts = const [];
   Map<String, dynamic>? _selectedHost;
   String _visitorType = 'CLIENT';
@@ -45,10 +44,12 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     return t == 'CHANNEL_PARTNER' || t == 'DSA' || t == 'CP' || t == 'VISITOR_CP';
   }
 
+  bool get _hasBuildingId => _buildingId.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
-    _buildingId = (widget.buildingId ?? '').trim().isEmpty ? null : widget.buildingId!.trim();
+    _buildingId = widget.buildingId.trim();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMeta());
   }
 
@@ -65,23 +66,23 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
   }
 
   Future<void> _loadMeta() async {
+    if (!_hasBuildingId) {
+      setState(() {
+        _loadingMeta = false;
+        _error =
+            'This entry link is invalid. Please scan the visitor poster for this building (building-specific QR).';
+      });
+      return;
+    }
     setState(() {
       _loadingMeta = true;
       _error = null;
     });
     try {
       final data = await _repo.getPublicEntryMeta(buildingId: _buildingId);
-      final buildings = (data['buildings'] is List)
-          ? (data['buildings'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
-          : <Map<String, dynamic>>[];
       if (!mounted) return;
       setState(() {
-        _buildingId = data['buildingId']?.toString() ?? _buildingId;
-        _buildingName = data['buildingName']?.toString();
-        _buildings = buildings;
+        _buildingName = data['buildingName']?.toString() ?? data['buildingName']?.toString();
         _loadingMeta = false;
       });
       await _searchHosts('');
@@ -89,14 +90,16 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       if (!mounted) return;
       setState(() {
         _loadingMeta = false;
-        _error = 'Could not load visitor entry. Check your connection and try again.';
+        _error =
+            'Could not load visitor entry for this building. Check the poster QR or ask reception.';
       });
     }
   }
 
   Future<void> _searchHosts(String q) async {
+    if (!_hasBuildingId) return;
     try {
-      final list = await _repo.searchPublicHosts(q: q, limit: 25);
+      final list = await _repo.searchPublicHosts(buildingId: _buildingId, q: q, limit: 25);
       if (!mounted) return;
       setState(() => _hosts = list);
     } catch (_) {}
@@ -104,15 +107,15 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
 
   Future<void> _submitWalkIn() async {
     FocusScope.of(context).unfocus();
+    if (!_hasBuildingId) {
+      setState(() => _error = 'Building-specific entry link required.');
+      return;
+    }
     final name = _nameCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
     final purpose = _purposeCtrl.text.trim();
     if (name.isEmpty || phone.length < 10 || purpose.isEmpty || _selectedHost == null) {
       setState(() => _error = 'Name, mobile, To meet, and Purpose are required.');
-      return;
-    }
-    if (_buildingId == null || _buildingId!.isEmpty) {
-      setState(() => _error = kVisitorBuildingRequiredMessage);
       return;
     }
     if (_needsCompanyClient &&
@@ -140,7 +143,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       if (!mounted) return;
       setState(() {
         _success =
-            'Welcome ${pass.visitorName}! Checked in at $when. Show this confirmation at reception if asked.';
+            'Welcome ${pass.visitorName}! Checked in at $when${_buildingName != null ? " · $_buildingName" : ""}.';
         _nameCtrl.clear();
         _phoneCtrl.clear();
         _purposeCtrl.clear();
@@ -158,6 +161,10 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
 
   Future<void> _redeemCode() async {
     FocusScope.of(context).unfocus();
+    if (!_hasBuildingId) {
+      setState(() => _error = 'Building-specific entry link required.');
+      return;
+    }
     final code = _codeCtrl.text.trim().toUpperCase();
     if (code.length != 6) {
       setState(() => _error = 'Enter the 6-character entry code from WhatsApp.');
@@ -173,7 +180,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       if (!mounted) return;
       setState(() {
         _success =
-            'Welcome ${result.visitor.visitorName}! You are checked in.';
+            'Welcome ${result.visitor.visitorName}! You are checked in${_buildingName != null ? " at $_buildingName" : ""}.';
         _codeCtrl.clear();
       });
     } catch (e) {
@@ -201,7 +208,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
                     padding: EdgeInsets.fromLTRB(pad, 20, pad, 32),
                     children: [
                       Text(
-                        'NB Visitor Entry',
+                        _buildingName != null && _buildingName!.isNotEmpty
+                            ? _buildingName!
+                            : 'NB Visitor Entry',
                         style: GoogleFonts.inter(
                           fontSize: 26,
                           fontWeight: FontWeight.w700,
@@ -210,64 +219,40 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        _buildingName != null
-                            ? 'Self check-in · ${_buildingName!}'
-                            : 'Self check-in',
+                        _buildingName != null && _buildingName!.isNotEmpty
+                            ? 'Visitor self check-in · this building only'
+                            : (_hasBuildingId
+                                ? 'Visitor self check-in · this building only'
+                                : 'Scan the building-specific poster QR (no global entry link)'),
                         style: GoogleFonts.inter(fontSize: 15, color: const Color(0xFF57534E)),
-                      ),
-                      const SizedBox(height: 18),
-                      if (_buildings.length > 1 &&
-                          (widget.buildingId == null || widget.buildingId!.isEmpty)) ...[
-                        Text('Building', style: _labelStyle),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          value: _buildingId,
-                          items: _buildings
-                              .map(
-                                (b) => DropdownMenuItem(
-                                  value: b['id']?.toString(),
-                                  child: Text(b['name']?.toString() ?? 'Building'),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) => setState(() {
-                            _buildingId = v;
-                            _buildingName = _buildings
-                                .cast<Map<String, dynamic>?>()
-                                .firstWhere(
-                                  (b) => b?['id']?.toString() == v,
-                                  orElse: () => null,
-                                )?['name']
-                                ?.toString();
-                          }),
-                          decoration: _decoration('Select building'),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-                      SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(
-                            value: false,
-                            label: Text('Walk-in'),
-                            icon: Icon(Icons.edit_outlined),
-                          ),
-                          ButtonSegment(
-                            value: true,
-                            label: Text('I have a code'),
-                            icon: Icon(Icons.pin_outlined),
-                          ),
-                        ],
-                        selected: {_codeMode},
-                        onSelectionChanged: (s) => setState(() {
-                          _codeMode = s.first;
-                          _error = null;
-                          _success = null;
-                        }),
                       ),
                       const SizedBox(height: 18),
                       if (_error != null) _banner(_error!, isError: true),
                       if (_success != null) _banner(_success!, isError: false),
-                      if (_codeMode) ..._codeForm() else ..._walkInForm(),
+                      if (_hasBuildingId) ...[
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment(
+                              value: false,
+                              label: Text('Walk-in'),
+                              icon: Icon(Icons.edit_outlined),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              label: Text('I have a code'),
+                              icon: Icon(Icons.pin_outlined),
+                            ),
+                          ],
+                          selected: {_codeMode},
+                          onSelectionChanged: (s) => setState(() {
+                            _codeMode = s.first;
+                            _error = null;
+                            _success = null;
+                          }),
+                        ),
+                        const SizedBox(height: 18),
+                        if (_codeMode) ..._codeForm() else ..._walkInForm(),
+                      ],
                     ],
                   ),
                 ),
@@ -301,6 +286,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       Text('Visitor type', style: _labelStyle),
       const SizedBox(height: 6),
       DropdownButtonFormField<String>(
+        // ignore: deprecated_member_use — controlled field; value tracks visitor type
         value: _visitorType,
         items: const [
           DropdownMenuItem(value: 'CLIENT', child: Text('Visitor')),
@@ -386,7 +372,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
   List<Widget> _codeForm() {
     return [
       Text(
-        'Enter the 6-character code from WhatsApp. Valid around your scheduled time (Asia/Kolkata), single use.',
+        'Enter the 6-character code from WhatsApp for a visit scheduled at ${_buildingName ?? "this building"}. Valid around the scheduled time (Asia/Kolkata), single use.',
         style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF57534E)),
       ),
       const SizedBox(height: 14),

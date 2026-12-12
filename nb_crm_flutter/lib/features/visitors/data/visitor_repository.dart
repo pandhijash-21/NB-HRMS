@@ -279,12 +279,13 @@ class VisitorRepository {
     );
   }
 
-  Future<Map<String, dynamic>> getPublicEntryMeta({String? buildingId}) async {
-    final path = (buildingId != null && buildingId.isNotEmpty)
-        ? 'visitors/public/entry/meta/$buildingId'
-        : 'visitors/public/entry/meta';
+  Future<Map<String, dynamic>> getPublicEntryMeta({required String buildingId}) async {
+    final id = buildingId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError('buildingId is required for the building-specific entry page');
+    }
     return _dio.getEnvelope<Map<String, dynamic>>(
-      path,
+      'visitors/public/entry/meta/$id',
       parse: (raw) {
         if (raw is Map) return Map<String, dynamic>.from(raw);
         return <String, dynamic>{};
@@ -292,10 +293,15 @@ class VisitorRepository {
     );
   }
 
-  Future<List<Map<String, dynamic>>> searchPublicHosts({String? q, int limit = 25}) async {
+  Future<List<Map<String, dynamic>>> searchPublicHosts({
+    required String buildingId,
+    String? q,
+    int limit = 25,
+  }) async {
     return _dio.getEnvelope<List<Map<String, dynamic>>>(
       'visitors/public/entry/hosts',
       queryParameters: {
+        'buildingId': buildingId,
         if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
         'limit': limit,
       },
@@ -317,12 +323,12 @@ class VisitorRepository {
     );
   }
 
-  Future<VisitorScanResult> redeemEntryCode({required String code, String? buildingId}) async {
+  Future<VisitorScanResult> redeemEntryCode({required String code, required String buildingId}) async {
     return _dio.postEnvelope<VisitorScanResult>(
       'visitors/public/entry/redeem-code',
       data: {
         'code': code,
-        if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
+        'buildingId': buildingId,
       },
       parse: (raw) {
         if (raw is! Map) throw const FormatException('Invalid redeem response');
@@ -331,12 +337,14 @@ class VisitorRepository {
     );
   }
 
-  Future<Map<String, dynamic>> getEntryPoster({String? buildingId}) async {
+  Future<Map<String, dynamic>> getEntryPoster({required String buildingId}) async {
+    final id = buildingId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError('buildingId is required to download a building entry poster');
+    }
     return _dio.getEnvelope<Map<String, dynamic>>(
       'visitors/entry-poster',
-      queryParameters: {
-        if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
-      },
+      queryParameters: {'buildingId': id},
       parse: (raw) {
         if (raw is Map) return Map<String, dynamic>.from(raw);
         return <String, dynamic>{};

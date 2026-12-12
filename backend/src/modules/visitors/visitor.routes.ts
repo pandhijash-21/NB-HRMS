@@ -95,15 +95,11 @@ visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Resp
   }
 });
 
-/** Lifetime public self check-in form (poster QR → /visitor-entry/:buildingId). */
-visitorPublicRouter.get('/entry/meta', async (req: Request, res: Response) => {
-  try {
-    const buildingId = (req.query.buildingId as string | undefined) || undefined;
-    const meta = await visitorService.getPublicEntryMeta(buildingId);
-    return res.json(ok(meta));
-  } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
-  }
+/** Lifetime public self check-in form — building-specific only (`/visitor-entry/:buildingId`). */
+visitorPublicRouter.get('/entry/meta', async (_req: Request, res: Response) => {
+  return res.status(400).json(
+    fail('A building-specific entry link is required. Use /api/visitors/public/entry/meta/:buildingId'),
+  );
 });
 
 visitorPublicRouter.get('/entry/meta/:buildingId', async (req: Request, res: Response) => {
@@ -117,13 +113,16 @@ visitorPublicRouter.get('/entry/meta/:buildingId', async (req: Request, res: Res
 
 visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
   try {
-    const hosts = await visitorService.searchPublicHosts(
-      req.query.q as string | undefined,
-      Number(req.query.limit) || 20,
-    );
+    const buildingId = String(req.query.buildingId || '').trim();
+    if (!buildingId) return res.status(400).json(fail('buildingId is required'));
+    const hosts = await visitorService.searchPublicHosts({
+      query: req.query.q as string | undefined,
+      limit: Number(req.query.limit) || 20,
+      buildingId,
+    });
     return res.json(ok(hosts));
   } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to search hosts'));
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
   }
 });
 
@@ -154,12 +153,14 @@ visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) 
 
 visitorPublicRouter.post('/entry/redeem-code', async (req: Request, res: Response) => {
   try {
+    const buildingId = String(req.body?.buildingId || '').trim();
+    if (!buildingId) return res.status(400).json(fail('buildingId is required'));
     const rateKey =
       (typeof req.headers['x-forwarded-for'] === 'string'
         ? req.headers['x-forwarded-for'].split(',')[0]
         : req.ip) || 'unknown';
     const result = await visitorService.redeemEntryCode(req.body?.code || req.body?.entryCode, {
-      buildingId: req.body?.buildingId,
+      buildingId,
       rateKey,
     });
     return res.json(ok(result));
@@ -428,7 +429,7 @@ visitorRouter.post(
   }
 });
 
-/** Lifetime poster QR URL for a building (never expires). */
+/** Lifetime building-specific poster QR URL (never expires; one poster per building). */
 visitorRouter.get(
   '/entry-poster',
   requireFeatureOrParent(['DESK_SCANNER_LINK', 'DESK_CHECKIN', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
@@ -436,12 +437,16 @@ visitorRouter.get(
   try {
     const scope = await resolveBuildingScope(req);
     const buildingId = (req.query.buildingId as string | undefined) || scope.effectiveBuildingId;
-    if (!buildingId) return res.status(400).json(fail('buildingId is required to generate the entry poster QR'));
+    if (!buildingId) {
+      return res.status(400).json(fail('Select a building to download that building’s entry poster QR'));
+    }
     const meta = await visitorService.getPublicEntryMeta(buildingId);
     return res.json(ok({
       ...meta,
       neverExpires: true,
-      downloadHint: 'Encode entryUrl as a printable QR (PNG/PDF). The URL stays valid forever.',
+      buildingScoped: true,
+      downloadHint:
+        'Encode entryUrl as a printable QR (PNG/PDF) labeled with buildingName. One poster per building; the URL stays valid forever.',
     }));
   } catch (e: any) {
     return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));

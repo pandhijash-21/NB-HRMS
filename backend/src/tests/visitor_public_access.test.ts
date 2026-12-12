@@ -12,7 +12,7 @@ const mustExempt = [
   '/api/visitors/public/scanner/c3c1415ccec8b1f3b4f4878eb0ef6c18029b94ccc2ec0cd0/unlock',
   '/api/visitors/public/scanner/session/scan',
   '/api/visitors/public/pass/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-  '/api/visitors/public/entry/meta',
+  '/api/visitors/public/entry/meta/bldg-1',
   '/api/visitors/public/entry/check-in',
   '/api/visitors/public/entry/redeem-code',
 ];

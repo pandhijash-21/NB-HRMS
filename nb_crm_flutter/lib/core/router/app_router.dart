@@ -530,14 +530,15 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           qrToken: state.pathParameters['qrToken'] ?? '',
         ),
       ),
+      // Building-specific only — bare /visitor-entry is not a valid poster URL.
       GoRoute(
         path: '/visitor-entry',
-        builder: (context, state) => const PublicVisitorEntryScreen(),
+        builder: (context, state) => const PublicVisitorEntryScreen(buildingId: ''),
       ),
       GoRoute(
         path: '/visitor-entry/:buildingId',
         builder: (context, state) => PublicVisitorEntryScreen(
-          buildingId: state.pathParameters['buildingId'],
+          buildingId: state.pathParameters['buildingId'] ?? '',
         ),
       ),
       GoRoute(

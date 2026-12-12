@@ -1136,7 +1136,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         ),
       if (_canCheckIn || _canScannerLink)
         toolbarBtn(
-          tooltip: 'Download entry poster QR',
+          tooltip: 'Download this building’s entry poster QR',
           icon: Icons.qr_code_2_rounded,
           onPressed: _showEntryPosterDialog,
           emphasize: true,
@@ -3127,15 +3127,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
   Future<void> _showEntryPosterDialog() async {
     final buildingId = _selectedBuilding?.id;
+    final buildingName = _selectedBuilding?.name ?? 'Building';
     if (buildingId == null || buildingId.isEmpty) {
-      _showToast(kVisitorBuildingRequiredMessage, isError: true);
+      _showToast('Select a building to download that building’s entry poster QR', isError: true);
       return;
     }
     try {
       final meta = await _visitorRepo.getEntryPoster(buildingId: buildingId);
       final url = (meta['entryUrl'] ?? '').toString();
-      if (url.isEmpty) {
-        _showToast('Could not build entry poster URL', isError: true);
+      final label = (meta['buildingName'] ?? buildingName).toString();
+      if (url.isEmpty || !url.contains('/visitor-entry/$buildingId')) {
+        _showToast('Could not build a building-specific entry poster URL', isError: true);
         return;
       }
       if (!mounted) return;
@@ -3144,14 +3146,24 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: p.card,
-          title: Text('Lifetime visitor entry QR', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
+          title: Text(
+            'Entry poster · $label',
+            style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary),
+          ),
           content: SizedBox(
             width: 360,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Never expires. Visitors scan this poster, fill the form (or enter a code), and check in.',
+                  label,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: p.textPrimary),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Building-specific · never expires. Visitors scan this poster for $label only.',
+                  textAlign: TextAlign.center,
                   style: GoogleFonts.inter(fontSize: 13, color: p.textMuted),
                 ),
                 const SizedBox(height: 16),
@@ -3168,7 +3180,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 SelectableText(url, style: GoogleFonts.inter(fontSize: 11, color: p.textPrimary)),
                 const SizedBox(height: 8),
                 Text(
-                  'Print this dialog (Ctrl/Cmd+P) for a PDF poster, or copy the URL.',
+                  'Print this dialog (Ctrl/Cmd+P) for a PDF poster labeled with the building name, or copy the URL.',
                   style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
                 ),
               ],
@@ -3179,7 +3191,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: url));
                 if (ctx.mounted) Navigator.pop(ctx);
-                _showToast('Entry URL copied');
+                _showToast('Entry URL for $label copied');
               },
               child: const Text('Copy URL'),
             ),

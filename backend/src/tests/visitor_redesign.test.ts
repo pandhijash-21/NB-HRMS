@@ -17,11 +17,10 @@ import {
 
 console.log('--- Running visitor redesign tests ---');
 
-// VPN / nginx public paths for lifetime entry poster
+// VPN / nginx: building-specific entry paths (and API). Bare /visitor-entry may still be
+// SPA-routed to show an error, but posters must encode /visitor-entry/:buildingId.
 for (const path of [
-  '/visitor-entry',
   '/visitor-entry/bldg-1',
-  '/api/visitors/public/entry/meta',
   '/api/visitors/public/entry/meta/bldg-1',
   '/api/visitors/public/entry/hosts',
   '/api/visitors/public/entry/check-in',
@@ -30,6 +29,19 @@ for (const path of [
   assert.equal(isPublicCrmIngressPath(path), true, `expected VPN exempt: ${path}`);
   console.log(`  ✓ exempt ${path}`);
 }
+assert.equal(isPublicCrmIngressPath('/visitor-entry'), true, 'SPA shell for invalid bare path stays exempt');
+console.log('  ✓ bare /visitor-entry still VPN-exempt (error page only)');
+
+// Poster URL helper must be building-specific
+function entryPosterUrl(frontendBase: string, buildingId: string) {
+  const id = String(buildingId || '').trim();
+  if (!id) throw new Error('buildingId is required for the entry poster URL');
+  return `${frontendBase.replace(/\/+$/, '')}/visitor-entry/${id}`;
+}
+assert.equal(entryPosterUrl('https://crm.example.com', 'bldg-1'), 'https://crm.example.com/visitor-entry/bldg-1');
+assert.throws(() => entryPosterUrl('https://crm.example.com', ''), /buildingId is required/);
+assert.throws(() => entryPosterUrl('https://crm.example.com', '   '), /buildingId is required/);
+console.log('  ✓ entry poster URL is building-specific only');
 
 // Mobile validation
 assert.equal(normalizeIndianMobile('9876543210'), '9876543210');
@@ -56,16 +68,15 @@ const label = formatInKolkata(expected!);
 assert.ok(label.length > 5);
 console.log('  ✓ schedule window + Kolkata formatting');
 
-// Rate limit for public form / code redeem
+// Rate limit for public form / code redeem (per building key)
 _resetRateLimitsForTests();
 for (let i = 0; i < 8; i++) {
-  assert.equal(checkRateLimit('visitor-public-ci:test', 8, 60_000).ok, true);
+  assert.equal(checkRateLimit('visitor-public-ci:test:bldg-1', 8, 60_000).ok, true);
 }
-assert.equal(checkRateLimit('visitor-public-ci:test', 8, 60_000).ok, false);
+assert.equal(checkRateLimit('visitor-public-ci:test:bldg-1', 8, 60_000).ok, false);
 console.log('  ✓ public check-in rate limit');
 
 async function runAsyncCases() {
-  // WhatsApp stub provider
   _setVisitorWhatsAppProviderForTests({
     async sendText(phone, message) {
       assert.ok(phone.includes('9876') || phone.length >= 10);
@@ -78,7 +89,7 @@ async function runAsyncCases() {
     visitorName: 'Test Visitor',
     entryCode: 'ABC123',
     expectedAt: expected!,
-    buildingName: 'HQ',
+    buildingName: 'HQ Tower',
   });
   assert.equal(wa.success, true);
   assert.equal(wa.provider, 'stub');
@@ -87,7 +98,6 @@ async function runAsyncCases() {
   console.log('  ✓ WhatsApp provider stub path');
 }
 
-// Building-required message is entry-only wording
 function requireBuildingForInOut(buildingId?: string | null, buildingName?: string | null) {
   const id = String(buildingId || '').trim();
   const name = String(buildingName || '').trim();

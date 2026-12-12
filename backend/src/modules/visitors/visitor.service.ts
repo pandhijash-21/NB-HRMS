@@ -172,11 +172,11 @@ export const visitorService = {
     return `${frontendBase()}/visitor-pass/${qrToken}`;
   },
 
-  /** Lifetime, never-expiring public self check-in URL (poster QR). */
-  entryPosterUrl(buildingId?: string | null) {
-    const base = `${frontendBase()}/visitor-entry`;
+  /** Lifetime, never-expiring public self check-in URL (poster QR) — building-specific only. */
+  entryPosterUrl(buildingId: string) {
     const id = String(buildingId || '').trim();
-    return id ? `${base}/${id}` : base;
+    if (!id) throw new Error('buildingId is required for the entry poster URL');
+    return `${frontendBase()}/visitor-entry/${id}`;
   },
 
   async enrichVisitors(rows: any[]) {
@@ -1252,43 +1252,28 @@ export const visitorService = {
     });
   },
 
-  // ── Public self check-in (lifetime poster QR) ─────────────────────────────
+  // ── Public self check-in (lifetime poster QR — building-specific only) ────
 
-  async getPublicEntryMeta(buildingId?: string | null) {
+  async getPublicEntryMeta(buildingId: string) {
     const id = String(buildingId || '').trim();
-    let building: any = null;
-    if (id) {
-      building = await (prisma as any).visitorBuilding.findFirst({
-        where: { id, isActive: true },
-      });
-      if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
-    } else {
-      const active = await (prisma as any).visitorBuilding.findMany({
-        where: { isActive: true },
-        orderBy: { name: 'asc' },
-        take: 50,
-      });
-      if (active.length === 1) building = active[0];
-      return {
-        buildingId: building?.id ?? null,
-        buildingName: building?.name ?? null,
-        buildings: active.map((b: any) => ({ id: b.id, name: b.name, gateName: b.gateName })),
-        entryUrl: this.entryPosterUrl(building?.id),
-        requiresBuilding: !building,
-        visitorTypes: [
-          { code: 'CLIENT', label: 'Visitor' },
-          { code: 'CHANNEL_PARTNER', label: 'CP' },
-          { code: 'DSA', label: 'DSA' },
-        ],
-        timezone: 'Asia/Kolkata',
-      };
+    if (!id) {
+      throw new VisitorScanError(
+        'A building-specific entry link is required (scan the poster for this building)',
+        undefined,
+        400,
+      );
     }
+    const building = await (prisma as any).visitorBuilding.findFirst({
+      where: { id, isActive: true },
+    });
+    if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
     return {
       buildingId: building.id,
       buildingName: building.name,
-      buildings: [{ id: building.id, name: building.name, gateName: building.gateName }],
+      gateName: building.gateName ?? null,
       entryUrl: this.entryPosterUrl(building.id),
-      requiresBuilding: false,
+      neverExpires: true,
+      buildingScoped: true,
       visitorTypes: [
         { code: 'CLIENT', label: 'Visitor' },
         { code: 'CHANNEL_PARTNER', label: 'CP' },
@@ -1298,18 +1283,35 @@ export const visitorService = {
     };
   },
 
-  async searchPublicHosts(query?: string, limit = 20) {
-    const q = String(query || '').trim();
-    const take = Math.min(50, Math.max(1, Number(limit) || 20));
-    const where: any = q
-      ? {
+  async searchPublicHosts(opts: { query?: string; limit?: number; buildingId: string }) {
+    const buildingId = String(opts.buildingId || '').trim();
+    if (!buildingId) {
+      throw new VisitorScanError('buildingId is required to list hosts for this entry desk', undefined, 400);
+    }
+    const building = await (prisma as any).visitorBuilding.findFirst({
+      where: { id: buildingId, isActive: true },
+      select: { id: true, subOrganization: true },
+    });
+    if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+
+    const q = String(opts.query || '').trim();
+    const take = Math.min(50, Math.max(1, Number(opts.limit) || 20));
+    const where: any = {};
+    if (building.subOrganization) {
+      where.subOrganization = building.subOrganization;
+    }
+    if (q) {
+      where.AND = [
+        ...(where.AND || []),
+        {
           OR: [
             { fullName: { contains: q, mode: 'insensitive' } },
             { employeeCode: { contains: q, mode: 'insensitive' } },
             { department: { contains: q, mode: 'insensitive' } },
           ],
-        }
-      : {};
+        },
+      ];
+    }
     const rows = await prisma.employeeGeneralInfo.findMany({
       where,
       select: {
@@ -1344,14 +1346,19 @@ export const visitorService = {
     },
     rateKey: string,
   ) {
-    const rl = checkRateLimit(`visitor-public-ci:${rateKey}`, 8, 10 * 60 * 1000);
+    const { phone, visitorType } = assertMinimalWalkInFields(input);
+    const buildingId = String(input.buildingId || '').trim();
+    if (!buildingId) {
+      throw new VisitorScanError(
+        'A building-specific entry link is required. Scan the poster for this building.',
+        undefined,
+        400,
+      );
+    }
+    const rl = checkRateLimit(`visitor-public-ci:${rateKey}:${buildingId}`, 8, 10 * 60 * 1000);
     if (!rl.ok) {
       throw new VisitorScanError(`Too many attempts. Try again in ${rl.retryAfterSec}s`, undefined, 429);
     }
-
-    const { phone, visitorType } = assertMinimalWalkInFields(input);
-    const buildingId = String(input.buildingId || '').trim();
-    if (!buildingId) throw new VisitorScanError('Building is required for self check-in', undefined, 400);
     const building = await (prisma as any).visitorBuilding.findFirst({
       where: { id: buildingId, isActive: true },
     });
@@ -1397,8 +1404,17 @@ export const visitorService = {
     );
   },
 
-  async redeemEntryCode(code: string, opts: { buildingId?: string | null; rateKey: string }) {
-    const rl = checkRateLimit(`visitor-redeem:${opts.rateKey}`, 10, 10 * 60 * 1000);
+  async redeemEntryCode(code: string, opts: { buildingId: string; rateKey: string }) {
+    const buildingId = String(opts.buildingId || '').trim();
+    if (!buildingId) {
+      throw new VisitorScanError('buildingId is required to redeem an entry code at this desk', undefined, 400);
+    }
+    const building = await (prisma as any).visitorBuilding.findFirst({
+      where: { id: buildingId, isActive: true },
+    });
+    if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+
+    const rl = checkRateLimit(`visitor-redeem:${opts.rateKey}:${buildingId}`, 10, 10 * 60 * 1000);
     if (!rl.ok) {
       throw new VisitorScanError(`Too many code attempts. Try again in ${rl.retryAfterSec}s`, undefined, 429);
     }
@@ -1406,7 +1422,26 @@ export const visitorService = {
     if (!/^[A-Z0-9]{6}$/.test(entry)) {
       throw new VisitorScanError('Enter the 6-character entry code', undefined, 400);
     }
-    return this.scan(entry, { via: 'ENTRY_CODE', buildingId: opts.buildingId });
+
+    const visitor = await this.findByScanCode(entry);
+    if (!visitor) throw new VisitorScanError('Invalid or unknown entry code', undefined, 404);
+    if (visitor.buildingId) {
+      if (!(await this.desksShareLocation(buildingId, visitor.buildingId))) {
+        throw new VisitorScanError(
+          `This code belongs to ${visitor.buildingName || 'another building'}`,
+          await this.enrichVisitor(visitor),
+          409,
+        );
+      }
+    } else {
+      // Bind scheduled visit to this poster building on first redeem.
+      await (prisma as any).visitorLog.update({
+        where: { id: visitor.id },
+        data: { buildingId: building.id, buildingName: building.name },
+      });
+    }
+
+    return this.scan(entry, { via: 'ENTRY_CODE', buildingId });
   },
 
   async updateVisitor(id: string, patch: Record<string, any>) {

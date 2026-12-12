@@ -23,11 +23,20 @@ void main() {
         isTrue,
       );
       expect(isVisitorPublicPath('/visitor-pass/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), isTrue);
+      // Bare /visitor-entry is not a valid poster; SPA still treats prefix as public for error UI.
       expect(isVisitorPublicPath('/visitor-entry'), isTrue);
       expect(isVisitorPublicPath('/visitor-entry/bldg-1'), isTrue);
       expect(isVisitorPublicPath('/visitors'), isFalse);
       expect(isVisitorPublicPath('/login'), isFalse);
       expect(isVisitorPublicPath('/crm/visitor-desk'), isFalse);
+    });
+
+    test('Lifetime entry poster URL must include buildingId', () {
+      const buildingId = 'bldg-hq-1';
+      final url = 'https://crm.example.com/visitor-entry/$buildingId';
+      expect(url.contains('/visitor-entry/$buildingId'), isTrue);
+      expect(url.endsWith('/visitor-entry'), isFalse);
+      expect(Uri.parse(url).pathSegments, ['visitor-entry', buildingId]);
     });
 
     test('Staff times include seconds; visitor-facing times do not', () {

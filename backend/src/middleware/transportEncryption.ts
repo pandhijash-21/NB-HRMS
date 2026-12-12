@@ -32,20 +32,21 @@ function isPublicCrmEndpoint(req: Request): boolean {
     p.includes('/api/contact-us') ||
     p.includes('/api/purchase-portal') ||
     p.includes('/vendor-quote') ||
-    // Public visitor QR self check-in (meta / hosts / check-in / redeem) — works without CRM login.
-    // Still accepts encrypted Flutter clients; never require transport for these paths.
+    // Public visitor QR self check-in / pass / scanner — works without CRM login.
+    // Allows unencrypted plain JSON, while still decrypting/encrypting Flutter DioClient requests.
     p.includes('/api/visitors/public')
   ) {
     return true;
   }
-  return isPublicCrmWebhook(req.path);
+  return false;
 }
 
 export function transportEncryptionMiddleware(req: Request, res: Response, next: NextFunction) {
   if (SKIP_PATHS.has(req.path)) return next();
-  if (isPublicCrmEndpoint(req)) return next();
+  if (isPublicCrmWebhook(req.path)) return next();
   if (String(req.headers.accept ?? '').includes('text/event-stream')) return next();
 
+  const optionalEnc = isPublicCrmEndpoint(req);
   const isApiRoute = req.path.startsWith('/api/');
   const hasEncryptedBody =
     req.body &&
@@ -55,7 +56,7 @@ export function transportEncryptionMiddleware(req: Request, res: Response, next:
   const isMultipart = String(req.headers['content-type'] ?? '').includes('multipart/form-data');
   const isJsonRequest = String(req.headers['content-type'] ?? '').includes('application/json');
 
-  if (isApiRoute && !isMultipart && isJsonRequest && !useEnc) {
+  if (isApiRoute && !optionalEnc && !isMultipart && isJsonRequest && !useEnc) {
     return res.status(400).json(fail('Secure transport required'));
   }
 

@@ -3,7 +3,7 @@ import multer from 'multer';
 import { requireAuth } from '../../middleware/auth';
 import { requireAnyPermission, type PermissionAction } from '../../middleware/rbac';
 import { ok, fail } from '../../utils/response';
-import { isAdminRole } from '../auth/permissions-map';
+import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
 import { uploadService } from '../personal-education/upload.service';
 import { businessDiaryService } from './businessDiary.service';
 import { buildTemplateBuffer, commitImport, exportEntriesBuffer, previewImport } from './businessDiary.import';
@@ -27,9 +27,14 @@ function action(req: Request): PermissionAction {
  * - Any authenticated employee (employeeId) → own-scope only (hard-enforced in service)
  * Inbox / share / import / delete require manage|viewAll (Admin/Reception).
  */
+function hasDiaryAdmin(user: any): boolean {
+  const role = String(user?.roleName || user?.role || '');
+  return isAdminRole(role) || hasCompanyAdminPrivileges(user?.roleName || user?.role, user?.companyAdminGranted);
+}
+
 function requireDiaryAccess(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user || {};
-  if (isAdminRole(String(user.role || ''))) return next();
+  if (hasDiaryAdmin(user)) return next();
   if (
     hasModule(req, 'BUSINESS_DIARY') ||
     hasModule(req, 'BUSINESS_DIARY_VIEW_ALL') ||
@@ -50,9 +55,9 @@ function requireDiaryAccess(req: Request, res: Response, next: NextFunction) {
 businessDiaryRouter.use(requireDiaryAccess);
 
 function hasModule(req: Request, key: string, needWrite = false): boolean {
-  const role = String((req as any).user?.role || '');
-  if (isAdminRole(role)) return true;
-  const perms = ((req as any).user?.permissions || {}) as Record<string, any>;
+  const user = (req as any).user || {};
+  if (hasDiaryAdmin(user)) return true;
+  const perms = (user.permissions || {}) as Record<string, any>;
   const p = perms[key] || perms[key.toLowerCase()];
   if (!p) return false;
   // PermissionMap style: ['READ','WRITE'] or object style: { read, write }
@@ -68,20 +73,21 @@ function hasModule(req: Request, key: string, needWrite = false): boolean {
 /** Admin + Reception (DESK_MANAGE / BUSINESS_DIARY_MANAGE|VIEW_ALL). Not bare DESK_CHECKIN. */
 export function actorFromReq(req: Request): DiaryActor {
   const user = (req as any).user || {};
-  const role = String(user.role || '');
+  const role = String(user.roleName || user.role || '');
+  const admin = hasDiaryAdmin(user);
   const manage =
-    isAdminRole(role) ||
+    admin ||
     hasModule(req, 'BUSINESS_DIARY_MANAGE', true) ||
     hasModule(req, 'DESK_MANAGE', true);
   const viewAll =
     manage ||
-    isAdminRole(role) ||
+    admin ||
     hasModule(req, 'BUSINESS_DIARY_VIEW_ALL', false) ||
     hasModule(req, 'DESK_MANAGE', false);
   return {
     userId: user.id || user.userId || null,
     employeeId: user.employeeId != null ? Number(user.employeeId) : null,
-    name: user.name || user.fullName || user.email || null,
+    name: user.name || user.fullName || user.email || user.username || null,
     role,
     viewAll,
     manage,

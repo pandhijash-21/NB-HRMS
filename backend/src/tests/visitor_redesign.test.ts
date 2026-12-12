@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import jsQR from 'jsqr';
 import { isPublicCrmIngressPath } from '../middleware/vpnPublicPaths';
-import { checkRateLimit, _resetRateLimitsForTests } from '../modules/push/rateLimit';
+import { checkRateLimit, _resetRateLimitsForTests, _getRateLimitBucketCountForTests } from '../modules/push/rateLimit';
 import {
   formatInKolkata,
   isWithinScheduleWindow,
@@ -95,7 +95,12 @@ for (let i = 0; i < 8; i++) {
   assert.equal(checkRateLimit('visitor-public-ci:test:bldg-1', 8, 60_000).ok, true);
 }
 assert.equal(checkRateLimit('visitor-public-ci:test:bldg-1', 8, 60_000).ok, false);
-console.log('  ✓ public check-in rate limit');
+for (let i = 0; i < 260; i++) {
+  checkRateLimit(`expired-ip-${i}`, 8, -1);
+}
+checkRateLimit('fresh-ip', 8, 60_000);
+assert.ok(_getRateLimitBucketCountForTests() < 260, 'expired rate-limit buckets should be swept');
+console.log('  ✓ public check-in rate limit + expired bucket pruning');
 
 function requireBuildingForInOut(buildingId?: string | null, buildingName?: string | null) {
   const id = String(buildingId || '').trim();
@@ -232,7 +237,23 @@ const nginxText = fs.readFileSync(nginxConf, 'utf8');
 assert.ok(nginxText.includes('location ^~ /visitor-entry'), 'nginx must exempt /visitor-entry');
 assert.ok(!/location \^~ \/visitor-entry[\s\S]{0,200}auth_request/.test(nginxText), 'visitor-entry must not use auth_request');
 assert.ok(nginxText.includes('try_files /index.html'), 'visitor-entry serves SPA shell');
-console.log('  ✓ nginx /visitor-entry VPN exemption present');
+assert.equal(nginxText.includes('location ^~ /visitor-scanner'), false, 'retired /visitor-scanner location must be removed');
+assert.equal(nginxText.includes('location ^~ /visitor-pass'), false, 'retired /visitor-pass location must be removed');
+console.log('  ✓ nginx /visitor-entry VPN exemption present (and scanner/pass removed)');
+
+const visitorServiceSrc = fs.readFileSync(path.resolve(__dirname, '../modules/visitors/visitor.service.ts'), 'utf8');
+assert.ok(visitorServiceSrc.includes('qrToken: null'), 'visitor.service must not generate per-visitor qrToken');
+assert.ok(visitorServiceSrc.includes('!checkInNow ? await this.generateEntryCode() : null'), 'entryCode only generated for scheduled visitors');
+assert.ok(visitorServiceSrc.includes('if (!q) return [];'), 'public host lookup must only return results on non-empty search');
+assert.equal(visitorServiceSrc.includes('async scan('), false, 'visitor QR scan method must be removed');
+assert.equal(visitorServiceSrc.includes('async publicPass('), false, 'visitor publicPass method must be removed');
+assert.equal(visitorServiceSrc.includes('createScannerLink('), false, 'scanner link creation must be removed');
+const visitorRoutesSrc = fs.readFileSync(path.resolve(__dirname, '../modules/visitors/visitor.routes.ts'), 'utf8');
+assert.equal(visitorRoutesSrc.includes('DESK_EVACUATION'), false, 'DESK_EVACUATION route gating must be removed');
+assert.equal(visitorRoutesSrc.includes('DESK_SCANNER'), false, 'DESK_SCANNER route gating must be removed');
+assert.equal(visitorRoutesSrc.includes('/scanner-links'), false, '/scanner-links routes must be removed');
+assert.equal(visitorRoutesSrc.includes('/pass/:qrToken'), false, '/pass/:qrToken routes must be removed');
+console.log('  ✓ visitor QR pass, scanner & evacuation removed; entryCode reserved for scheduled visits');
 
 const diaryMigration = path.resolve(
   __dirname,
@@ -252,6 +273,12 @@ console.log('  ✓ business diary migration is additive (no DROP/TRUNCATE/DELETE
 const dockerfile = fs.readFileSync(path.resolve(__dirname, '../../Dockerfile.prod'), 'utf8');
 assert.ok(dockerfile.includes('src/assets/fonts'), 'Dockerfile.prod must copy poster fonts from src/assets/fonts');
 console.log('  ✓ Dockerfile ships poster fonts');
+
+// Push notification deep-link must target /frontdesk/visitors (the actual GoRouter path).
+const notifySrc = fs.readFileSync(path.resolve(__dirname, '../modules/push/visitorNotify.ts'), 'utf8');
+assert.ok(notifySrc.includes('/frontdesk/visitors?id='), 'visitorNotify must route to /frontdesk/visitors');
+assert.equal(notifySrc.includes('/visitors/desk'), false, 'visitorNotify must not use dead /visitors/desk route');
+console.log('  ✓ visitorNotify points to /frontdesk/visitors');
 
 runAsyncCases()
   .then(() => {

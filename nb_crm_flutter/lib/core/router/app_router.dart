@@ -95,8 +95,6 @@ import '../../features/rbac/presentation/screens/admin_role_detail_screen.dart';
 import '../../features/rbac/presentation/screens/admin_employee_permission_screen.dart';
 import '../../features/org_tree/presentation/screens/employee_tree_screen.dart';
 import '../../features/visitors/presentation/screens/visitor_desk_screen.dart';
-import '../../features/visitors/presentation/screens/public_visitor_pass_screen.dart';
-import '../../features/visitors/presentation/screens/public_visitor_scanner_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_entry_screen.dart';
 import '../../features/business_diary/presentation/screens/business_diary_screen.dart';
 import '../../features/erp/presentation/screens/erp_home_screen.dart';
@@ -223,11 +221,7 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       final isPrivacyPolicy = loc == '/privacypolicy' || state.uri.path == '/privacypolicy';
       final isTermsOfService = loc == '/termsofservice' || state.uri.path == '/termsofservice' || loc == '/terms' || state.uri.path == '/terms';
       final isContactUs = loc == '/contactus' || state.uri.path == '/contactus';
-      final isVisitorPublic = loc.startsWith('/visitor-scanner') ||
-          loc.startsWith('/visitor-pass') ||
-          loc.startsWith('/visitor-entry') ||
-          state.uri.path.startsWith('/visitor-scanner') ||
-          state.uri.path.startsWith('/visitor-pass') ||
+      final isVisitorPublic = loc.startsWith('/visitor-entry') ||
           state.uri.path.startsWith('/visitor-entry');
       final authenticated = auth.isAuthenticated;
       final isSuperAdmin = Permissions.isSuperAdmin(auth.user?.role);
@@ -521,18 +515,6 @@ GoRouter createAppRouter(AuthBloc authBloc) {
       GoRoute(
         path: '/contactus',
         builder: (context, state) => const ContactUsScreen(),
-      ),
-      GoRoute(
-        path: '/visitor-scanner/:token',
-        builder: (context, state) => PublicVisitorScannerScreen(
-          token: state.pathParameters['token'] ?? '',
-        ),
-      ),
-      GoRoute(
-        path: '/visitor-pass/:qrToken',
-        builder: (context, state) => PublicVisitorPassScreen(
-          qrToken: state.pathParameters['qrToken'] ?? '',
-        ),
       ),
       // Building-specific only — bare /visitor-entry is not a valid poster URL.
       GoRoute(

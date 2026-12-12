@@ -849,12 +849,9 @@ class Permissions {
       canDeskCheckIn(perms, role) ||
       canDeskPreRegister(perms, role);
 
-  static bool canDeskScan(PermissionMap? perms, [String? role]) =>
-      canDeskFeature(perms, 'DESK_SCANNER', 'WRITE', role) ||
-      canDeskCheckIn(perms, role);
+  static bool canDeskScan(PermissionMap? perms, [String? role]) => false;
 
-  static bool canDeskScannerLink(PermissionMap? perms, [String? role]) =>
-      canDeskFeature(perms, 'DESK_SCANNER_LINK', 'WRITE', role);
+  static bool canDeskScannerLink(PermissionMap? perms, [String? role]) => false;
 
   static bool canDeskBuildings(PermissionMap? perms, [String? role]) =>
       canDeskFeature(perms, 'DESK_BUILDINGS', 'WRITE', role);
@@ -876,7 +873,7 @@ class Permissions {
     if (isAdmin(role)) return true;
     return hasFeatureOrParent(perms, 'BUSINESS_DIARY_MANAGE', 'BUSINESS_DIARY', 'WRITE') ||
         hasFeatureOrParent(perms, 'BUSINESS_DIARY_VIEW_ALL', 'BUSINESS_DIARY', 'WRITE') ||
-        canDeskManage(perms, role);
+        hasFeatureOrParent(perms, 'DESK_MANAGE', 'VISITOR_DESK', 'WRITE');
   }
 
   static bool canViewAllBusinessDiary(PermissionMap? perms, [String? role]) {

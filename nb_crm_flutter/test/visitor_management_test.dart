@@ -1,10 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nb_crm_flutter/features/auth/domain/permissions.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
 bool isVisitorPublicPath(String path) {
-  return path.startsWith('/visitor-scanner') ||
-      path.startsWith('/visitor-pass') ||
-      path.startsWith('/visitor-entry');
+  return path.startsWith('/visitor-entry');
 }
 
 void main() {
@@ -15,20 +14,30 @@ void main() {
       expect(kVisitorPassBrandBadge.length, greaterThan('NB GROUP'.length));
     });
 
-    test('Public visitor scanner/pass/entry paths are recognized without login', () {
+    test('Public visitor self-entry paths are recognized without login; scanner/pass retired', () {
       expect(
         isVisitorPublicPath(
           '/visitor-scanner/c3c1415ccec8b1f3b4f4878eb0ef6c18029b94ccc2ec0cd0',
         ),
-        isTrue,
+        isFalse,
       );
-      expect(isVisitorPublicPath('/visitor-pass/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), isTrue);
+      expect(isVisitorPublicPath('/visitor-pass/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), isFalse);
       // Bare /visitor-entry is not a valid poster; SPA still treats prefix as public for error UI.
       expect(isVisitorPublicPath('/visitor-entry'), isTrue);
       expect(isVisitorPublicPath('/visitor-entry/bldg-1'), isTrue);
       expect(isVisitorPublicPath('/visitors'), isFalse);
       expect(isVisitorPublicPath('/login'), isFalse);
       expect(isVisitorPublicPath('/crm/visitor-desk'), isFalse);
+    });
+
+    test('Scanner permissions are retired (canDeskScan & canDeskScannerLink return false)', () {
+      const fullDesk = {
+        'DESK_CHECKIN': ['READ', 'WRITE'],
+        'DESK_SCANNER': ['READ', 'WRITE'],
+        'DESK_SCANNER_LINK': ['READ', 'WRITE'],
+      };
+      expect(Permissions.canDeskScan(fullDesk, 'SUPER_ADMIN'), isFalse);
+      expect(Permissions.canDeskScannerLink(fullDesk, 'SUPER_ADMIN'), isFalse);
     });
 
     test('Lifetime entry poster URL must include buildingId', () {
@@ -228,6 +237,17 @@ void main() {
 
       expect(customConfig.passNumberPrefix, 'NB-HQ-');
       expect(customConfig.requirePhoto, isTrue);
+    });
+
+    test('Business Diary manage permission requires DESK_MANAGE or BUSINESS_DIARY_MANAGE (not bare DESK_CHECKIN)', () {
+      const checkInOnly = {'DESK_CHECKIN': ['READ', 'WRITE']};
+      const deskManage = {'DESK_MANAGE': ['READ', 'WRITE']};
+      const diaryManage = {'BUSINESS_DIARY_MANAGE': ['READ', 'WRITE']};
+
+      expect(Permissions.canDeskManage(checkInOnly, 'USER'), isTrue);
+      expect(Permissions.canManageBusinessDiary(checkInOnly, 'USER'), isFalse);
+      expect(Permissions.canManageBusinessDiary(deskManage, 'USER'), isTrue);
+      expect(Permissions.canManageBusinessDiary(diaryManage, 'USER'), isTrue);
     });
   });
 }

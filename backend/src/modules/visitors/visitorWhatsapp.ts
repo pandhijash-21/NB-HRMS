@@ -32,8 +32,9 @@ function toE164India(phone: string): string {
 
 class LoggingStubProvider implements VisitorWhatsAppProvider {
   async sendText(phone: string, message: string): Promise<VisitorWhatsAppSendResult> {
-    console.info(
-      `[VisitorWhatsApp:stub] Would send to ${phone}: ${message.slice(0, 160)}${message.length > 160 ? '…' : ''}`,
+    const logFn = process.env.NODE_ENV === 'production' ? console.warn : console.info;
+    logFn(
+      `[VisitorWhatsApp:stub] WhatsApp not configured; would send to ${phone}: ${message.slice(0, 160)}${message.length > 160 ? '…' : ''}`,
     );
     return { success: true, provider: 'stub', stubbed: true };
   }
@@ -186,7 +187,7 @@ export async function sendVisitorEntryCodeWhatsApp(opts: {
     `NB Visitor Desk\n` +
     `Hi ${opts.visitorName}, your visit is scheduled for ${when}${place}.\n` +
     `Your entry code: *${opts.entryCode}*\n` +
-    `At reception, scan the visitor QR and choose "I have a code", then enter this code.\n` +
+    `At reception, scan the Self Check-IN poster QR and choose "I have a code", then enter this code.\n` +
     `Code is single-use and valid any time on your visit day (Asia/Kolkata).`;
 
   return getVisitorWhatsAppProvider().sendText(opts.phone, message);

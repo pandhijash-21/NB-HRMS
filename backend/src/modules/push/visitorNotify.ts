@@ -29,7 +29,7 @@ export async function notifyVisitorHost(opts: {
     ? `${name} is expected at the front desk`
     : `${name} has checked in — please meet them`;
   const kind = isExpected ? 'visitor_expected' : 'visitor_checkin';
-  const path = `/visitors/desk?id=${encodeURIComponent(opts.visitorId)}`;
+  const path = `/frontdesk/visitors?id=${encodeURIComponent(opts.visitorId)}`;
 
   await notifyUsers({
     userIds: [hostUserId],

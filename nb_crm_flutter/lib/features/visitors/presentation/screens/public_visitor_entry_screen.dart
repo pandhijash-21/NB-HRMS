@@ -184,9 +184,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
             _visitorType = _visitorTypes.first['code']!;
           }
         }
+        _hosts = const [];
         _loadingMeta = false;
       });
-      await _searchHosts('');
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -206,28 +206,39 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
   }
 
   void _onHostQueryChanged(String v) {
+    if (_selectedHost != null) {
+      setState(() => _selectedHost = null);
+    }
     _hostDebounce?.cancel();
     _hostDebounce = Timer(const Duration(milliseconds: 280), () {
-      if (v.trim().length >= 2 || v.trim().isEmpty) {
-        _searchHosts(v);
-      }
+      _searchHosts(v);
     });
   }
 
   Future<void> _searchHosts(String q) async {
     if (!_hasBuildingId) return;
+    final trimmed = q.trim();
+    if (trimmed.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _hosts = const [];
+        _searchingHosts = false;
+        _hostSearchError = null;
+      });
+      return;
+    }
     setState(() {
       _searchingHosts = true;
       _hostSearchError = null;
     });
     try {
-      final list = await _repo.searchPublicHosts(buildingId: _buildingId, q: q, limit: 25);
+      final list = await _repo.searchPublicHosts(buildingId: _buildingId, q: trimmed, limit: 25);
       if (!mounted) return;
       setState(() {
         _hosts = list;
         _searchingHosts = false;
-        if (list.isEmpty && q.trim().isNotEmpty) {
-          _hostSearchError = 'No employees matched “${q.trim()}”. Try another name or department.';
+        if (list.isEmpty) {
+          _hostSearchError = 'No employees matched “$trimmed”. Try another name or department.';
         }
       });
     } catch (e) {
@@ -247,10 +258,11 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       return;
     }
     final name = _nameCtrl.text.trim();
-    final phone = _phoneCtrl.text.trim();
+    final phoneDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final phone = phoneDigits.length >= 10 ? phoneDigits.substring(phoneDigits.length - 10) : phoneDigits;
     final purpose = _purposeCtrl.text.trim();
-    if (name.isEmpty || phone.length < 10 || purpose.isEmpty || _selectedHost == null) {
-      setState(() => _error = 'Name, mobile, To meet, and Purpose are required.');
+    if (name.isEmpty || !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) || purpose.isEmpty || _selectedHost == null) {
+      setState(() => _error = 'Name, valid 10-digit Indian mobile, To meet, and Purpose are required.');
       return;
     }
     if (_needsCompanyClient &&
@@ -294,6 +306,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         _hostSearchCtrl.clear();
         _selectedHost = null;
         _hosts = const [];
+        _hostSearchError = null;
       });
     } catch (e) {
       if (!mounted) return;
@@ -309,8 +322,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       setState(() => _error = 'Building-specific entry link required.');
       return;
     }
-    final code = _codeCtrl.text.trim().toUpperCase();
-    if (code.length != 6) {
+    final code = _codeCtrl.text.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
+    if (!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) {
       setState(() => _error = 'Enter the 6-character entry code from WhatsApp.');
       return;
     }
@@ -515,49 +528,82 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
                 )
               : IconButton(
                   icon: Icon(Icons.search, color: p.muted),
-                  onPressed: () => _searchHosts(_hostSearchCtrl.text),
+                  onPressed: () {
+                    final q = _hostSearchCtrl.text;
+                    if (q.trim().isEmpty) {
+                      setState(() {
+                        _hosts = const [];
+                        _hostSearchError = 'Type a name or department to search.';
+                      });
+                      return;
+                    }
+                    _searchHosts(q);
+                  },
                 ),
         ),
         onChanged: _onHostQueryChanged,
-        onSubmitted: _searchHosts,
+        onSubmitted: (v) {
+          if (v.trim().isEmpty) {
+            setState(() {
+              _hosts = const [];
+              _hostSearchError = 'Type a name or department to search.';
+            });
+            return;
+          }
+          _searchHosts(v);
+        },
       ),
       if (_hostSearchError != null) ...[
         const SizedBox(height: 6),
         Text(_hostSearchError!, style: GoogleFonts.inter(fontSize: 13, color: p.errorFg)),
+      ] else if (_selectedHost == null && _hostSearchCtrl.text.trim().isEmpty && !_searchingHosts) ...[
+        const SizedBox(height: 6),
+        Text(
+          'Type a name or department to search for your host.',
+          style: GoogleFonts.inter(fontSize: 12.5, color: p.muted),
+        ),
       ],
       const SizedBox(height: 8),
       if (_selectedHost != null)
-        Chip(
-          backgroundColor: p.chipBg,
-          label: Text(
-            _selectedHost!['fullName']?.toString() ?? 'Host',
-            style: TextStyle(color: p.text),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Chip(
+            backgroundColor: p.chipBg,
+            label: Text(
+              () {
+                final name = _selectedHost!['fullName']?.toString() ?? 'Host';
+                final dept = _selectedHost!['department']?.toString().trim() ?? '';
+                return dept.isEmpty ? name : '$name · $dept';
+              }(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: p.text),
+            ),
+            deleteIconColor: p.muted,
+            onDeleted: () => setState(() => _selectedHost = null),
           ),
-          deleteIconColor: p.muted,
-          onDeleted: () => setState(() => _selectedHost = null),
-        ),
-      ..._hosts.take(8).map((h) {
-        final selected = _selectedHost?['employeeId'] == h['employeeId'];
-        final dept = h['department']?.toString().trim();
-        return Material(
-          color: selected ? p.accent.withValues(alpha: 0.15) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          child: ListTile(
-            dense: true,
-            selected: selected,
-            title: Text(h['fullName']?.toString() ?? '', style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
-            subtitle: dept == null || dept.isEmpty
-                ? null
-                : Text(dept, style: TextStyle(color: p.muted, fontSize: 12)),
-            onTap: () => setState(() {
-              _selectedHost = h;
-              _hostSearchError = null;
-            }),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            minVerticalPadding: 8,
-          ),
-        );
-      }),
+        )
+      else if (_hostSearchCtrl.text.trim().isNotEmpty)
+        ..._hosts.take(8).map((h) {
+          final dept = h['department']?.toString().trim();
+          return Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            child: ListTile(
+              dense: true,
+              title: Text(h['fullName']?.toString() ?? '', style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+              subtitle: dept == null || dept.isEmpty
+                  ? null
+                  : Text(dept, style: TextStyle(color: p.muted, fontSize: 12)),
+              onTap: () => setState(() {
+                _selectedHost = h;
+                _hostSearchError = null;
+              }),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              minVerticalPadding: 8,
+            ),
+          );
+        }),
       const SizedBox(height: 12),
       Text('Purpose *', style: _labelStyle(p)),
       const SizedBox(height: 6),
@@ -565,6 +611,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         controller: _purposeCtrl,
         style: TextStyle(color: p.text),
         decoration: _decoration(p, 'e.g. Meeting, Delivery'),
+        onSubmitted: (_) {
+          if (!_submitting) _submitWalkIn();
+        },
       ),
       const SizedBox(height: 20),
       SizedBox(
@@ -607,6 +656,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
           LengthLimitingTextInputFormatter(6),
         ],
         decoration: _decoration(p, 'e.g. AB12CD'),
+        onSubmitted: (_) {
+          if (!_submitting) _redeemCode();
+        },
       ),
       const SizedBox(height: 20),
       SizedBox(

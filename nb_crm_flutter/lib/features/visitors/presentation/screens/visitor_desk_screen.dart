@@ -1,16 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:nb_crm_flutter/core/network/app_config.dart';
 import 'package:nb_crm_flutter/core/utils/open_url.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
@@ -23,7 +20,6 @@ import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_lookup_keys.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 import 'package:nb_crm_flutter/features/visitors/presentation/widgets/manage_buildings_sheet.dart';
-import 'package:nb_crm_flutter/features/visitors/presentation/widgets/visitor_desk_scanner_sheet.dart';
 
 /// Adaptive gold/bronze + dark/light palette matching NB-HRMS standard design language.
 class _VmsPalette {
@@ -129,7 +125,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   VisitorStats _stats = const VisitorStats();
   List<VisitorLog> _visitors = [];
   List<CourierLog> _couriers = [];
-  VisitorDeskConfig _config = const VisitorDeskConfig();
   List<EmployeeNameOption> _employees = [];
   DeskScopeInfo _deskScope = const DeskScopeInfo();
   List<VisitorBuilding> _buildings = [];
@@ -162,7 +157,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   final _memberNamesCtrl = TextEditingController();
 
   String _selectedVisitorType = 'CLIENT';
-  String _selectedPurpose = 'MEETING';
+  String _selectedPurpose = 'BUSINESS_MEETING';
   // Retained for profile autofill compatibility; not shown on minimal walk-in form.
   // ignore: unused_field, prefer_final_fields
   String _selectedMeetingLocation = 'RECEPTION_LOUNGE';
@@ -286,7 +281,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       final results = await Future.wait([
         _visitorRepo.getMyDeskScope().catchError((_) => const DeskScopeInfo(isAdmin: true)),
         _visitorRepo.listBuildings().catchError((_) => <VisitorBuilding>[]),
-        _visitorRepo.getConfig(),
         _adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
         _visitorRepo.listChannelPartners().catchError((_) => <ChannelPartnerOption>[]),
         _visitorRepo.listVisitorCps().catchError((_) => <VisitorCpOption>[]),
@@ -294,8 +288,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
       final deskScope = results[0] as DeskScopeInfo;
       final buildings = results[1] as List<VisitorBuilding>;
-      final channelPartners = results[4] as List<ChannelPartnerOption>;
-      final visitorCps = results[5] as List<VisitorCpOption>;
+      final channelPartners = results[3] as List<ChannelPartnerOption>;
+      final visitorCps = results[4] as List<VisitorCpOption>;
       VisitorBuilding? selectedB;
 
       if (deskScope.isOperator && !deskScope.isAdmin) {
@@ -313,8 +307,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         _deskScope = deskScope;
         _buildings = buildings;
         _selectedBuilding = selectedB;
-        _config = results[2] as VisitorDeskConfig;
-        _employees = (results[3] as List<EmployeeNameOption>)
+        _employees = (results[2] as List<EmployeeNameOption>)
             .where((e) =>
                 !e.fullName.toLowerCase().contains('superadmin') &&
                 e.userId.toLowerCase() != 'superadmin' &&
@@ -790,10 +783,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       _showToast('Visitor ${checkedInVisitor.visitorName} checked in successfully!');
       _resetForm();
       await _refreshData(silent: true);
-
-      if (mounted) {
-        _showBadgeDialog(checkedInVisitor);
-      }
     } catch (e) {
       if (!mounted) return;
       _showToast('Check-in failed: $e', isError: true);
@@ -825,120 +814,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       _currentlyHandledByEmployee = null;
       _isNewCp = false;
     });
-  }
-
-  void _openInAppScanner() {
-    VisitorDeskScannerSheet.show(
-      context,
-      visitorRepo: _visitorRepo,
-      buildingId: _selectedBuilding?.id,
-      onScanned: (_) => _refreshData(silent: true),
-    );
-  }
-
-  Future<void> _openScannerLinkDialog() async {
-    final p = _VmsPalette.of(context);
-    final pinCtrl = TextEditingController();
-    final labelCtrl = TextEditingController(text: _selectedBuilding?.displayName ?? 'Front Desk Scanner');
-    bool creating = false;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: p.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
-          title: Text('Open scanner link', style: GoogleFonts.inter(color: p.textPrimary, fontWeight: FontWeight.bold)),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: labelCtrl,
-                  style: TextStyle(color: p.textPrimary),
-                  decoration: _inputDecoration(p, hint: 'Label', prefixIcon: Icons.label_outline_rounded),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: pinCtrl,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  maxLength: 8,
-                  style: TextStyle(color: p.textPrimary, letterSpacing: 3),
-                  decoration: _inputDecoration(p, hint: '4–8 digit PIN', prefixIcon: Icons.lock_outline_rounded)
-                      .copyWith(counterText: ''),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Creates a PIN-protected public scanner page for another device.',
-                  style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: creating ? null : () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: p.textMuted))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-              onPressed: creating
-                  ? null
-                  : () async {
-                      final pin = pinCtrl.text.trim();
-                      if (!RegExp(r'^\d{4,8}$').hasMatch(pin)) {
-                        _showToast('PIN must be 4–8 digits', isError: true);
-                        return;
-                      }
-                      setDlg(() => creating = true);
-                      try {
-                        final link = await _visitorRepo.createScannerLink(
-                          pin: pin,
-                          label: labelCtrl.text.trim(),
-                          buildingId: _selectedBuilding?.id,
-                        );
-                        final origin = Uri.base.origin;
-                        final path = link.urlPath ?? '/visitor-scanner/${link.token}';
-                        final url = link.url?.isNotEmpty == true
-                            ? link.url!
-                            : (kIsWeb ? '$origin$path' : '${AppConfig.apiBaseUrl.replaceAll(RegExp(r"/api/?$"), "")}$path');
-                        await Clipboard.setData(ClipboardData(text: url));
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (!mounted) return;
-                        _showToast('Scanner link copied');
-                        if (kIsWeb && mounted) {
-                          final open = await showDialog<bool>(
-                            context: context,
-                            builder: (d) => AlertDialog(
-                              backgroundColor: p.card,
-                              title: Text('Open scanner page?', style: GoogleFonts.inter(color: p.textPrimary)),
-                              content: Text(url, style: GoogleFonts.inter(color: p.textMuted, fontSize: 12)),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Later')),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-                                  onPressed: () => Navigator.pop(d, true),
-                                  child: const Text('Open'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (open == true && mounted) {
-                            context.push('/visitor-scanner/${link.token}');
-                          }
-                        }
-                      } catch (e) {
-                        setDlg(() => creating = false);
-                        _showToast('$e', isError: true);
-                      }
-                    },
-              child: Text(creating ? 'Creating…' : 'Create & Copy URL'),
-            ),
-          ],
-        ),
-      ),
-    );
-    pinCtrl.dispose();
-    labelCtrl.dispose();
   }
 
   // Checkout recording retired (entry-only). Kept as a no-op guard if any legacy UI calls it.
@@ -1008,16 +883,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     return (perms: auth.permissions, role: auth.user?.role);
   }
 
-  bool get _canScan {
-    final a = _authPerms();
-    return Permissions.canDeskScan(a.perms, a.role);
-  }
-
-  bool get _canScannerLink {
-    final a = _authPerms();
-    return _deskScope.isAdmin || Permissions.canDeskScannerLink(a.perms, a.role);
-  }
-
   bool get _canBuildings {
     final a = _authPerms();
     return _deskScope.isAdmin || Permissions.canDeskBuildings(a.perms, a.role);
@@ -1053,13 +918,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   bool get _canCpTransfer {
     final a = _authPerms();
     return Permissions.canDeskCpTransfer(a.perms, a.role);
-  }
-
-  bool get _canEvacuation {
-    final a = _authPerms();
-    return Permissions.canDeskFeature(a.perms, 'DESK_EVACUATION', 'READ', a.role) ||
-        Permissions.canDeskFeature(a.perms, 'DESK_EVACUATION', 'WRITE', a.role) ||
-        Permissions.canReadVisitorDesk(a.perms, a.role);
   }
 
   void _openBuildingsSheet() {
@@ -1126,19 +984,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         icon: _showKpis ? Icons.insights_rounded : Icons.insights_outlined,
         onPressed: () => _persistKpiPref(!_showKpis),
       ),
-      if (_canScan)
-        toolbarBtn(
-          tooltip: 'Open in-app scanner',
-          icon: Icons.qr_code_scanner_rounded,
-          onPressed: _openInAppScanner,
-        ),
-      if (_canScannerLink)
-        toolbarBtn(
-          tooltip: 'Open scanner link',
-          icon: Icons.link_rounded,
-          onPressed: _openScannerLinkDialog,
-        ),
-      if (_canCheckIn || _canScannerLink)
+      if (_canCheckIn || _canPreRegister || _canManage)
         toolbarBtn(
           tooltip: 'Download this building’s entry poster QR',
           icon: Icons.qr_code_2_rounded,
@@ -1177,14 +1023,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           ],
         ),
       ),
-      if (_canEvacuation)
-        toolbarBtn(
-          tooltip: 'Evacuation Roll Call',
-          icon: Icons.warning_amber_rounded,
-          onPressed: _showEmergencyRollCallDialog,
-          color: p.red,
-          emphasize: true,
-        ),
       if (_canPreRegister)
         toolbarBtn(
           tooltip: 'Schedule visitor',
@@ -2250,9 +2088,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                             : _submitCheckIn,
                         icon: _submittingCheckIn
                             ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
-                            : const Icon(Icons.qr_code_2_rounded, size: 20),
+                            : const Icon(Icons.check_circle_outline_rounded, size: 20),
                         label: Text(
-                          _submittingCheckIn ? 'Processing…' : 'Issue Badge & Check In',
+                          _submittingCheckIn ? 'Processing…' : 'Check In',
                           style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                       ),
@@ -2476,7 +2314,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Widget _buildVisitorCard(_VmsPalette p, VisitorLog visitor) {
-    final isOverstay = visitor.isOverstay(_config.overstayThresholdHours);
     final stayMins = visitor.currentStayMinutes;
     final stayHours = stayMins ~/ 60;
     final stayRemMins = stayMins % 60;
@@ -2488,8 +2325,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         color: p.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isOverstay ? p.red.withValues(alpha: 0.6) : p.border,
-          width: isOverstay ? 1.5 : 1.0,
+          color: p.border,
+          width: 1.0,
         ),
       ),
       child: Column(
@@ -2568,7 +2405,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     const SizedBox(height: 2),
                     Text(
                       visitor.isExpected
-                          ? 'Expected: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())}'
+                          ? 'Expected: ${DateFormat(kVisitorStaffTimePattern).format((visitor.expectedAt ?? visitor.checkInTime).toLocal())}'
                           : visitor.isCheckedOut && visitor.checkOutTime != null
                               ? 'In: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())} • Out: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkOutTime!.toLocal())}'
                               : 'In: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())}',
@@ -2587,17 +2424,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isOverstay ? p.red.withValues(alpha: 0.2) : p.card,
+                  color: p.card,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isOverstay ? p.red : p.border),
+                  border: Border.all(color: p.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isOverstay ? Icons.timer_off_rounded : Icons.access_time_rounded,
+                      Icons.access_time_rounded,
                       size: 13,
-                      color: isOverstay ? p.red : p.gold,
+                      color: p.gold,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -2605,7 +2442,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       style: GoogleFonts.spaceMono(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color: isOverstay ? p.red : p.gold,
+                        color: p.gold,
                       ),
                     ),
                   ],
@@ -2633,11 +2470,41 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 icon: Icon(Icons.notifications_active_rounded, size: 18, color: p.amber),
                 onPressed: () => _notifyHost(visitor),
               ),
-              IconButton(
-                tooltip: 'Print / View Badge',
-                icon: Icon(Icons.qr_code_rounded, size: 18, color: p.gold),
-                onPressed: () => _showBadgeDialog(visitor),
-              ),
+              if (visitor.isExpected && visitor.entryCode != null && visitor.entryCode!.isNotEmpty)
+                Tooltip(
+                  message: 'Copy entry code',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: visitor.entryCode!));
+                      _showToast('Entry code ${visitor.entryCode} copied');
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: p.gold.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.gold.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            visitor.entryCode!,
+                            style: GoogleFonts.spaceMono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: p.gold,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.copy_rounded, size: 13, color: p.gold),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
           if (visitor.isExpected || _canManage) ...[
@@ -2923,211 +2790,264 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   // ── Dialog: Schedule Future Visitor (date + time + WhatsApp code) ─────────
-  void _showPreRegisterDialog() {
+  Future<void> _showPreRegisterDialog() async {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final companyCtrl = TextEditingController();
     final clientCtrl = TextEditingController();
     String visitorType = 'CLIENT';
-    String purpose = 'MEETING';
+    String purpose = 'BUSINESS_MEETING';
     EmployeeNameOption? host = _selectedHost;
     DateTime scheduledAt = DateTime.now().add(const Duration(hours: 1));
+    bool submitting = false;
+    String? dlgError;
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) {
-          final p = _VmsPalette.of(ctx);
-          final needsCc = visitorType.toUpperCase() == 'CHANNEL_PARTNER' ||
-              visitorType.toUpperCase() == 'DSA' ||
-              visitorType.toUpperCase() == 'VISITOR_CP';
-          return AlertDialog(
-            backgroundColor: p.card,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
-            title: Row(
-              children: [
-                Icon(Icons.schedule_send_rounded, color: p.gold),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text('Schedule Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 460,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('VISITOR NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                    const SizedBox(height: 6),
-                    TextField(controller: nameCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Full Name', prefixIcon: Icons.person_rounded)),
-                    const SizedBox(height: 12),
-                    Text('WHATSAPP MOBILE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                    const SizedBox(height: 6),
-                    TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: '10-digit mobile number', prefixIcon: Icons.phone_android_rounded)),
-                    const SizedBox(height: 12),
-                    Text('DATE & TIME (Asia/Kolkata) *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final d = await showDatePicker(
-                                context: ctx,
-                                initialDate: scheduledAt,
-                                firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                                lastDate: DateTime.now().add(const Duration(days: 365)),
-                              );
-                              if (d == null) return;
-                              setDlgState(() {
-                                scheduledAt = DateTime(d.year, d.month, d.day, scheduledAt.hour, scheduledAt.minute);
-                              });
-                            },
-                            icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                            label: Text(DateFormat('dd MMM yyyy').format(scheduledAt)),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            final p = _VmsPalette.of(ctx);
+            final upperType = visitorType.toUpperCase();
+            final needsCc = upperType == 'CHANNEL_PARTNER' ||
+                upperType == 'DSA' ||
+                upperType == 'VISITOR_CP' ||
+                upperType == 'CP';
+            return AlertDialog(
+              backgroundColor: p.card,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: p.border)),
+              title: Row(
+                children: [
+                  Icon(Icons.schedule_send_rounded, color: p.gold),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('Schedule Visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 460,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (dlgError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: p.red.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.red.withValues(alpha: 0.45)),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final t = await showTimePicker(
-                                context: ctx,
-                                initialTime: TimeOfDay.fromDateTime(scheduledAt),
-                              );
-                              if (t == null) return;
-                              setDlgState(() {
-                                scheduledAt = DateTime(
-                                  scheduledAt.year,
-                                  scheduledAt.month,
-                                  scheduledAt.day,
-                                  t.hour,
-                                  t.minute,
-                                );
-                              });
-                            },
-                            icon: const Icon(Icons.access_time_rounded, size: 16),
-                            label: Text(DateFormat('hh:mm a').format(scheduledAt)),
-                          ),
+                          child: Text(dlgError!, style: GoogleFonts.inter(color: p.red, fontSize: 12, fontWeight: FontWeight.w600)),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text('VISITOR TYPE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                    const SizedBox(height: 6),
-                    lookupDropdown(
-                      category: kVisitorType,
-                      label: 'Visitor Type',
-                      value: visitorType,
-                      fallback: kDefaultVisitorTypes,
-                      showLabel: false,
-                      dropdownColor: p.card,
-                      iconColor: p.gold,
-                      textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                      decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
-                      onChanged: (v) => setDlgState(() => visitorType = v),
-                    ),
-                    if (needsCc) ...[
-                      const SizedBox(height: 12),
-                      Text('COMPANY NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      Text('VISITOR NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                       const SizedBox(height: 6),
-                      TextField(controller: companyCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Company', prefixIcon: Icons.business_rounded)),
+                      TextField(controller: nameCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Full Name', prefixIcon: Icons.person_rounded)),
                       const SizedBox(height: 12),
-                      Text('CLIENT NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      Text('WHATSAPP MOBILE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                       const SizedBox(height: 6),
-                      TextField(controller: clientCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Client name', prefixIcon: Icons.handshake_outlined)),
+                      TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(10),
+                        ],
+                        style: GoogleFonts.inter(color: p.textPrimary),
+                        decoration: _inputDecoration(p, hint: '10-digit mobile number', prefixIcon: Icons.phone_android_rounded),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('DATE & TIME (Asia/Kolkata) *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final today = DateUtils.dateOnly(DateTime.now());
+                                final d = await showDatePicker(
+                                  context: ctx,
+                                  initialDate: scheduledAt.isBefore(today) ? today : scheduledAt,
+                                  firstDate: today,
+                                  lastDate: today.add(const Duration(days: 365)),
+                                );
+                                if (d == null) return;
+                                setDlgState(() {
+                                  dlgError = null;
+                                  scheduledAt = DateTime(d.year, d.month, d.day, scheduledAt.hour, scheduledAt.minute);
+                                });
+                              },
+                              icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                              label: Text(DateFormat('dd MMM yyyy').format(scheduledAt)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final t = await showTimePicker(
+                                  context: ctx,
+                                  initialTime: TimeOfDay.fromDateTime(scheduledAt),
+                                );
+                                if (t == null) return;
+                                setDlgState(() {
+                                  scheduledAt = DateTime(
+                                    scheduledAt.year,
+                                    scheduledAt.month,
+                                    scheduledAt.day,
+                                    t.hour,
+                                    t.minute,
+                                  );
+                                });
+                              },
+                              icon: const Icon(Icons.access_time_rounded, size: 16),
+                              label: Text(DateFormat('hh:mm a').format(scheduledAt)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text('VISITOR TYPE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      const SizedBox(height: 6),
+                      lookupDropdown(
+                        category: kVisitorType,
+                        label: 'Visitor Type',
+                        value: visitorType,
+                        fallback: kDefaultVisitorTypes,
+                        showLabel: false,
+                        dropdownColor: p.card,
+                        iconColor: p.gold,
+                        textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                        decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
+                        onChanged: (v) => setDlgState(() => visitorType = v),
+                      ),
+                      if (needsCc) ...[
+                        const SizedBox(height: 12),
+                        Text('COMPANY NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextField(controller: companyCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Company', prefixIcon: Icons.business_rounded)),
+                        const SizedBox(height: 12),
+                        Text('CLIENT NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                        const SizedBox(height: 6),
+                        TextField(controller: clientCtrl, style: GoogleFonts.inter(color: p.textPrimary), decoration: _inputDecoration(p, hint: 'Client name', prefixIcon: Icons.handshake_outlined)),
+                      ],
+                      const SizedBox(height: 12),
+                      Text('PURPOSE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      const SizedBox(height: 6),
+                      lookupDropdown(
+                        category: kVisitorPurpose,
+                        label: 'Purpose',
+                        value: purpose,
+                        fallback: kDefaultVisitorPurposes,
+                        showLabel: false,
+                        dropdownColor: p.card,
+                        iconColor: p.gold,
+                        textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                        decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
+                        onChanged: (v) => setDlgState(() => purpose = v),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('TO MEET *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      const SizedBox(height: 6),
+                      NbSearchableDropdown<EmployeeNameOption>(
+                        items: _employees,
+                        value: host,
+                        itemLabel: (e) => e.fullName,
+                        itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
+                        itemValue: (e) => e.userId,
+                        dropdownColor: p.surface,
+                        decoration: _inputDecoration(p, hint: 'Select Host', prefixIcon: Icons.badge_outlined),
+                        onChanged: (v) => setDlgState(() => host = v),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'A single-use entry code will be WhatsApp’d to the visitor (valid any time on the visit day, Asia/Kolkata).',
+                        style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
+                      ),
                     ],
-                    const SizedBox(height: 12),
-                    Text('PURPOSE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                    const SizedBox(height: 6),
-                    lookupDropdown(
-                      category: kVisitorPurpose,
-                      label: 'Purpose',
-                      value: purpose,
-                      fallback: kDefaultVisitorPurposes,
-                      showLabel: false,
-                      dropdownColor: p.card,
-                      iconColor: p.gold,
-                      textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                      decoration: _inputDecoration(p, hint: 'Select purpose', prefixIcon: Icons.assignment_outlined),
-                      onChanged: (v) => setDlgState(() => purpose = v),
-                    ),
-                    const SizedBox(height: 12),
-                    Text('TO MEET *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
-                    const SizedBox(height: 6),
-                    NbSearchableDropdown<EmployeeNameOption>(
-                      items: _employees,
-                      value: host,
-                      itemLabel: (e) => e.fullName,
-                      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId ?? ""}',
-                      itemValue: (e) => e.userId,
-                      dropdownColor: p.surface,
-                      decoration: _inputDecoration(p, hint: 'Select Host', prefixIcon: Icons.badge_outlined),
-                      onChanged: (v) => setDlgState(() => host = v),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'A single-use entry code will be WhatsApp’d to the visitor (valid any time on the visit day, Asia/Kolkata).',
-                      style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty || host == null || host!.employeeId == null) {
-                    _showToast('Name, phone, and To meet are required', isError: true);
-                    return;
-                  }
-                  if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {
-                    _showToast('Company and Client name required for CP / DSA', isError: true);
-                    return;
-                  }
-                  Navigator.pop(ctx);
-                  try {
-                    final created = await _visitorRepo.preRegister({
-                      'visitorName': nameCtrl.text.trim(),
-                      'phoneNumber': phoneCtrl.text.trim(),
-                      'companyName': companyCtrl.text.trim().isNotEmpty ? companyCtrl.text.trim() : null,
-                      'clientName': clientCtrl.text.trim().isNotEmpty ? clientCtrl.text.trim() : null,
-                      'visitorType': visitorType,
-                      'purpose': purpose,
-                      'hostEmployeeId': host!.employeeId,
-                      'buildingId': _selectedBuilding?.id,
-                      'buildingName': _selectedBuilding?.name,
-                      'expectedAt': scheduledAt.toUtc().toIso8601String(),
-                      'sendWhatsApp': true,
-                    });
-                    if (!mounted) return;
-                    final code = created.entryCode ?? '';
-                    _showToast(
-                      code.isNotEmpty
-                          ? 'Scheduled ${created.visitorName}. Code $code sent (or stubbed if WhatsApp not configured).'
-                          : 'Scheduled ${created.visitorName}.',
-                    );
-                    _refreshData(silent: true);
-                  } catch (e) {
-                    if (!mounted) return;
-                    _showToast('Schedule failed: $e', isError: true);
-                  }
-                },
-                child: Text('Schedule & Send Code', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+              actions: [
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.pop(ctx),
+                  child: Text('Cancel', style: GoogleFonts.inter(color: p.textMuted)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          final phoneDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                          if (nameCtrl.text.trim().isEmpty ||
+                              !RegExp(r'^[6-9]\d{9}$').hasMatch(phoneDigits) ||
+                              host == null ||
+                              host!.employeeId == null) {
+                            setDlgState(() => dlgError = 'Name, valid 10-digit Indian mobile, and To meet are required.');
+                            return;
+                          }
+                          if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {
+                            setDlgState(() => dlgError = 'Company and Client name are required for CP / DSA.');
+                            return;
+                          }
+                          if (scheduledAt.isBefore(DateTime.now().subtract(const Duration(minutes: 1)))) {
+                            setDlgState(() => dlgError = 'Please choose a scheduled date and time in the future.');
+                            return;
+                          }
+                          setDlgState(() {
+                            submitting = true;
+                            dlgError = null;
+                          });
+                          try {
+                            final created = await _visitorRepo.preRegister({
+                              'visitorName': nameCtrl.text.trim(),
+                              'phoneNumber': phoneDigits,
+                              'companyName': companyCtrl.text.trim().isNotEmpty ? companyCtrl.text.trim() : null,
+                              'clientName': clientCtrl.text.trim().isNotEmpty ? clientCtrl.text.trim() : null,
+                              'visitorType': visitorType,
+                              'purpose': purpose,
+                              'hostEmployeeId': host!.employeeId,
+                              'buildingId': _selectedBuilding?.id,
+                              'buildingName': _selectedBuilding?.name,
+                              'expectedAt': scheduledAt.toUtc().toIso8601String(),
+                              'sendWhatsApp': true,
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (!mounted) return;
+                            final code = created.entryCode ?? '';
+                            _showToast(
+                              code.isNotEmpty
+                                  ? 'Scheduled ${created.visitorName}. Code $code sent (or stubbed if WhatsApp not configured).'
+                                  : 'Scheduled ${created.visitorName}.',
+                            );
+                            _refreshData(silent: true);
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDlgState(() {
+                                submitting = false;
+                                dlgError = e.toString().replaceFirst('Exception: ', '');
+                              });
+                            }
+                          }
+                        },
+                  child: Text(submitting ? 'Scheduling…' : 'Schedule & Send Code', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      companyCtrl.dispose();
+      clientCtrl.dispose();
+    }
   }
 
   Future<void> _showEntryPosterDialog() async {
@@ -3578,63 +3498,142 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Future<void> _showRescheduleDialog(VisitorLog visitor) async {
-    DateTime scheduledAt = visitor.expectedAt?.toLocal() ?? DateTime.now().add(const Duration(hours: 1));
+    final now = DateTime.now();
+    DateTime scheduledAt = visitor.expectedAt?.toLocal() ?? now.add(const Duration(hours: 1));
+    if (scheduledAt.isBefore(now)) {
+      scheduledAt = now.add(const Duration(hours: 1));
+    }
     final p = _VmsPalette.of(context);
-    final ok = await showDialog<bool>(
+    bool saving = false;
+    String? dlgError;
+
+    await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: p.card,
           title: Text('Reschedule ${visitor.visitorName}', style: GoogleFonts.inter(color: p.textPrimary)),
-          content: Row(
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () async {
-                    final d = await showDatePicker(
-                      context: ctx,
-                      initialDate: scheduledAt,
-                      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
-                    );
-                    if (d == null) return;
-                    setDlg(() => scheduledAt = DateTime(d.year, d.month, d.day, scheduledAt.hour, scheduledAt.minute));
-                  },
-                  child: Text(DateFormat('dd MMM yyyy').format(scheduledAt)),
+              if (dlgError != null) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.red.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.red.withValues(alpha: 0.45)),
+                  ),
+                  child: Text(
+                    dlgError!,
+                    style: GoogleFonts.inter(color: p.red, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () async {
-                    final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(scheduledAt));
-                    if (t == null) return;
-                    setDlg(() => scheduledAt = DateTime(scheduledAt.year, scheduledAt.month, scheduledAt.day, t.hour, t.minute));
-                  },
-                  child: Text(DateFormat('hh:mm a').format(scheduledAt)),
-                ),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                      ),
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final today = DateUtils.dateOnly(DateTime.now());
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate: scheduledAt.isBefore(today) ? today : scheduledAt,
+                                firstDate: today,
+                                lastDate: today.add(const Duration(days: 365)),
+                              );
+                              if (d == null) return;
+                              setDlg(() {
+                                dlgError = null;
+                                scheduledAt = DateTime(d.year, d.month, d.day, scheduledAt.hour, scheduledAt.minute);
+                              });
+                            },
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(DateFormat('dd MMM yyyy').format(scheduledAt)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                      ),
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(scheduledAt));
+                              if (t == null) return;
+                              setDlg(() {
+                                dlgError = null;
+                                scheduledAt = DateTime(scheduledAt.year, scheduledAt.month, scheduledAt.day, t.hour, t.minute);
+                              });
+                            },
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(DateFormat('hh:mm a').format(scheduledAt)),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Reschedule'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (scheduledAt.isBefore(DateTime.now().subtract(const Duration(minutes: 1)))) {
+                        setDlg(() => dlgError = 'Please choose a scheduled date and time in the future.');
+                        return;
+                      }
+                      setDlg(() {
+                        saving = true;
+                        dlgError = null;
+                      });
+                      try {
+                        final updated = await _visitorRepo.rescheduleVisitor(
+                          visitor.id,
+                          expectedAt: scheduledAt.toUtc().toIso8601String(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (!mounted) return;
+                        final code = updated.entryCode ?? '';
+                        _showToast(code.isNotEmpty
+                            ? 'Rescheduled — new code $code'
+                            : 'Rescheduled — new code sent');
+                        _refreshData(silent: true);
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlg(() {
+                            saving = false;
+                            dlgError = e.toString().replaceFirst('Exception: ', '');
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: p.onGold))
+                  : const Text('Reschedule'),
             ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
-    try {
-      await _visitorRepo.rescheduleVisitor(visitor.id, expectedAt: scheduledAt.toUtc().toIso8601String());
-      _showToast('Rescheduled — new code sent');
-      _refreshData(silent: true);
-    } catch (e) {
-      _showToast('Reschedule failed: $e', isError: true);
-    }
   }
 
   Future<void> _showEditVisitorDialog(VisitorLog visitor) async {
@@ -3646,376 +3645,144 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     final remarksCtrl = TextEditingController(text: visitor.remarks ?? '');
     String visitorType = visitor.visitorType;
     final p = _VmsPalette.of(context);
+    bool saving = false;
+    String? dlgError;
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.card,
-        title: Text('Edit visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: nameCtrl, decoration: _inputDecoration(p, hint: 'Name', prefixIcon: Icons.person_rounded)),
-                const SizedBox(height: 10),
-                TextField(controller: phoneCtrl, decoration: _inputDecoration(p, hint: 'Mobile', prefixIcon: Icons.phone_android_rounded)),
-                const SizedBox(height: 10),
-                TextField(controller: companyCtrl, decoration: _inputDecoration(p, hint: 'Company', prefixIcon: Icons.business_rounded)),
-                const SizedBox(height: 10),
-                TextField(controller: clientCtrl, decoration: _inputDecoration(p, hint: 'Client name', prefixIcon: Icons.handshake_outlined)),
-                const SizedBox(height: 10),
-                TextField(controller: purposeCtrl, decoration: _inputDecoration(p, hint: 'Purpose', prefixIcon: Icons.assignment_outlined)),
-                const SizedBox(height: 10),
-                TextField(controller: remarksCtrl, decoration: _inputDecoration(p, hint: 'Remarks', prefixIcon: Icons.notes_rounded)),
-                const SizedBox(height: 10),
-                lookupDropdown(
-                  category: kVisitorType,
-                  label: 'Visitor Type',
-                  value: visitorType,
-                  fallback: kDefaultVisitorTypes,
-                  showLabel: false,
-                  dropdownColor: p.card,
-                  iconColor: p.gold,
-                  textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                  decoration: _inputDecoration(p, hint: 'Visitor type', prefixIcon: Icons.category_rounded),
-                  onChanged: (v) => visitorType = v,
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (saved != true) return;
     try {
-      await _visitorRepo.updateVisitor(visitor.id, {
-        'visitorName': nameCtrl.text.trim(),
-        'phoneNumber': phoneCtrl.text.trim(),
-        'companyName': companyCtrl.text.trim().isEmpty ? null : companyCtrl.text.trim(),
-        'clientName': clientCtrl.text.trim().isEmpty ? null : clientCtrl.text.trim(),
-        'purpose': purposeCtrl.text.trim(),
-        'remarks': remarksCtrl.text.trim().isEmpty ? null : remarksCtrl.text.trim(),
-        'visitorType': visitorType,
-      });
-      _showToast('Visitor updated');
-      _refreshData(silent: true);
-    } catch (e) {
-      _showToast('Update failed: $e', isError: true);
-    }
-  }
-
-  // ── Dialog: Printable Digital Visitor Pass ────────────────────────────────
-  void _showBadgeDialog(VisitorLog visitor) {
-    final qrData = () {
-      final link = (visitor.passLink ?? '').trim();
-      if (link.isNotEmpty) return link;
-      final token = (visitor.qrToken ?? '').trim();
-      if (token.isNotEmpty) {
-        final origin = kIsWeb ? Uri.base.origin : AppConfig.apiBaseUrl.replaceAll(RegExp(r'/api/?$'), '');
-        return '$origin/visitor-pass/$token';
-      }
-      return visitor.qrPayload;
-    }();
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final p = _VmsPalette.of(ctx);
-        // Visitor-facing badge / printed pass — no seconds.
-        final timeFmt = DateFormat(kVisitorFacingTimePattern);
-        return AlertDialog(
-          backgroundColor: Colors.transparent,
-          contentPadding: EdgeInsets.zero,
-          content: Container(
-            width: 400,
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: p.gold, width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: p.gold.withValues(alpha: 0.25),
-                  blurRadius: 25,
-                  offset: const Offset(0, 10),
-                )
-              ],
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            final upperType = visitorType.toUpperCase();
+            final needsCc = upperType == 'CHANNEL_PARTNER' ||
+                upperType == 'DSA' ||
+                upperType == 'VISITOR_CP' ||
+                upperType == 'CP';
+            return AlertDialog(
+              backgroundColor: p.card,
+              title: Text('Edit visitor', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
+              content: SizedBox(
+                width: 440,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      if (dlgError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: p.gold,
-                            borderRadius: BorderRadius.circular(6),
+                            color: p.red.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.red.withValues(alpha: 0.45)),
                           ),
-                          child: Text(
-                            kVisitorPassBrandBadge,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.cinzel(
-                              color: p.onGold,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 10,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
+                          child: Text(dlgError!, style: GoogleFonts.inter(color: p.red, fontSize: 12, fontWeight: FontWeight.w600)),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        visitor.isExpected ? 'EXPECTED PASS' : 'VISITOR PASS',
-                        style: GoogleFonts.spaceMono(
-                          color: p.gold,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 11,
-                          letterSpacing: 1.0,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    width: 168,
-                    height: 168,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: QrImageView(
-                      data: qrData,
-                      version: QrVersions.auto,
-                      backgroundColor: Colors.white,
-                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
-                      dataModuleStyle: const QrDataModuleStyle(
-                        dataModuleShape: QrDataModuleShape.square,
-                        color: Colors.black,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    visitor.passNumber ?? 'NB-VIS-0000',
-                    style: GoogleFonts.spaceMono(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      color: p.gold,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                  if (visitor.entryCode != null && visitor.entryCode!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Entry code: ${visitor.entryCode}',
-                      style: GoogleFonts.spaceMono(fontSize: 13, color: p.textPrimary, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  Divider(color: p.border, thickness: 1),
-                  const SizedBox(height: 10),
-                  Text(
-                    visitor.visitorName,
-                    style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: p.textPrimary),
-                    textAlign: TextAlign.center,
-                  ),
-                  Text(
-                    visitor.companyName ?? 'Independent Visitor',
-                    style: GoogleFonts.inter(fontSize: 13, color: p.textMuted),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Column(
-                      children: [
-                        _badgeInfoRow(p, 'Type', visitor.visitorType),
-                        const SizedBox(height: 6),
-                        _badgeInfoRow(p, 'Host', visitor.hostEmployeeName ?? 'Staff'),
-                        const SizedBox(height: 6),
-                        _badgeInfoRow(p, 'Building', visitor.buildingName ?? '—'),
-                        const SizedBox(height: 6),
-                        _badgeInfoRow(p, 'Location', visitor.meetingLocation ?? 'Reception'),
-                        const SizedBox(height: 6),
-                        _badgeInfoRow(
-                          p,
-                          'Members',
-                          '${visitor.membersCount}${visitor.memberNames != null && visitor.memberNames!.isNotEmpty ? ' • ${visitor.memberNames}' : ''}',
-                        ),
-                        const SizedBox(height: 6),
-                        _badgeInfoRow(
-                          p,
-                          visitor.isExpected ? 'Expected' : 'Time In',
-                          timeFmt.format(visitor.checkInTime.toLocal()),
-                        ),
-                        if (visitor.checkOutTime != null) ...[
-                          const SizedBox(height: 6),
-                          _badgeInfoRow(p, 'Time Out', timeFmt.format(visitor.checkOutTime!.toLocal())),
-                        ],
-                        if (visitor.referredByCpName != null) ...[
-                          const SizedBox(height: 6),
-                          _badgeInfoRow(p, 'CP', visitor.referredByCpName!),
-                        ],
-                        if (visitor.vehicleNumber != null) ...[
-                          const SizedBox(height: 6),
-                          _badgeInfoRow(p, 'Vehicle', visitor.vehicleNumber!),
-                        ],
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: p.textPrimary,
-                            side: BorderSide(color: p.border),
-                          ),
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          label: const Text('Close'),
-                        ),
+                      TextField(controller: nameCtrl, decoration: _inputDecoration(p, hint: 'Name *', prefixIcon: Icons.person_rounded)),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(10),
+                        ],
+                        decoration: _inputDecoration(p, hint: 'Mobile *', prefixIcon: Icons.phone_android_rounded),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: p.gold,
-                            foregroundColor: p.onGold,
-                          ),
-                          onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: qrData));
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            _showToast('Pass QR link copied');
-                          },
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          label: const Text('Copy QR Link', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: companyCtrl,
+                        decoration: _inputDecoration(p, hint: needsCc ? 'Company *' : 'Company', prefixIcon: Icons.business_rounded),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: clientCtrl,
+                        decoration: _inputDecoration(p, hint: needsCc ? 'Client name *' : 'Client name', prefixIcon: Icons.handshake_outlined),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(controller: purposeCtrl, decoration: _inputDecoration(p, hint: 'Purpose *', prefixIcon: Icons.assignment_outlined)),
+                      const SizedBox(height: 10),
+                      TextField(controller: remarksCtrl, decoration: _inputDecoration(p, hint: 'Remarks', prefixIcon: Icons.notes_rounded)),
+                      const SizedBox(height: 10),
+                      lookupDropdown(
+                        category: kVisitorType,
+                        label: 'Visitor Type',
+                        value: visitorType,
+                        fallback: kDefaultVisitorTypes,
+                        showLabel: false,
+                        dropdownColor: p.card,
+                        iconColor: p.gold,
+                        textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                        decoration: _inputDecoration(p, hint: 'Visitor type', prefixIcon: Icons.category_rounded),
+                        onChanged: (v) => setDlgState(() => visitorType = v),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _badgeInfoRow(_VmsPalette p, String label, String value) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(width: 78, child: Text(label, style: GoogleFonts.inter(fontSize: 12, color: p.textMuted))),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── Dialog: Emergency Evacuation Roll Call ─────────────────────────────────
-  void _showEmergencyRollCallDialog() {
-    final inside = _visitors.where((v) => v.isCheckedIn).toList();
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final p = _VmsPalette.of(ctx);
-        final rollBg = p.isDark ? const Color(0xFF1E1010) : const Color(0xFFFEF2F2);
-        final rollDivider = p.isDark ? const Color(0xFF3E1C1C) : const Color(0xFFFECACA);
-        return AlertDialog(
-          backgroundColor: rollBg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: p.red, width: 1.5),
-          ),
-          title: Row(
-            children: [
-              Icon(Icons.emergency_rounded, color: p.red, size: 28),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('EMERGENCY EVACUATION ROLL CALL', style: GoogleFonts.inter(fontWeight: FontWeight.w900, color: p.textPrimary, fontSize: 16)),
-                    Text('Live safety ledger of all ${inside.length} visitors inside', style: GoogleFonts.inter(color: p.red, fontSize: 12)),
-                  ],
                 ),
               ),
-            ],
-          ),
-          content: SizedBox(
-            width: 550,
-            height: 400,
-            child: inside.isEmpty
-                ? Center(child: Text('Building Clear: Zero external visitors currently logged inside', style: GoogleFonts.inter(color: p.textMuted)))
-                : ListView.separated(
-                    itemCount: inside.length,
-                    separatorBuilder: (_, __) => Divider(color: rollDivider, height: 1),
-                    itemBuilder: (ctx, i) {
-                      final v = inside[i];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        leading: CircleAvatar(
-                          backgroundColor: p.red.withValues(alpha: 0.2),
-                          child: Text('${i + 1}', style: TextStyle(color: p.red, fontWeight: FontWeight.bold)),
-                        ),
-                        title: Text(v.visitorName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: p.textPrimary)),
-                        subtitle: Text('${v.phoneNumber} • Host: ${v.hostEmployeeName ?? "Staff"} • Loc: ${v.meetingLocation ?? "Reception"}', style: TextStyle(color: p.textMuted, fontSize: 12)),
-                        trailing: Text(
-                          'In: ${DateFormat(kVisitorStaffTimePattern).format(v.checkInTime.toLocal())}',
-                          style: GoogleFonts.spaceMono(color: p.amber, fontWeight: FontWeight.bold),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('Dismiss', style: TextStyle(color: p.textMuted)),
-            ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: p.red, foregroundColor: Colors.white),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _showToast('Evacuation roll call exported to Safety Officers');
-              },
-              icon: const Icon(Icons.share_rounded, size: 16),
-              label: const Text('Export Safety Manifest', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
-    );
+              actions: [
+                TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final phoneDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                          if (nameCtrl.text.trim().isEmpty ||
+                              !RegExp(r'^[6-9]\d{9}$').hasMatch(phoneDigits) ||
+                              purposeCtrl.text.trim().isEmpty) {
+                            setDlgState(() => dlgError = 'Name, valid 10-digit Indian mobile, and Purpose are required.');
+                            return;
+                          }
+                          if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {
+                            setDlgState(() => dlgError = 'Company and Client name are required for CP / DSA.');
+                            return;
+                          }
+                          setDlgState(() {
+                            saving = true;
+                            dlgError = null;
+                          });
+                          try {
+                            await _visitorRepo.updateVisitor(visitor.id, {
+                              'visitorName': nameCtrl.text.trim(),
+                              'phoneNumber': phoneDigits,
+                              'companyName': companyCtrl.text.trim().isEmpty ? null : companyCtrl.text.trim(),
+                              'clientName': clientCtrl.text.trim().isEmpty ? null : clientCtrl.text.trim(),
+                              'purpose': purposeCtrl.text.trim(),
+                              'remarks': remarksCtrl.text.trim().isEmpty ? null : remarksCtrl.text.trim(),
+                              'visitorType': visitorType,
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (mounted) {
+                              _showToast('Visitor updated');
+                              _refreshData(silent: true);
+                            }
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDlgState(() {
+                                saving = false;
+                                dlgError = e.toString().replaceFirst('Exception: ', '');
+                              });
+                            }
+                          }
+                        },
+                  child: Text(saving ? 'Saving…' : 'Save'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      companyCtrl.dispose();
+      clientCtrl.dispose();
+      purposeCtrl.dispose();
+      remarksCtrl.dispose();
+    }
   }
 
   InputDecoration _inputDecoration(_VmsPalette p, {required String hint, required IconData prefixIcon}) {

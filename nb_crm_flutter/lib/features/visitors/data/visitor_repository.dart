@@ -1,9 +1,11 @@
-import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_envelope.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/network/transport_crypto.dart';
 import '../domain/visitor_models.dart';
 
 class VisitorRepository {
@@ -162,127 +164,6 @@ class VisitorRepository {
     );
   }
 
-  Future<VisitorScanResult> scan({String? qrToken, String? entryCode, String? code, String? buildingId}) async {
-    return _dio.postEnvelope<VisitorScanResult>(
-      'visitors/scan',
-      data: {
-        if (code != null && code.isNotEmpty) 'code': code,
-        if (qrToken != null && qrToken.isNotEmpty) 'qrToken': qrToken,
-        if (entryCode != null && entryCode.isNotEmpty) 'entryCode': entryCode,
-        if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
-      },
-      parse: (raw) {
-        if (raw is! Map) throw const FormatException('Invalid scan response');
-        return VisitorScanResult.fromJson(Map<String, dynamic>.from(raw));
-      },
-    );
-  }
-
-  Future<Map<String, dynamic>> getPass(String qrToken) async {
-    return _dio.getEnvelope<Map<String, dynamic>>(
-      'visitors/pass/$qrToken',
-      parse: (raw) {
-        if (raw is Map) return Map<String, dynamic>.from(raw);
-        return <String, dynamic>{};
-      },
-    );
-  }
-
-  Future<List<VisitorScannerLink>> listScannerLinks({String? buildingId, bool includeRevoked = false}) async {
-    return _dio.getEnvelope<List<VisitorScannerLink>>(
-      'visitors/scanner-links',
-      queryParameters: {
-        if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
-        if (includeRevoked) 'includeRevoked': 'true',
-      },
-      parse: (raw) {
-        if (raw is! List) return const <VisitorScannerLink>[];
-        return raw
-            .map((e) => VisitorScannerLink.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList();
-      },
-    );
-  }
-
-  Future<VisitorScannerLink> createScannerLink({
-    required String pin,
-    String? label,
-    String? buildingId,
-  }) async {
-    return _dio.postEnvelope<VisitorScannerLink>(
-      'visitors/scanner-links',
-      data: {
-        'pin': pin,
-        if (label != null && label.isNotEmpty) 'label': label,
-        if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
-      },
-      parse: (raw) {
-        if (raw is! Map) throw const FormatException('Invalid scanner link response');
-        return VisitorScannerLink.fromJson(Map<String, dynamic>.from(raw));
-      },
-    );
-  }
-
-  Future<VisitorScannerLink> revokeScannerLink(String id) async {
-    return _dio.deleteEnvelope<VisitorScannerLink>(
-      'visitors/scanner-links/$id',
-      parse: (raw) {
-        if (raw is! Map) throw const FormatException('Invalid scanner link response');
-        return VisitorScannerLink.fromJson(Map<String, dynamic>.from(raw));
-      },
-    );
-  }
-
-  // ── Public scanner (no auth) ───────────────────────────────────────────────
-
-  Future<Map<String, dynamic>> getPublicScannerMeta(String token) async {
-    return _dio.getEnvelope<Map<String, dynamic>>(
-      'visitors/public/scanner/$token',
-      parse: (raw) {
-        if (raw is Map) return Map<String, dynamic>.from(raw);
-        return <String, dynamic>{};
-      },
-    );
-  }
-
-  Future<Map<String, dynamic>> unlockPublicScanner(String token, String pin) async {
-    return _dio.postEnvelope<Map<String, dynamic>>(
-      'visitors/public/scanner/$token/unlock',
-      data: {'pin': pin},
-      parse: (raw) {
-        if (raw is Map) return Map<String, dynamic>.from(raw);
-        return <String, dynamic>{};
-      },
-    );
-  }
-
-  Future<VisitorScanResult> publicSessionScan({
-    required String sessionToken,
-    required String code,
-  }) async {
-    return _dio.postEnvelope<VisitorScanResult>(
-      'visitors/public/scanner/session/scan',
-      data: {
-        'sessionToken': sessionToken,
-        'code': code,
-      },
-      parse: (raw) {
-        if (raw is! Map) throw const FormatException('Invalid scan response');
-        return VisitorScanResult.fromJson(Map<String, dynamic>.from(raw));
-      },
-    );
-  }
-
-  Future<Map<String, dynamic>> getPublicPass(String qrToken) async {
-    return _dio.getEnvelope<Map<String, dynamic>>(
-      'visitors/public/pass/$qrToken',
-      parse: (raw) {
-        if (raw is Map) return Map<String, dynamic>.from(raw);
-        return <String, dynamic>{};
-      },
-    );
-  }
-
   Future<Map<String, dynamic>> getPublicEntryMeta({required String buildingId}) async {
     final id = buildingId.trim();
     if (id.isEmpty) {
@@ -369,19 +250,38 @@ class VisitorRepository {
     if (id.isEmpty) {
       throw ArgumentError('buildingId is required to download a building entry poster');
     }
-    final response = await _dio.dio.get<List<int>>(
-      'visitors/entry-poster/download',
-      queryParameters: {
-        'buildingId': id,
-        'size': size,
-        'format': format,
-        if (size.toUpperCase() == 'CUSTOM' && width != null) 'width': width,
-        if (size.toUpperCase() == 'CUSTOM' && height != null) 'height': height,
-        if (size.toUpperCase() == 'CUSTOM') 'unit': unit,
-      },
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return Uint8List.fromList(response.data ?? const []);
+    try {
+      final response = await _dio.dio.get<List<int>>(
+        'visitors/entry-poster/download',
+        queryParameters: {
+          'buildingId': id,
+          'size': size,
+          'format': format,
+          if (size.toUpperCase() == 'CUSTOM' && width != null) 'width': width,
+          if (size.toUpperCase() == 'CUSTOM' && height != null) 'height': height,
+          if (size.toUpperCase() == 'CUSTOM') 'unit': unit,
+        },
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(response.data ?? const []);
+    } on DioException catch (e) {
+      final raw = e.response?.data;
+      if (raw is List<int>) {
+        try {
+          final decoded = jsonDecode(utf8.decode(raw));
+          final unwrapped = await unwrapTransportBody(decoded);
+          if (unwrapped is Map) {
+            final msg = unwrapped['error']?.toString() ?? unwrapped['message']?.toString();
+            if (msg != null && msg.isNotEmpty) {
+              throw ApiException(msg, statusCode: e.response?.statusCode);
+            }
+          }
+        } catch (inner) {
+          if (inner is ApiException) rethrow;
+        }
+      }
+      throw ApiException(e.message ?? 'Failed to download poster', statusCode: e.response?.statusCode);
+    }
   }
 
   Future<VisitorLog> updateVisitor(String id, Map<String, dynamic> data) async {

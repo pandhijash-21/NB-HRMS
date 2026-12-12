@@ -177,15 +177,6 @@ class VisitorLog {
 
   bool get isCpCustomer => visitorType.toUpperCase() == 'CP_CUSTOMER';
 
-  /// Prefer public pass URL; fall back to raw token for QR payload.
-  String get qrPayload {
-    final link = (passLink ?? '').trim();
-    if (link.isNotEmpty) return link;
-    final token = (qrToken ?? '').trim();
-    if (token.isNotEmpty) return token;
-    return passNumber ?? id;
-  }
-
   int get currentStayMinutes {
     if (checkOutTime != null && durationMinutes != null) {
       return durationMinutes!;
@@ -221,44 +212,6 @@ class VisitorScanResult {
 
   bool get isCheckedIn => action == 'CHECKED_IN' || action.contains('CHECK_IN') || action.contains('CHECKIN');
   bool get isCheckedOut => action == 'CHECKED_OUT' || action.contains('CHECK_OUT') || action.contains('CHECKOUT');
-}
-
-class VisitorScannerLink {
-  final String id;
-  final String token;
-  final String? label;
-  final String? buildingId;
-  final String? url;
-  final String? urlPath;
-  final bool isActive;
-  final DateTime? createdAt;
-  final DateTime? revokedAt;
-
-  const VisitorScannerLink({
-    required this.id,
-    required this.token,
-    this.label,
-    this.buildingId,
-    this.url,
-    this.urlPath,
-    this.isActive = true,
-    this.createdAt,
-    this.revokedAt,
-  });
-
-  factory VisitorScannerLink.fromJson(Map<String, dynamic> json) {
-    return VisitorScannerLink(
-      id: json['id']?.toString() ?? '',
-      token: json['token']?.toString() ?? '',
-      label: json['label']?.toString(),
-      buildingId: json['buildingId']?.toString() ?? json['building_id']?.toString(),
-      url: json['url']?.toString(),
-      urlPath: json['urlPath']?.toString() ?? json['url_path']?.toString(),
-      isActive: json['isActive'] ?? json['is_active'] ?? true,
-      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
-      revokedAt: json['revokedAt'] != null ? DateTime.tryParse(json['revokedAt'].toString()) : null,
-    );
-  }
 }
 
 class VisitorCpOption {

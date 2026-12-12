@@ -10,12 +10,9 @@ const DESK_FEATURE_KEYS = [
   'DESK_CHECKIN',
   'DESK_CHECKOUT',
   'DESK_PREREGISTER',
-  'DESK_SCANNER',
-  'DESK_SCANNER_LINK',
   'DESK_BUILDINGS',
   'DESK_CP_TRANSFER',
   'DESK_COURIER',
-  'DESK_EVACUATION',
   'DESK_MEMBERS',
   'DESK_MANAGE',
 ] as const;
@@ -77,55 +74,19 @@ function sendScanError(res: Response, e: unknown) {
   }
 }
 
-// ── Public (no auth): visitor pass page + open scanner device ──────────────
+// ── Public (no auth): visitor self check-in form ───────────────────────────
+
+function clientRateKey(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  const firstFwd = typeof fwd === 'string'
+    ? fwd.split(',')[0].trim()
+    : Array.isArray(fwd) && typeof fwd[0] === 'string'
+      ? fwd[0].split(',')[0].trim()
+      : '';
+  return firstFwd || String(req.ip || req.socket?.remoteAddress || '').trim() || 'unknown';
+}
 
 export const visitorPublicRouter = Router();
-
-visitorPublicRouter.get('/pass/:qrToken', async (req: Request, res: Response) => {
-  try {
-    const qrToken = paramId(req, 'qrToken');
-    const pass = await visitorService.publicPass(qrToken);
-    if (!pass) return res.status(404).json(fail('Visitor pass not found'));
-    return res.json(ok(pass));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to load visitor pass'));
-  }
-});
-
-visitorPublicRouter.get('/scanner/:token', async (req: Request, res: Response) => {
-  try {
-    const meta = await visitorService.getScannerLinkPublic(paramId(req, 'token'));
-    if (!meta) return res.status(404).json(fail('Scanner link not found or revoked'));
-    return res.json(ok(meta));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to load scanner link'));
-  }
-});
-
-visitorPublicRouter.post('/scanner/:token/unlock', async (req: Request, res: Response) => {
-  try {
-    const session = await visitorService.unlockScannerSession(paramId(req, 'token'), req.body?.pin);
-    return res.json(ok(session));
-  } catch (e: any) {
-    return sendScanError(res, e);
-  }
-});
-
-visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Response) => {
-  try {
-    const sessionToken =
-      req.body?.sessionToken ||
-      req.body?.session ||
-      (typeof req.headers['x-scanner-session'] === 'string' ? req.headers['x-scanner-session'] : '');
-    const code = req.body?.code || req.body?.token || req.body?.entryCode || '';
-    if (!sessionToken) return res.status(400).json(fail('sessionToken is required'));
-    if (!code) return res.status(400).json(fail('Scan code is required'));
-    const result = await visitorService.scanWithSession(sessionToken, code);
-    return res.json(ok(result));
-  } catch (e: any) {
-    return sendScanError(res, e);
-  }
-});
 
 /** Lifetime public self check-in form — building-specific only (`/visitor-entry/:buildingId`). */
 visitorPublicRouter.get('/entry/meta', async (_req: Request, res: Response) => {
@@ -147,10 +108,7 @@ visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
   try {
     const buildingId = String(req.query.buildingId || '').trim();
     if (!buildingId) return res.status(400).json(fail('buildingId is required'));
-    const rateKey =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0]
-        : req.ip) || 'unknown';
+    const rateKey = clientRateKey(req);
     const hosts = await visitorService.searchPublicHosts({
       query: req.query.q as string | undefined,
       limit: Number(req.query.limit) || 20,
@@ -165,10 +123,7 @@ visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
 
 visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) => {
   try {
-    const rateKey =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0]
-        : req.ip) || 'unknown';
+    const rateKey = clientRateKey(req);
     const visitor = await visitorService.publicSelfCheckIn(
       {
         visitorName: req.body?.visitorName || req.body?.name,
@@ -192,10 +147,7 @@ visitorPublicRouter.post('/entry/redeem-code', async (req: Request, res: Respons
   try {
     const buildingId = String(req.body?.buildingId || '').trim();
     if (!buildingId) return res.status(400).json(fail('buildingId is required'));
-    const rateKey =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0]
-        : req.ip) || 'unknown';
+    const rateKey = clientRateKey(req);
     const result = await visitorService.redeemEntryCode(req.body?.code || req.body?.entryCode, {
       buildingId,
       rateKey,
@@ -296,52 +248,6 @@ visitorRouter.delete(
     return res.json(ok(building));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to delete building'));
-  }
-});
-
-// ── Scanner links (admin / desk) ───────────────────────────────────────────
-
-visitorRouter.get(
-  '/scanner-links',
-  requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'READ'),
-  async (req: Request, res: Response) => {
-  try {
-    const buildingId = req.query.buildingId as string | undefined;
-    const includeRevoked = String(req.query.includeRevoked || '') === 'true';
-    const links = await visitorService.listScannerLinks({ buildingId, includeRevoked });
-    return res.json(ok(links));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to list scanner links'));
-  }
-});
-
-visitorRouter.post(
-  '/scanner-links',
-  requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'WRITE'),
-  async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).user;
-    const link = await visitorService.createScannerLink({
-      pin: req.body?.pin,
-      label: req.body?.label,
-      buildingId: req.body?.buildingId,
-      createdBy: user?.id || user?.username,
-    });
-    return res.status(201).json(ok(link));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to create scanner link'));
-  }
-});
-
-visitorRouter.delete(
-  '/scanner-links/:id',
-  requireFeatureOrParent('DESK_SCANNER_LINK', 'VISITOR_DESK', 'WRITE'),
-  async (req: Request, res: Response) => {
-  try {
-    const link = await visitorService.revokeScannerLink(paramId(req));
-    return res.json(ok(link));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to revoke scanner link'));
   }
 });
 
@@ -449,27 +355,10 @@ visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
   }
 });
 
-/** Desk / authenticated QR scan: EXPECTED → check-in only (entry-only). */
-visitorRouter.post(
-  '/scan',
-  requireFeatureOrParent(['DESK_SCANNER', 'DESK_CHECKIN'], 'VISITOR_DESK', 'WRITE'),
-  async (req: Request, res: Response) => {
-  try {
-    const code = req.body?.code || req.body?.token || req.body?.entryCode || req.body?.qrToken || '';
-    if (!code) return res.status(400).json(fail('Scan code is required'));
-    const scope = await resolveBuildingScope(req);
-    const buildingId = req.body?.buildingId || scope.effectiveBuildingId;
-    const result = await visitorService.scan(code, { via: 'QR_DESK', buildingId });
-    return res.json(ok(result));
-  } catch (e: any) {
-    return sendScanError(res, e);
-  }
-});
-
 /** Lifetime building-specific poster QR URL (never expires; one poster per building). */
 visitorRouter.get(
   '/entry-poster',
-  requireFeatureOrParent(['DESK_SCANNER_LINK', 'DESK_CHECKIN', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
+  requireFeatureOrParent(['DESK_CHECKIN', 'DESK_PREREGISTER', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
   async (req: Request, res: Response) => {
   try {
     const scope = await resolveBuildingScope(req);
@@ -525,7 +414,7 @@ visitorRouter.get(
 /** Download printable poster art (PNG @ 300 DPI or vector PDF) for one building + size. */
 visitorRouter.get(
   '/entry-poster/download',
-  requireFeatureOrParent(['DESK_SCANNER_LINK', 'DESK_CHECKIN', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
+  requireFeatureOrParent(['DESK_CHECKIN', 'DESK_PREREGISTER', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const scope = await resolveBuildingScope(req);
@@ -570,16 +459,6 @@ visitorRouter.get(
     }
   },
 );
-
-visitorRouter.get('/pass/:qrToken', async (req: Request, res: Response) => {
-  try {
-    const pass = await visitorService.publicPass(paramId(req, 'qrToken'));
-    if (!pass) return res.status(404).json(fail('Visitor pass not found'));
-    return res.json(ok(pass));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to load visitor pass'));
-  }
-});
 
 visitorRouter.post(
   '/check-in',

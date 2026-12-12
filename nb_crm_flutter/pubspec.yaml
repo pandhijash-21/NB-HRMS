@@ -62,7 +62,6 @@ dependencies:
   in_app_update_flutter: 4.0.0
   home_widget: ^0.7.0
   qr_flutter: ^4.1.0
-  mobile_scanner: ^7.5.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

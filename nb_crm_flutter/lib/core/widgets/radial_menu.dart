@@ -122,11 +122,20 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
   }
 
   Widget _buildItem(RadialMenuItem item, int index, int total, BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
     final bool isMulti = total >= 4;
-    // Larger radius + wider arc so module chips are not cramped.
-    final double distance = isMulti ? 220.0 : 175.0;
-    final double startAngle = isMulti ? (pi - 0.02) : (pi + 0.12);
-    final double endAngle = isMulti ? (1.55 * pi) : (1.52 * pi);
+    final double targetDistance = total >= 5
+        ? 230.0
+        : isMulti
+            ? 205.0
+            : (total == 3 ? 175.0 : 155.0);
+    // Keep arc inside available viewport space even on compact widths/heights.
+    final double maxSafeDistance = min(screen.width - 96.0, screen.height - 165.0).clamp(120.0, targetDistance);
+    final double distance = min(targetDistance, maxSafeDistance);
+    // Strictly keep angles within [pi, 1.5 * pi] (left to straight-up above FAB)
+    // so items never drift right of the FAB or clip off the right screen edge.
+    final double startAngle = total >= 4 ? pi : (total == 3 ? pi + 0.06 : pi + 0.14);
+    final double endAngle = total >= 4 ? (1.5 * pi) : (total == 3 ? 1.47 * pi : 1.42 * pi);
     final double angle = total > 1
         ? startAngle + (endAngle - startAngle) * (index / (total - 1))
         : (startAngle + endAngle) / 2;
@@ -139,12 +148,15 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
         final double y = sin(angle) * distance * animValue;
 
         return Positioned(
-          right: 24 - x,
-          bottom: 110 - y,
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.center,
-            children: [
+          // Concentric with main 58x58 FAB at (right: 20, bottom: 95) -> center (49, 124).
+          right: 22 - x,
+          bottom: 97 - y,
+          child: IgnorePointer(
+            ignoring: !_isOpen,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
               Transform.scale(
                 scale: _controller.value,
                 child: Opacity(
@@ -195,7 +207,7 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
               ),
               if (item.label.isNotEmpty)
                 Positioned(
-                  top: 54,
+                  top: 58,
                   child: Transform.scale(
                     scale: _controller.value,
                     child: Opacity(
@@ -237,7 +249,8 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
         );
       },

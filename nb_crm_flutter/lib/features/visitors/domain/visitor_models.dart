@@ -8,7 +8,7 @@ const String kVisitorStaffTimePattern = 'hh:mm:ss a';
 /// Visitor-facing pass / public pages / messages (no seconds).
 const String kVisitorFacingTimePattern = 'hh:mm a';
 
-const String kVisitorBuildingRequiredMessage = 'Add a building before checking in/out';
+const String kVisitorBuildingRequiredMessage = 'Add a building before checking in';
 
 bool visitorHasBuildingAssigned({String? buildingId, String? buildingName}) {
   final id = buildingId?.trim() ?? '';
@@ -27,6 +27,7 @@ class VisitorLog {
   final String phoneNumber;
   final String? email;
   final String? companyName;
+  final String? clientName;
   final String? photoUrl;
   final String? govIdType;
   final String? govIdNumber;
@@ -71,6 +72,7 @@ class VisitorLog {
     required this.phoneNumber,
     this.email,
     this.companyName,
+    this.clientName,
     this.photoUrl,
     this.govIdType,
     this.govIdNumber,
@@ -117,6 +119,7 @@ class VisitorLog {
       phoneNumber: json['phoneNumber']?.toString() ?? json['phone_number']?.toString() ?? '',
       email: json['email']?.toString(),
       companyName: json['companyName']?.toString() ?? json['company_name']?.toString(),
+      clientName: json['clientName']?.toString() ?? json['client_name']?.toString(),
       photoUrl: json['photoUrl']?.toString() ?? json['photo_url']?.toString(),
       govIdType: json['govIdType']?.toString() ?? json['gov_id_type']?.toString(),
       govIdNumber: json['govIdNumber']?.toString() ?? json['gov_id_number']?.toString(),

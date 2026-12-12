@@ -17,6 +17,7 @@ const DESK_FEATURE_KEYS = [
   'DESK_COURIER',
   'DESK_EVACUATION',
   'DESK_MEMBERS',
+  'DESK_MANAGE',
 ] as const;
 
 function deskAction(req: Request): PermissionAction {
@@ -88,6 +89,80 @@ visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Resp
     if (!sessionToken) return res.status(400).json(fail('sessionToken is required'));
     if (!code) return res.status(400).json(fail('Scan code is required'));
     const result = await visitorService.scanWithSession(sessionToken, code);
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+/** Lifetime public self check-in form — building-specific only (`/visitor-entry/:buildingId`). */
+visitorPublicRouter.get('/entry/meta', async (_req: Request, res: Response) => {
+  return res.status(400).json(
+    fail('A building-specific entry link is required. Use /api/visitors/public/entry/meta/:buildingId'),
+  );
+});
+
+visitorPublicRouter.get('/entry/meta/:buildingId', async (req: Request, res: Response) => {
+  try {
+    const meta = await visitorService.getPublicEntryMeta(paramId(req, 'buildingId'));
+    return res.json(ok(meta));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
+  try {
+    const buildingId = String(req.query.buildingId || '').trim();
+    if (!buildingId) return res.status(400).json(fail('buildingId is required'));
+    const hosts = await visitorService.searchPublicHosts({
+      query: req.query.q as string | undefined,
+      limit: Number(req.query.limit) || 20,
+      buildingId,
+    });
+    return res.json(ok(hosts));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) => {
+  try {
+    const rateKey =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]
+        : req.ip) || 'unknown';
+    const visitor = await visitorService.publicSelfCheckIn(
+      {
+        visitorName: req.body?.visitorName || req.body?.name,
+        phoneNumber: req.body?.phoneNumber || req.body?.phone || req.body?.mobile,
+        hostEmployeeId: Number(req.body?.hostEmployeeId || req.body?.toMeetEmployeeId),
+        purpose: req.body?.purpose,
+        visitorType: req.body?.visitorType,
+        companyName: req.body?.companyName || req.body?.company,
+        clientName: req.body?.clientName || req.body?.client,
+        buildingId: req.body?.buildingId,
+      },
+      rateKey,
+    );
+    return res.status(201).json(ok(visitor));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+visitorPublicRouter.post('/entry/redeem-code', async (req: Request, res: Response) => {
+  try {
+    const buildingId = String(req.body?.buildingId || '').trim();
+    if (!buildingId) return res.status(400).json(fail('buildingId is required'));
+    const rateKey =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]
+        : req.ip) || 'unknown';
+    const result = await visitorService.redeemEntryCode(req.body?.code || req.body?.entryCode, {
+      buildingId,
+      rateKey,
+    });
     return res.json(ok(result));
   } catch (e: any) {
     return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
@@ -337,10 +412,10 @@ visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
   }
 });
 
-/** Desk / authenticated QR scan: EXPECTED → check-in, CHECKED_IN → check-out */
+/** Desk / authenticated QR scan: EXPECTED → check-in only (entry-only). */
 visitorRouter.post(
   '/scan',
-  requireFeatureOrParent(['DESK_SCANNER', 'DESK_CHECKIN', 'DESK_CHECKOUT'], 'VISITOR_DESK', 'WRITE'),
+  requireFeatureOrParent(['DESK_SCANNER', 'DESK_CHECKIN'], 'VISITOR_DESK', 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const code = req.body?.code || req.body?.token || req.body?.entryCode || req.body?.qrToken || '';
@@ -353,6 +428,111 @@ visitorRouter.post(
     return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
   }
 });
+
+/** Lifetime building-specific poster QR URL (never expires; one poster per building). */
+visitorRouter.get(
+  '/entry-poster',
+  requireFeatureOrParent(['DESK_SCANNER_LINK', 'DESK_CHECKIN', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
+  async (req: Request, res: Response) => {
+  try {
+    const scope = await resolveBuildingScope(req);
+    const buildingId = (req.query.buildingId as string | undefined) || scope.effectiveBuildingId;
+    if (!buildingId) {
+      return res.status(400).json(fail('Select a building to download that building’s entry poster QR'));
+    }
+    const meta = await visitorService.getPublicEntryMeta(buildingId);
+    const {
+      POSTER_SIZE_LIST,
+      POSTER_TITLE,
+      POSTER_BRAND,
+      POSTER_DIM_MIN_MM,
+      POSTER_DIM_MAX_MM,
+      POSTER_PRINT_DPI,
+    } = await import('./visitorPoster');
+    return res.json(ok({
+      ...meta,
+      neverExpires: true,
+      buildingScoped: true,
+      posterTitle: POSTER_TITLE,
+      posterArt: {
+        title: POSTER_TITLE,
+        elements: ['title', 'qrWhitePanel', 'nbLogo'],
+        omitFromArt: ['url', 'buildingName'],
+        brand: POSTER_BRAND,
+      },
+      sizes: POSTER_SIZE_LIST.map((s) => ({
+        id: s.id,
+        label: s.label,
+        widthMm: s.widthMm,
+        heightMm: s.heightMm,
+      })),
+      customSize: {
+        enabled: true,
+        units: ['mm', 'cm', 'inch'],
+        minMm: POSTER_DIM_MIN_MM,
+        maxMm: POSTER_DIM_MAX_MM,
+        dpi: POSTER_PRINT_DPI,
+      },
+      formats: [
+        { id: 'png', label: `High-resolution PNG (${POSTER_PRINT_DPI} DPI)` },
+        { id: 'pdf', label: 'Vector PDF (exact physical size)' },
+      ],
+      downloadHint:
+        'Printable art is title + QR + NB logo only on a charcoal/gold frame. Use presets or custom width/height (mm|cm|inch).',
+    }));
+  } catch (e: any) {
+    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+  }
+});
+
+/** Download printable poster art (PNG @ 300 DPI or vector PDF) for one building + size. */
+visitorRouter.get(
+  '/entry-poster/download',
+  requireFeatureOrParent(['DESK_SCANNER_LINK', 'DESK_CHECKIN', 'DESK_MANAGE'], 'VISITOR_DESK', 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const scope = await resolveBuildingScope(req);
+      const buildingId = (req.query.buildingId as string | undefined) || scope.effectiveBuildingId;
+      if (!buildingId) {
+        return res.status(400).json(fail('Select a building to download that building’s entry poster'));
+      }
+      const formatRaw = String(req.query.format || 'pdf').trim().toLowerCase();
+      if (formatRaw !== 'pdf' && formatRaw !== 'png') {
+        return res.status(400).json(fail('format must be png or pdf'));
+      }
+      const {
+        resolvePosterSize,
+        posterFilename,
+        renderVisitorPosterPdf,
+        renderVisitorPosterPng,
+      } = await import('./visitorPoster');
+      const size = resolvePosterSize({
+        size: req.query.size as string | undefined,
+        width: req.query.width as string | undefined,
+        height: req.query.height as string | undefined,
+        unit: req.query.unit as string | undefined,
+      });
+      const meta = await visitorService.getPublicEntryMeta(buildingId);
+      const entryUrl = String(meta.entryUrl || '');
+      if (!entryUrl.includes(`/visitor-entry/${buildingId}`)) {
+        return res.status(500).json(fail('Invalid building-specific entry URL'));
+      }
+      const filename = posterFilename({ buildingId, size, format: formatRaw });
+      if (formatRaw === 'png') {
+        const buf = await renderVisitorPosterPng({ entryUrl, size });
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.send(buf);
+      }
+      const buf = await renderVisitorPosterPdf({ entryUrl, size });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      return res.send(buf);
+    } catch (e: any) {
+      return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    }
+  },
+);
 
 visitorRouter.get('/pass/:qrToken', async (req: Request, res: Response) => {
   try {
@@ -393,14 +573,12 @@ visitorRouter.post(
 visitorRouter.patch(
   '/:id/check-out',
   requireFeatureOrParent('DESK_CHECKOUT', 'VISITOR_DESK', 'WRITE'),
-  async (req: Request, res: Response) => {
-  try {
-    const visitor = await visitorService.checkOut(paramId(req), req.body.remarks);
-    return res.json(ok(visitor));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to check out visitor'));
-  }
-});
+  async (_req: Request, res: Response) => {
+    return res.status(410).json(
+      fail('Visitor checkout recording has been removed. Entry-only mode is active; historical check-out data remains readable.'),
+    );
+  },
+);
 
 /** Desk check-in of a pre-registered EXPECTED visitor (no QR scan). */
 visitorRouter.patch(
@@ -426,18 +604,75 @@ visitorRouter.post(
     const buildingId = req.body.buildingId || scope.effectiveBuildingId;
     const buildingName = req.body.buildingName || scope.assignment?.name;
 
+    if (!req.body?.expectedAt) {
+      return res.status(400).json(fail('expectedAt (date and time) is required to schedule a visitor'));
+    }
+
     const visitor = await visitorService.preRegister(
       {
         ...req.body,
         subOrganization: subOrg,
         buildingId,
         buildingName,
+        sendWhatsApp: req.body?.sendWhatsApp !== false,
       },
       userId
     );
     return res.json(ok(visitor));
   } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to pre-register visitor'));
+    return res.status(400).json(fail(e.message || 'Failed to schedule visitor'));
+  }
+});
+
+visitorRouter.patch(
+  '/:id',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_CHECKIN', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const visitor = await visitorService.updateVisitor(paramId(req), req.body || {});
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to update visitor'));
+  }
+});
+
+visitorRouter.post(
+  '/:id/cancel',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const visitor = await visitorService.cancelScheduled(paramId(req), req.body?.remarks);
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to cancel visit'));
+  }
+});
+
+visitorRouter.post(
+  '/:id/reschedule',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const expectedAt = req.body?.expectedAt;
+    if (!expectedAt) return res.status(400).json(fail('expectedAt (date and time) is required'));
+    const visitor = await visitorService.reschedule(paramId(req), expectedAt, {
+      sendWhatsApp: req.body?.sendWhatsApp !== false,
+    });
+    return res.json(ok(visitor));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to reschedule visit'));
+  }
+});
+
+visitorRouter.post(
+  '/:id/resend-code',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const result = await visitorService.resendEntryCode(paramId(req));
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to resend entry code'));
   }
 });
 

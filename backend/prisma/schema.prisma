@@ -4535,6 +4535,8 @@ model VisitorLog {
   phoneNumber     String    @map("phone_number")
   email           String?
   companyName     String?   @map("company_name")
+  /// Client name for CP / DSA walk-ins (additive; optional)
+  clientName      String?   @map("client_name")
   photoUrl        String?   @map("photo_url")
   govIdType       String?   @map("gov_id_type")
   govIdNumber     String?   @map("gov_id_number")
@@ -4545,7 +4547,7 @@ model VisitorLog {
   
   hostEmployeeId  Int       @map("host_employee_id")
   
-  status          String    @default("CHECKED_IN") // EXPECTED, CHECKED_IN, CHECKED_OUT, REJECTED
+  status          String    @default("CHECKED_IN") // EXPECTED, CHECKED_IN, CHECKED_OUT, CANCELLED, REJECTED
   checkInTime     DateTime  @default(now()) @map("check_in_time")
   checkOutTime    DateTime? @map("check_out_time")
   durationMinutes Int?      @map("duration_minutes")
@@ -4569,13 +4571,18 @@ model VisitorLog {
   membersCount           Int       @default(1) @map("members_count")
   memberNames            String?   @map("member_names")
   expectedAt             DateTime? @map("expected_at")
+  /// When the scheduled entry code was WhatsApp'd
+  codeSentAt             DateTime? @map("code_sent_at")
+  /// When the scheduled entry code was redeemed (single-use)
+  codeUsedAt             DateTime? @map("code_used_at")
+  cancelledAt            DateTime? @map("cancelled_at")
   /// CP who brought this customer (visitor type CP_CUSTOMER)
   referredByCpId         String?   @map("referred_by_cp_id")
   referredByCpName       String?   @map("referred_by_cp_name")
   crmLeadId              String?   @map("crm_lead_id")
   cpMatchScore           Int?      @map("cp_match_score")
-  checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK
-  checkOutVia            String?   @map("check_out_via")
+  checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK, PUBLIC_FORM, ENTRY_CODE
+  checkOutVia            String?   @map("check_out_via") // retained for historical rows; checkout recording removed
   createdAt              DateTime  @default(now()) @map("created_at")
   updatedAt              DateTime  @updatedAt @map("updated_at")
 
@@ -4583,6 +4590,7 @@ model VisitorLog {
   @@index([status])
   @@index([hostEmployeeId])
   @@index([checkInTime])
+  @@index([expectedAt])
   @@index([referredByCpId])
   @@map("visitor_logs")
 }
@@ -4698,4 +4706,68 @@ model HubPartnerAssignment {
   @@index([email])
   @@index([assignedToEmployeeId])
   @@map("hub_partner_assignments")
+}
+
+model BusinessDiaryEntry {
+  id                   String    @id @default(uuid())
+  serialNo             Int       @map("serial_no")
+  officeBranch         String?   @map("office_branch")
+  departmentCategory   String?   @map("department_category")
+  assignedToEmployeeId Int?      @map("assigned_to_employee_id")
+  assignedToName       String?   @map("assigned_to_name")
+  liaisonName          String?   @map("liaison_name")
+  city                 String?
+  year                 Int?
+  companyName          String?   @map("company_name")
+  contactName          String?   @map("contact_name")
+  mobileNumber         String?   @map("mobile_number")
+  alternateNumber      String?   @map("alternate_number")
+  companyEmail         String?   @map("company_email")
+  remarks              String?
+  frontImageUrl        String?   @map("front_image_url")
+  backImageUrl         String?   @map("back_image_url")
+  rating               String?   // GOOD | BETTER | BEST
+  visitorLogId         String?   @unique @map("visitor_log_id")
+  source               String    @default("MANUAL") // MANUAL | VISITOR | IMPORT
+  status               String    @default("OPEN") // OPEN | SHARED | ARCHIVED
+  createdByUserId      String?   @map("created_by_user_id")
+  createdByEmployeeId  Int?      @map("created_by_employee_id")
+  updatedByUserId      String?   @map("updated_by_user_id")
+  sharedAt             DateTime? @map("shared_at")
+  sharedByUserId       String?   @map("shared_by_user_id")
+  deletedAt            DateTime? @map("deleted_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  audits BusinessDiaryAudit[]
+
+  @@index([assignedToEmployeeId])
+  @@index([mobileNumber])
+  @@index([companyName])
+  @@index([year])
+  @@index([city])
+  @@index([rating])
+  @@index([officeBranch])
+  @@index([departmentCategory])
+  @@index([deletedAt])
+  @@index([serialNo])
+  @@map("business_diary_entries")
+}
+
+model BusinessDiaryAudit {
+  id        String   @id @default(uuid())
+  entryId   String   @map("entry_id")
+  action    String
+  actorId   String?  @map("actor_id")
+  actorName String?  @map("actor_name")
+  before    Json?
+  after     Json?
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  entry BusinessDiaryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
+  @@index([createdAt])
+  @@map("business_diary_audits")
 }

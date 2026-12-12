@@ -5,20 +5,20 @@ function requireBuildingForInOut(buildingId?: string | null, buildingName?: stri
   const id = String(buildingId || '').trim();
   const name = String(buildingName || '').trim();
   if (id || (name && name !== '—')) return;
-  throw new Error('Add a building before checking in/out');
+  throw new Error('Add a building before checking in');
 }
 
 console.log('--- Running visitor building-required tests ---');
 
 assert.throws(
   () => requireBuildingForInOut(null, null),
-  (e: any) => e instanceof Error && e.message === 'Add a building before checking in/out',
+  (e: any) => e instanceof Error && e.message === 'Add a building before checking in',
 );
 console.log('  ✓ rejects null building');
 
 assert.throws(
   () => requireBuildingForInOut('', '—'),
-  (e: any) => e instanceof Error && e.message === 'Add a building before checking in/out',
+  (e: any) => e instanceof Error && e.message === 'Add a building before checking in',
 );
 console.log('  ✓ rejects em-dash building name alone');
 

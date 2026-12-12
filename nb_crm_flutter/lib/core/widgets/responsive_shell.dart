@@ -774,6 +774,14 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             'Visitor Desk',
             section: 'Front Desk',
           ),
+        if (Permissions.canAccessBusinessDiary(auth.permissions, auth.user?.role))
+          const _Destination(
+            '/business-diary',
+            Icons.menu_book_outlined,
+            Icons.menu_book_rounded,
+            'Business Diary',
+            section: 'Front Desk',
+          ),
         if (hasWorkforce)
           const _Destination(
             '/admin/employees',

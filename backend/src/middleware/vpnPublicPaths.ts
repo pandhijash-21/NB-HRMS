@@ -17,9 +17,10 @@ export function isPublicCrmIngressPath(pathname: string): boolean {
     p.startsWith('/api/contact-us') ||
     p.startsWith('/uploads/crm') ||
     p.includes('/brochure') ||
-    // Public visitor desk QR scanner + pass pages (Flutter SPA + API).
+    // Public visitor desk QR scanner + pass + self-entry pages (Flutter SPA + API).
     p.startsWith('/visitor-scanner') ||
     p.startsWith('/visitor-pass') ||
+    p.startsWith('/visitor-entry') ||
     p.startsWith('/api/visitors/public')
   ) {
     return true;

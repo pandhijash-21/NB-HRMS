@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../domain/visitor_models.dart';
 
@@ -272,6 +276,156 @@ class VisitorRepository {
   Future<Map<String, dynamic>> getPublicPass(String qrToken) async {
     return _dio.getEnvelope<Map<String, dynamic>>(
       'visitors/public/pass/$qrToken',
+      parse: (raw) {
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+        return <String, dynamic>{};
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> getPublicEntryMeta({required String buildingId}) async {
+    final id = buildingId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError('buildingId is required for the building-specific entry page');
+    }
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'visitors/public/entry/meta/$id',
+      parse: (raw) {
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+        return <String, dynamic>{};
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> searchPublicHosts({
+    required String buildingId,
+    String? q,
+    int limit = 25,
+  }) async {
+    return _dio.getEnvelope<List<Map<String, dynamic>>>(
+      'visitors/public/entry/hosts',
+      queryParameters: {
+        'buildingId': buildingId,
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+        'limit': limit,
+      },
+      parse: (raw) {
+        if (raw is! List) return const <Map<String, dynamic>>[];
+        return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
+  }
+
+  Future<VisitorLog> publicSelfCheckIn(Map<String, dynamic> data) async {
+    return _dio.postEnvelope<VisitorLog>(
+      'visitors/public/entry/check-in',
+      data: data,
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid public check-in response');
+        return VisitorLog.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<VisitorScanResult> redeemEntryCode({required String code, required String buildingId}) async {
+    return _dio.postEnvelope<VisitorScanResult>(
+      'visitors/public/entry/redeem-code',
+      data: {
+        'code': code,
+        'buildingId': buildingId,
+      },
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid redeem response');
+        return VisitorScanResult.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> getEntryPoster({required String buildingId}) async {
+    final id = buildingId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError('buildingId is required to download a building entry poster');
+    }
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'visitors/entry-poster',
+      queryParameters: {'buildingId': id},
+      parse: (raw) {
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+        return <String, dynamic>{};
+      },
+    );
+  }
+
+  /// Printable art PNG/PDF: title + QR + NB logo only (building-specific lifetime URL encoded in QR).
+  Future<Uint8List> downloadEntryPoster({
+    required String buildingId,
+    required String size,
+    required String format,
+    double? width,
+    double? height,
+    String unit = 'mm',
+  }) async {
+    final id = buildingId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError('buildingId is required to download a building entry poster');
+    }
+    final response = await _dio.dio.get<List<int>>(
+      'visitors/entry-poster/download',
+      queryParameters: {
+        'buildingId': id,
+        'size': size,
+        'format': format,
+        if (size.toUpperCase() == 'CUSTOM' && width != null) 'width': width,
+        if (size.toUpperCase() == 'CUSTOM' && height != null) 'height': height,
+        if (size.toUpperCase() == 'CUSTOM') 'unit': unit,
+      },
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
+  }
+
+  Future<VisitorLog> updateVisitor(String id, Map<String, dynamic> data) async {
+    return _dio.patchEnvelope<VisitorLog>(
+      'visitors/$id',
+      data: data,
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid visitor update response');
+        return VisitorLog.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<VisitorLog> cancelScheduled(String id, {String? remarks}) async {
+    return _dio.postEnvelope<VisitorLog>(
+      'visitors/$id/cancel',
+      data: {
+        if (remarks != null && remarks.isNotEmpty) 'remarks': remarks,
+      },
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid cancel response');
+        return VisitorLog.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<VisitorLog> rescheduleVisitor(String id, {required String expectedAt, bool sendWhatsApp = true}) async {
+    return _dio.postEnvelope<VisitorLog>(
+      'visitors/$id/reschedule',
+      data: {
+        'expectedAt': expectedAt,
+        'sendWhatsApp': sendWhatsApp,
+      },
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid reschedule response');
+        return VisitorLog.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> resendEntryCode(String id) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'visitors/$id/resend-code',
+      data: const {},
       parse: (raw) {
         if (raw is Map) return Map<String, dynamic>.from(raw);
         return <String, dynamic>{};

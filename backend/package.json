@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check:schema": "node ../deploy/ci-check-schema-coverage.js",
     "test:push": "tsx src/tests/push/quiet_hours.test.ts && tsx src/tests/push/senders_noop.test.ts && tsx src/tests/push/endpoints_registry.test.ts && tsx src/tests/push/catalog_and_authz.test.ts && tsx src/tests/push/ensure_secrets_script.test.ts",
-    "test": "npm run typecheck && npm run test:push && tsx src/tests/visitor_public_access.test.ts && tsx src/tests/visitor_building_required.test.ts && tsx src/tests/location_unavailable_no_email.test.ts"
+    "test": "npm run typecheck && npm run test:push && tsx src/tests/visitor_public_access.test.ts && tsx src/tests/visitor_building_required.test.ts && tsx src/tests/visitor_redesign.test.ts && tsx src/tests/business_diary.test.ts && tsx src/tests/location_unavailable_no_email.test.ts"
   },
   "prisma": {
     "seed": "npx tsx prisma/seed.ts"
@@ -28,6 +28,7 @@
     "node": "20.x"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@prisma/client": "^6.19.3",
     "@sendgrid/mail": "^8.1.6",
     "@socket.io/redis-adapter": "^8.3.0",
@@ -52,6 +53,7 @@
     "helmet": "^8.1.0",
     "ioredis": "^5.10.1",
     "jsonwebtoken": "^9.0.3",
+    "jsqr": "^1.4.0",
     "livekit-server-sdk": "^2.18.0",
     "minio": "^8.0.7",
     "mssql": "^12.7.0",
@@ -60,6 +62,7 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.20.0",
     "prisma": "^6.19.3",
+    "qrcode": "^1.5.4",
     "redis": "^5.11.0",
     "socket.io": "^4.8.3",
     "tsx": "^4.21.0",
@@ -75,6 +78,7 @@
   "devDependencies": {
     "@types/archiver": "^8.0.0",
     "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "^1.5.6",
     "@types/web-push": "^3.6.4",
     "nodemon": "^3.1.14",
     "ts-node": "^10.9.2"

@@ -383,18 +383,31 @@ export const visitorService = {
   },
 
   /** Desk check-in of a pre-registered (EXPECTED) visitor without scanning. */
-  async checkInExpected(id: string, via = 'DESK') {
+  async checkInExpected(
+    id: string,
+    via = 'DESK',
+    opts?: { buildingId?: string | null; buildingName?: string | null },
+  ) {
     const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
     if (!existing) throw new Error('Visitor log not found');
     if (existing.status !== 'EXPECTED') {
       throw new Error(
-        existing.status === 'CHECKED_IN' ? 'Visitor is already checked in' : 'This pass has already been used',
+        existing.status === 'CHECKED_IN' ? 'Visitor is already checked in' : 'This visit is no longer expected',
       );
     }
-    this.requireBuildingForInOut(existing.buildingId, existing.buildingName);
+    const effectiveBuildingId = existing.buildingId || opts?.buildingId || null;
+    const effectiveBuildingName = existing.buildingName || opts?.buildingName || null;
+    this.requireBuildingForInOut(effectiveBuildingId, effectiveBuildingName);
+    const now = new Date();
     const updated = await (prisma as any).visitorLog.update({
       where: { id },
-      data: { status: 'CHECKED_IN', checkInTime: new Date(), checkInVia: via },
+      data: {
+        status: 'CHECKED_IN',
+        checkInTime: now,
+        checkInVia: via,
+        ...(existing.buildingId ? {} : { buildingId: effectiveBuildingId, buildingName: effectiveBuildingName }),
+        ...(existing.codeUsedAt ? {} : { codeUsedAt: now }),
+      },
     });
     try {
       emitErpUpdate('visitors', 'desk', 'check-in');

@@ -496,13 +496,20 @@ visitorRouter.patch(
   },
 );
 
-/** Desk check-in of a pre-registered EXPECTED visitor (no QR scan). */
+/** Desk check-in of a pre-registered EXPECTED visitor. */
 visitorRouter.patch(
   '/:id/check-in',
   requireFeatureOrParent('DESK_CHECKIN', 'VISITOR_DESK', 'WRITE'),
   async (req: Request, res: Response) => {
   try {
-    const visitor = await visitorService.checkInExpected(paramId(req), req.body?.via || 'DESK');
+    const scope = await resolveBuildingScope(req);
+    const buildingId = req.body?.buildingId || scope.effectiveBuildingId;
+    const buildingName = req.body?.buildingName || scope.assignment?.name;
+    const visitor = await visitorService.checkInExpected(
+      paramId(req),
+      req.body?.via || 'DESK',
+      { buildingId, buildingName },
+    );
     return res.json(ok(visitor));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to check in visitor'));

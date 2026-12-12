@@ -333,14 +333,20 @@ class VisitorRepository {
     );
   }
 
-  Future<VisitorLog> checkOut(String id, {String? remarks}) async {
+  Future<VisitorLog> checkInExpected(
+    String id, {
+    String? buildingId,
+    String? buildingName,
+  }) async {
     return _dio.patchEnvelope<VisitorLog>(
-      'visitors/$id/check-out',
+      'visitors/$id/check-in',
       data: {
-        if (remarks != null && remarks.isNotEmpty) 'remarks': remarks,
+        'via': 'DESK',
+        if (buildingId != null && buildingId.isNotEmpty) 'buildingId': buildingId,
+        if (buildingName != null && buildingName.isNotEmpty) 'buildingName': buildingName,
       },
       parse: (raw) {
-        if (raw is! Map) throw const FormatException('Invalid check-out response');
+        if (raw is! Map) throw const FormatException('Invalid check-in response');
         return VisitorLog.fromJson(Map<String, dynamic>.from(raw));
       },
     );

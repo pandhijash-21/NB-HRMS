@@ -103,10 +103,8 @@ class _VmsPalette {
 }
 
 enum _VmsLedgerTab {
-  inBuilding,
+  checkedIn,
   expected,
-  checkedOut,
-  overstay,
   couriers,
 }
 
@@ -134,7 +132,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   String? _errorMessage;
 
   // Filter & Search
-  _VmsLedgerTab _activeTab = _VmsLedgerTab.inBuilding;
+  _VmsLedgerTab _activeTab = _VmsLedgerTab.checkedIn;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
 
@@ -816,10 +814,28 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     });
   }
 
-  // Checkout recording retired (entry-only). Kept as a no-op guard if any legacy UI calls it.
-  // ignore: unused_element
-  Future<void> _handleCheckOut(VisitorLog visitor) async {
-    _showToast('Checkout recording has been removed (entry-only mode).', isError: true);
+  Future<void> _checkInExpectedVisitor(VisitorLog visitor) async {
+    if (!visitor.hasBuildingAssigned &&
+        !visitorHasBuildingAssigned(
+          buildingId: _selectedBuilding?.id,
+          buildingName: _selectedBuilding?.name,
+        )) {
+      _showToast(kVisitorBuildingRequiredMessage, isError: true);
+      return;
+    }
+    try {
+      await _visitorRepo.checkInExpected(
+        visitor.id,
+        buildingId: _selectedBuilding?.id,
+        buildingName: _selectedBuilding?.name,
+      );
+      if (!mounted) return;
+      _showToast('${visitor.visitorName} checked in');
+      await _refreshData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Check-in failed: $e', isError: true);
+    }
   }
 
   void _notifyHost(VisitorLog visitor) {
@@ -896,13 +912,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   bool get _canCheckIn {
     final a = _authPerms();
     return Permissions.canDeskCheckIn(a.perms, a.role);
-  }
-
-  // Checkout UI intentionally removed (no-checkout default); keep helper for RBAC parity.
-  // ignore: unused_element
-  bool get _canCheckOut {
-    final a = _authPerms();
-    return Permissions.canDeskCheckOut(a.perms, a.role);
   }
 
   bool get _canManage {
@@ -1428,16 +1437,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
         final cards = [
           card(
-            title: 'In-Building',
+            title: 'Checked In',
             count: _stats.inBuilding,
-            subtitle: 'Active now',
-            icon: Icons.person_pin_circle_rounded,
+            subtitle: 'Check-in ledger',
+            icon: Icons.how_to_reg_rounded,
             accentColor: p.green,
-            isSelected: _activeTab == _VmsLedgerTab.inBuilding,
-            onTap: () => setState(() => _activeTab = _VmsLedgerTab.inBuilding),
+            isSelected: _activeTab == _VmsLedgerTab.checkedIn,
+            onTap: () => setState(() => _activeTab = _VmsLedgerTab.checkedIn),
             explanation:
-                'Visitors who have completed check-in today. '
-                'Use this view for who is on site — evacuation roll-call and host lookups start here.',
+                'Visitors who have completed check-in at reception or via the self check-in QR. '
+                'Tap to browse the check-in ledger and host assignments.',
           ),
           card(
             title: 'Expected Today',
@@ -1448,32 +1457,20 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             isSelected: _activeTab == _VmsLedgerTab.expected,
             onTap: () => setState(() => _activeTab = _VmsLedgerTab.expected),
             explanation:
-                'Scheduled visits for today that have not checked in yet. '
-                'Guests can redeem their WhatsApp entry code on the public entry QR, or reception can check them in.',
+                'Scheduled visits for today awaiting check-in. '
+                'Guests can redeem their WhatsApp entry code on the Self Check-IN poster QR, or reception can check them in.',
           ),
           card(
-            title: "Today's Arrivals",
+            title: "Today's Check-Ins",
             count: _stats.totalToday,
             subtitle: 'Checked in today',
             icon: Icons.login_rounded,
             accentColor: p.blue,
             isSelected: false,
-            onTap: () => setState(() => _activeTab = _VmsLedgerTab.inBuilding),
+            onTap: () => setState(() => _activeTab = _VmsLedgerTab.checkedIn),
             explanation:
-                'Total check-ins completed today (including people who already left). '
-                'Useful for daily footfall reporting; tap to jump to the live in-building ledger.',
-          ),
-          card(
-            title: 'Historical Check-Outs',
-            count: _stats.checkedOutToday,
-            subtitle: 'Legacy data (read-only)',
-            icon: Icons.history_rounded,
-            accentColor: p.slate,
-            isSelected: _activeTab == _VmsLedgerTab.checkedOut,
-            onTap: () => setState(() => _activeTab = _VmsLedgerTab.checkedOut),
-            explanation:
-                'Older check-out records remain readable. New visits are entry-only — '
-                'checkout and overstay tracking are no longer recorded.',
+                'Total check-ins completed today (Asia/Kolkata). '
+                'Useful for daily footfall reporting; tap to view the check-in ledger.',
           ),
           card(
             title: 'Courier Packages',
@@ -2229,9 +2226,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildLedgerTabButton(p, 'In-Building (${_stats.inBuilding})', _VmsLedgerTab.inBuilding, Icons.groups_rounded, p.green),
+                  _buildLedgerTabButton(p, 'Checked In (${_stats.inBuilding})', _VmsLedgerTab.checkedIn, Icons.how_to_reg_rounded, p.green),
                   _buildLedgerTabButton(p, 'Expected (${_stats.expectedToday})', _VmsLedgerTab.expected, Icons.upcoming_rounded, p.amber),
-                  _buildLedgerTabButton(p, 'Checked Out (${_stats.checkedOutToday})', _VmsLedgerTab.checkedOut, Icons.history_rounded, p.slate),
                   _buildLedgerTabButton(p, 'Couriers (${_stats.couriersPending})', _VmsLedgerTab.couriers, Icons.markunread_mailbox_rounded, p.purple),
                 ],
               ),
@@ -2276,10 +2272,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
 
   Widget _buildVisitorList(_VmsPalette p) {
     var filtered = _visitors.where((v) {
-      if (_activeTab == _VmsLedgerTab.inBuilding && !v.isCheckedIn) return false;
+      if (_activeTab == _VmsLedgerTab.checkedIn && !v.isCheckedIn) return false;
       if (_activeTab == _VmsLedgerTab.expected && !v.isExpected) return false;
-      if (_activeTab == _VmsLedgerTab.checkedOut && !v.isCheckedOut) return false;
-      if (_activeTab == _VmsLedgerTab.overstay) return false;
 
       if (_searchQuery.isNotEmpty) {
         final matches = v.visitorName.toLowerCase().contains(_searchQuery) ||
@@ -2314,10 +2308,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Widget _buildVisitorCard(_VmsPalette p, VisitorLog visitor) {
-    final stayMins = visitor.currentStayMinutes;
-    final stayHours = stayMins ~/ 60;
-    final stayRemMins = stayMins % 60;
-    final stayStr = stayHours > 0 ? '${stayHours}h ${stayRemMins}m' : '${stayMins}m';
+    final badgeColor = visitor.isExpected ? p.amber : p.green;
+    final badgeLabel = visitor.isExpected ? 'EXPECTED' : 'CHECKED IN';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -2348,13 +2340,15 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           visitor.visitorName,
                           style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15, color: p.textPrimary),
                         ),
-                        const SizedBox(width: 8),
                         if (visitor.passNumber != null)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -2368,7 +2362,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               style: GoogleFonts.spaceMono(fontSize: 10, fontWeight: FontWeight.bold, color: p.gold),
                             ),
                           ),
-                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
@@ -2380,8 +2373,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                             style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: p.blue),
                           ),
                         ),
-                        if (visitor.isNewCp) ...[
-                          const SizedBox(width: 6),
+                        if (visitor.isNewCp)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
@@ -2394,7 +2386,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: p.amber),
                             ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -2405,10 +2396,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     const SizedBox(height: 2),
                     Text(
                       visitor.isExpected
-                          ? 'Expected: ${DateFormat(kVisitorStaffTimePattern).format((visitor.expectedAt ?? visitor.checkInTime).toLocal())}'
-                          : visitor.isCheckedOut && visitor.checkOutTime != null
-                              ? 'In: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())} • Out: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkOutTime!.toLocal())}'
-                              : 'In: ${DateFormat(kVisitorStaffTimePattern).format(visitor.checkInTime.toLocal())}',
+                          ? 'Expected: ${DateFormat('dd MMM · $kVisitorStaffTimePattern').format((visitor.expectedAt ?? visitor.checkInTime).toLocal())}'
+                          : 'Checked in: ${DateFormat('dd MMM · $kVisitorStaffTimePattern').format(visitor.checkInTime.toLocal())}',
                       style: GoogleFonts.spaceMono(color: p.textMuted, fontSize: 11),
                     ),
                     if (visitor.assignedToName != null || visitor.currentlyHandledByName != null) ...[
@@ -2421,28 +2410,29 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: p.card,
+                  color: badgeColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: p.border),
+                  border: Border.all(color: badgeColor.withValues(alpha: 0.4)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.access_time_rounded,
+                      visitor.isExpected ? Icons.schedule_rounded : Icons.check_circle_outline_rounded,
                       size: 13,
-                      color: p.gold,
+                      color: badgeColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      stayStr,
+                      badgeLabel,
                       style: GoogleFonts.spaceMono(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.bold,
-                        color: p.gold,
+                        color: badgeColor,
                       ),
                     ),
                   ],
@@ -2513,6 +2503,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               spacing: 8,
               runSpacing: 6,
               children: [
+                if (visitor.isExpected && _canCheckIn)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: p.gold,
+                      foregroundColor: p.onGold,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      minimumSize: const Size(0, 32),
+                    ),
+                    onPressed: () => _checkInExpectedVisitor(visitor),
+                    icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
+                    label: const Text('Check In', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
                 if (_canManage)
                   OutlinedButton.icon(
                     onPressed: () => _showEditVisitorDialog(visitor),

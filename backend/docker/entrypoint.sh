@@ -20,7 +20,9 @@ unstick_idempotent_migrations() {
     20260901100000_meeting_chat_dm_participants \
     20260901150000_meeting_bhashini_transcript \
     20260910180000_add_user_deleted_at \
-    20260910184000_add_org_deleted_at; do
+    20260910184000_add_org_deleted_at \
+    20261212120000_visitor_redesign_entry_only \
+    20261212170000_business_diary; do
     npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true
   done
 }
@@ -38,9 +40,10 @@ if [ "$MIG_EXIT" -ne 0 ]; then
   # After a failed deploy, rollback restores an older image while newer migrations
   # remain applied in Postgres. Prisma then errors with "missing from the local
   # migrations directory" and would refuse to start — leaving the API 502.
-  if printf '%s\n' "$MIG_OUT" | grep -qiE \
-    'missing from the local migrations directory|P3009|P3005|migrate found failed migrations'; then
-    echo "==> DB migrations are ahead of this image (rollback/drift) — continuing startup"
+  # ONLY that case is safe to ignore. P3009 (failed migrations) must NOT skip
+  # deploy — that left production without business_diary_entries / visitor columns.
+  if printf '%s\n' "$MIG_OUT" | grep -qiE 'missing from the local migrations directory'; then
+    echo "==> DB migrations are ahead of this image (rollback) — continuing startup"
   else
     echo "==> migrate deploy failed — retrying unstick and deploy"
     unstick_idempotent_migrations
@@ -50,8 +53,7 @@ if [ "$MIG_EXIT" -ne 0 ]; then
     set -e
     printf '%s\n' "$MIG_OUT2"
     if [ "$MIG_EXIT2" -ne 0 ]; then
-      if printf '%s\n' "$MIG_OUT2" | grep -qiE \
-        'missing from the local migrations directory|P3009|P3005'; then
+      if printf '%s\n' "$MIG_OUT2" | grep -qiE 'missing from the local migrations directory'; then
         echo "==> DB still ahead of this image — continuing startup"
       else
         echo "==> migrate deploy failed fatally (exit $MIG_EXIT2)"

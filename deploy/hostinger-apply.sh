@@ -205,6 +205,58 @@ done
 whisper_st=$(docker inspect -f '{{.State.Status}}' nb-crm-whisper-1 2>/dev/null || echo missing)
 echo "nb-crm-whisper-1 status=$whisper_st (first boot may stay starting while the model loads)"
 
+# Health alone is not enough: entrypoint used to continue on P3009 and leave tables missing.
+echo "==> Verify Business Diary + visitor redesign schema"
+schema_sql="SELECT CASE WHEN to_regclass('public.business_diary_entries') IS NOT NULL
+  AND to_regclass('public.business_diary_audits') IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'visitor_logs' AND column_name = 'client_name'
+  ) THEN 'ok' ELSE 'missing' END;"
+pg_user="${POSTGRES_USER:-hrms_user}"
+pg_db="${POSTGRES_DB:-nb_crm_db}"
+schema_ok=0
+attempt=1
+while [ "$attempt" -le 5 ]; do
+  schema_state=$(compose exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc "$schema_sql" 2>/dev/null | tr -d '[:space:]' || echo missing)
+  echo "  schema check attempt $attempt: $schema_state"
+  if [ "$schema_state" = "ok" ]; then
+    schema_ok=1
+    break
+  fi
+  echo "  forcing prisma migrate deploy (clear failed rows, then deploy)"
+  # Any unfinished/failed _prisma_migrations row blocks ALL later migrations (P3009).
+  failed=$(compose exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
+    "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL" 2>/dev/null || true)
+  if [ -n "$failed" ]; then
+    echo "  unfinished migrations: $(echo "$failed" | tr '\n' ' ')"
+  fi
+  compose exec -T backend sh -c '
+    set +e
+    npx prisma migrate status
+    for mig in 20261212120000_visitor_redesign_entry_only 20261212170000_business_diary \
+      20261211140000_notification_catalog_and_admin 20261211130000_device_push_endpoints_and_prefs \
+      20261210210000_permission_matrix_v2 20261210200000_visitor_qr_scanner_geofence_hub_profiles; do
+      npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true
+    done
+    npx prisma migrate deploy
+  ' || true
+  # Clear any unfinished _prisma_migrations rows that block deploy (P3009).
+  for mig in $failed; do
+    [ -n "$mig" ] || continue
+    compose exec -T backend npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true
+  done
+  compose exec -T backend npx prisma migrate deploy || true
+  attempt=$((attempt + 1))
+  sleep 4
+done
+if [ "$schema_ok" -ne 1 ]; then
+  echo "ERROR: business_diary_entries / visitor redesign columns still missing after migrate"
+  compose logs --tail=120 backend || true
+  rollback
+fi
+echo "Schema OK (business_diary_entries + visitor_logs.client_name)"
+
 echo "==> Public health: $PUBLIC_HEALTH_URL"
 if ! curl -fsS -k --max-time 25 "$PUBLIC_HEALTH_URL" >/dev/null; then
   echo "Public API health failed"

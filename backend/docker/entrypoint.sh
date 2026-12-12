@@ -21,6 +21,10 @@ unstick_idempotent_migrations() {
     20260901150000_meeting_bhashini_transcript \
     20260910180000_add_user_deleted_at \
     20260910184000_add_org_deleted_at \
+    20261210200000_visitor_qr_scanner_geofence_hub_profiles \
+    20261210210000_permission_matrix_v2 \
+    20261211130000_device_push_endpoints_and_prefs \
+    20261211140000_notification_catalog_and_admin \
     20261212120000_visitor_redesign_entry_only \
     20261212170000_business_diary; do
     npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true

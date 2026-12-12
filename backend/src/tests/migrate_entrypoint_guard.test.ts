@@ -19,6 +19,10 @@ assert.ok(
   entrypoint.includes('20261212120000_visitor_redesign_entry_only'),
   'entrypoint must unstick visitor redesign migration',
 );
+assert.ok(
+  entrypoint.includes('20261211140000_notification_catalog_and_admin'),
+  'entrypoint must unstick notification catalog (prod P3009 blocker)',
+);
 
 const continueBlocks = [...entrypoint.matchAll(/missing from the local migrations directory[\s\S]{0,200}/g)];
 assert.ok(continueBlocks.length >= 1, 'rollback-ahead continue path must remain');
@@ -43,6 +47,14 @@ assert.ok(
 assert.ok(
   apply.includes('client_name'),
   'hostinger-apply must verify visitor_logs.client_name exists',
+);
+assert.ok(
+  apply.includes('DELETE FROM _prisma_migrations WHERE finished_at IS NULL'),
+  'hostinger-apply must clear unfinished Prisma migration rows',
+);
+assert.ok(
+  apply.includes('compose run --rm --no-deps backend'),
+  'hostinger-apply must one-shot migrate before API recreate',
 );
 
 console.log('  ✓ migrate entrypoint + apply schema gate');

@@ -124,7 +124,8 @@ if docker inspect --format='{{.Image}}' nb-crm-backend-1 >/dev/null 2>&1; then
 fi
 
 echo "==> Rebuild backend + whisper, recreate frontend (postgres/redis stay up; volumes untouched)"
-compose build backend whisper
+# Bust cache for entrypoint/migrate fixes (DEPLOY_SHA changes every release).
+compose build --build-arg DEPLOY_SHA="$SHA" backend whisper
 # Tag release for traceability (and keep :latest for compose)
 if docker image inspect "${BACKEND_IMAGE_REPO}:latest" >/dev/null 2>&1; then
   docker tag "${BACKEND_IMAGE_REPO}:latest" "${BACKEND_IMAGE_REPO}:${SHA}" || true
@@ -142,12 +143,15 @@ echo "==> Bootstrap ntfy auth (idempotent; no anonymous publish/subscribe)"
 ROOT="$ROOT" ENV_FILE="$ENV_FILE" COMPOSE="$COMPOSE" \
   sh "$ROOT/deploy/ntfy-bootstrap.sh"
 
+pg_user="${POSTGRES_USER:-hrms_user}"
+pg_db="${POSTGRES_DB:-nb_crm_db}"
+
 # Pre-migrate Postgres dump (best-effort). Kept under /opt/nb-crm/backups; never fails deploy.
 echo "==> Postgres backup before migrate (pg_dump, best-effort)"
 mkdir -p "$ROOT/backups"
 DUMP_FILE="$ROOT/backups/pre-deploy-${SHA}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
 # Match docker-compose.prod.yml defaults (env_file may override POSTGRES_USER).
-if compose exec -T postgres pg_dump -U "${POSTGRES_USER:-hrms_user}" -d "${POSTGRES_DB:-nb_crm_db}" 2>/dev/null \
+if compose exec -T postgres pg_dump -U "$pg_user" -d "$pg_db" 2>/dev/null \
   | gzip -c > "$DUMP_FILE"; then
   if [ -s "$DUMP_FILE" ]; then
     echo "Postgres dump saved: $DUMP_FILE ($(wc -c < "$DUMP_FILE") bytes)"
@@ -162,8 +166,29 @@ else
   rm -f "$DUMP_FILE"
 fi
 
+# Clear unfinished Prisma rows that block ALL later migrations (prod P3009 on
+# 20261211140000_notification_catalog_and_admin prevented business_diary deploy).
+echo "==> Clear unfinished _prisma_migrations rows (P3009 blockers)"
+compose exec -T postgres psql -U "$pg_user" -d "$pg_db" -v ON_ERROR_STOP=1 -c \
+  "DELETE FROM _prisma_migrations WHERE finished_at IS NULL;" \
+  || echo "WARNING: could not clear unfinished migrations (table may be locked)"
+
+# Apply migrations with a one-shot container BEFORE the long-running API starts,
+# so a failed migrate cannot soft-start an unhealthy schema behind /health.
+echo "==> prisma migrate deploy (one-shot, before API recreate)"
+compose run --rm --no-deps backend sh -c '
+  set -e
+  for mig in 20261211140000_notification_catalog_and_admin \
+    20261211130000_device_push_endpoints_and_prefs \
+    20261212120000_visitor_redesign_entry_only \
+    20261212170000_business_diary; do
+    npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true
+  done
+  npx prisma migrate deploy
+'
+
 # Force-recreate so Traefik re-reads Host/TLS labels and backend picks up new env secrets.
-# Backend entrypoint runs prisma migrate deploy on start.
+# Backend entrypoint runs prisma migrate deploy again (idempotent) on start.
 compose up -d --force-recreate backend
 compose up -d --force-recreate frontend
 compose up -d --force-recreate livekit
@@ -213,8 +238,6 @@ schema_sql="SELECT CASE WHEN to_regclass('public.business_diary_entries') IS NOT
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'visitor_logs' AND column_name = 'client_name'
   ) THEN 'ok' ELSE 'missing' END;"
-pg_user="${POSTGRES_USER:-hrms_user}"
-pg_db="${POSTGRES_DB:-nb_crm_db}"
 schema_ok=0
 attempt=1
 while [ "$attempt" -le 5 ]; do
@@ -224,29 +247,16 @@ while [ "$attempt" -le 5 ]; do
     schema_ok=1
     break
   fi
-  echo "  forcing prisma migrate deploy (clear failed rows, then deploy)"
-  # Any unfinished/failed _prisma_migrations row blocks ALL later migrations (P3009).
-  failed=$(compose exec -T postgres psql -U "$pg_user" -d "$pg_db" -tAc \
-    "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL" 2>/dev/null || true)
-  if [ -n "$failed" ]; then
-    echo "  unfinished migrations: $(echo "$failed" | tr '\n' ' ')"
-  fi
+  echo "  schema still missing — clear unfinished rows and re-run migrate"
+  compose exec -T postgres psql -U "$pg_user" -d "$pg_db" -c \
+    "DELETE FROM _prisma_migrations WHERE finished_at IS NULL;" || true
   compose exec -T backend sh -c '
-    set +e
-    npx prisma migrate status
-    for mig in 20261212120000_visitor_redesign_entry_only 20261212170000_business_diary \
-      20261211140000_notification_catalog_and_admin 20261211130000_device_push_endpoints_and_prefs \
-      20261210210000_permission_matrix_v2 20261210200000_visitor_qr_scanner_geofence_hub_profiles; do
+    for mig in 20261211140000_notification_catalog_and_admin \
+      20261212120000_visitor_redesign_entry_only 20261212170000_business_diary; do
       npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true
     done
     npx prisma migrate deploy
   ' || true
-  # Clear any unfinished _prisma_migrations rows that block deploy (P3009).
-  for mig in $failed; do
-    [ -n "$mig" ] || continue
-    compose exec -T backend npx prisma migrate resolve --rolled-back "$mig" 2>/dev/null || true
-  done
-  compose exec -T backend npx prisma migrate deploy || true
   attempt=$((attempt + 1))
   sleep 4
 done

@@ -32,7 +32,10 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY --from=build /app/assets ./assets
+# DEPLOY_SHA busts layer cache so entrypoint/migrate fixes always ship.
+ARG DEPLOY_SHA=unknown
 COPY docker/entrypoint.sh ./entrypoint.sh
-RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
+RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh \
+  && echo "entrypoint sha=$DEPLOY_SHA" > /app/.deploy-entrypoint-sha
 EXPOSE 4000
 CMD ["sh", "./entrypoint.sh"]

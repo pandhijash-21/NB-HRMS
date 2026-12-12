@@ -9,6 +9,7 @@ import {
   normalizeIndianMobile,
   parseExpectedAt,
   scheduleWindow,
+  scheduleWindowRefusalMessage,
   SCHEDULE_WINDOW_AFTER_MS,
   SCHEDULE_WINDOW_BEFORE_MS,
 } from '../modules/visitors/visitorSchedule';
@@ -62,17 +63,32 @@ assert.equal(normalizeIndianMobile('0876543210'), null);
 assert.equal(normalizeIndianMobile('12345'), null);
 console.log('  ✓ Indian mobile normalization');
 
-const expected = parseExpectedAt('2026-12-12T10:00:00+05:30');
+const expected = parseExpectedAt('2026-12-12T23:34:00+05:30');
 assert.ok(expected);
 const { start, end } = scheduleWindow(expected!);
-assert.equal(end.getTime() - start.getTime(), SCHEDULE_WINDOW_BEFORE_MS + SCHEDULE_WINDOW_AFTER_MS);
+// Same calendar day in Asia/Kolkata: midnight IST → end of day (grace after slot is earlier).
+assert.equal(start.toISOString(), '2026-12-11T18:30:00.000Z'); // 2026-12-12 00:00 IST
+assert.ok(end.getTime() >= start.getTime() + 24 * 60 * 60 * 1000 - 1);
 assert.equal(isWithinScheduleWindow(expected!, expected!), true);
+// 58 minutes early on the same day (user repro: 10:36 for 11:34 slot) must succeed.
 assert.equal(
-  isWithinScheduleWindow(expected!, new Date(expected!.getTime() - SCHEDULE_WINDOW_BEFORE_MS - 1000)),
+  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-12T22:36:00+05:30')!),
+  true,
+);
+// Previous calendar day (IST) is still too early.
+assert.equal(
+  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-11T23:59:00+05:30')!),
   false,
 );
 assert.ok(formatInKolkata(expected!).length > 5);
-console.log('  ✓ schedule window + Kolkata formatting');
+{
+  const tooEarly = parseExpectedAt('2026-12-11T22:00:00+05:30')!;
+  const msg = scheduleWindowRefusalMessage(expected!, tooEarly);
+  assert.ok(/Too early|expired|only valid/i.test(msg));
+  assert.ok(msg.includes('Asia/Kolkata'));
+  assert.ok(/11:?34|11\.34/i.test(msg) || msg.includes('scheduled'));
+}
+console.log('  ✓ schedule window is same Kolkata day (+ evening grace)');
 
 _resetRateLimitsForTests();
 for (let i = 0; i < 8; i++) {
@@ -141,7 +157,8 @@ async function runAsyncCases() {
 
   const url = 'https://crm.example.com/visitor-entry/bldg-1';
   const cases = [
-    { label: 'sticker', size: POSTER_SIZES.STICKER, w: 240, h: 240 },
+    { label: 'sticker', size: POSTER_SIZES.STICKER, w: 320, h: 320 },
+    { label: 'A4', size: POSTER_SIZES.A4, w: 420, h: 594 },
     { label: 'A6', size: POSTER_SIZES.A6, w: 210, h: 297 },
     {
       label: 'landscape custom',
@@ -149,7 +166,31 @@ async function runAsyncCases() {
       w: 420,
       h: 297,
     },
+    {
+      label: '100x150mm',
+      size: resolvePosterSize({ size: 'CUSTOM', width: 100, height: 150, unit: 'mm' }),
+      w: 280,
+      h: 420,
+    },
   ] as const;
+
+  function titleBandHasGold(data: Uint8ClampedArray, width: number, height: number): boolean {
+    // Sample top ~18% (title band) for gold-ish pixels (not pure charcoal).
+    const yMax = Math.max(8, Math.floor(height * 0.18));
+    let hits = 0;
+    for (let y = 2; y < yMax; y += 2) {
+      for (let x = Math.floor(width * 0.15); x < Math.floor(width * 0.85); x += 3) {
+        const i = (y * width + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        // Gold family: warm, not near-black background
+        if (r > 140 && g > 100 && b < 160 && r >= g && g > b + 20) hits++;
+        if (hits >= 12) return true;
+      }
+    }
+    return false;
+  }
 
   for (const c of cases) {
     const png = await renderVisitorPosterPng({
@@ -165,18 +206,23 @@ async function runAsyncCases() {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0);
     const data = ctx.getImageData(0, 0, img.width, img.height);
+    assert.ok(
+      titleBandHasGold(data.data as unknown as Uint8ClampedArray, data.width, data.height),
+      `Self Check-IN gold title pixels missing for ${c.label}`,
+    );
     const code = jsQR(data.data as unknown as Uint8ClampedArray, data.width, data.height, {
       inversionAttempts: 'dontInvert',
     });
     assert.ok(code, `QR should decode for ${c.label}`);
     assert.equal(code!.data, url);
-    console.log(`  ✓ scannable poster PNG (${c.label})`);
+    console.log(`  ✓ scannable poster PNG with title (${c.label})`);
   }
+
 }
 
-assert.equal(SCHEDULE_WINDOW_BEFORE_MS, 30 * 60 * 1000);
+assert.equal(SCHEDULE_WINDOW_BEFORE_MS, 0);
 assert.equal(SCHEDULE_WINDOW_AFTER_MS, 2 * 60 * 60 * 1000);
-console.log('  ✓ schedule window defaults are −30m / +2h');
+console.log('  ✓ schedule window defaults are same-day IST / +2h grace');
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -201,6 +247,11 @@ assert.equal(/\bTRUNCATE\b/i.test(migNoComments), false);
 assert.equal(/\bDELETE\s+FROM\b/i.test(migNoComments), false);
 assert.equal(/\bALTER\s+TABLE\b[\s\S]{0,80}\bDROP\b/i.test(migNoComments), false);
 console.log('  ✓ business diary migration is additive (no DROP/TRUNCATE/DELETE FROM)');
+
+// Docker image must seed Playfair into ./assets/fonts (rsyncs via src/assets/fonts).
+const dockerfile = fs.readFileSync(path.resolve(__dirname, '../../Dockerfile.prod'), 'utf8');
+assert.ok(dockerfile.includes('src/assets/fonts'), 'Dockerfile.prod must copy poster fonts from src/assets/fonts');
+console.log('  ✓ Dockerfile ships poster fonts');
 
 runAsyncCases()
   .then(() => {

@@ -14,9 +14,11 @@ COPY package.json package-lock.json* ./
 COPY prisma ./prisma
 COPY tsconfig.json ./
 COPY src ./src
-# Logo lives under src/assets (always rsynced with src). Do NOT require top-level ./assets on the VPS.
-RUN mkdir -p ./assets \
+# Logo + poster fonts live under src/assets (always rsynced with src). Do NOT require top-level ./assets on the VPS.
+# Playfair Display must ship in the image — without it, poster PNGs render QR+logo only (missing "Self Check-IN").
+RUN mkdir -p ./assets/fonts \
   && if [ -f ./src/assets/nb-logo.png ]; then cp ./src/assets/nb-logo.png ./assets/nb-logo.png; fi \
+  && if [ -d ./src/assets/fonts ]; then cp -a ./src/assets/fonts/. ./assets/fonts/; fi \
   && touch ./assets/.keep
 RUN npx prisma generate
 RUN npm run build

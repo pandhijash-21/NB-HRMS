@@ -1384,12 +1384,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   // ── Desktop Layout (Two Column) ───────────────────────────────────────────
   Widget _buildDesktopLayout(_VmsPalette p) {
     return Padding(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: Column(
         children: [
           if (_showKpis) ...[
             _buildKpiMetricsRow(p),
-            const SizedBox(height: 18),
+            const SizedBox(height: 10),
           ],
           Expanded(
             child: LayoutBuilder(
@@ -1412,11 +1412,11 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           _persistLeftWidth(left + details.delta.dx);
                         },
                         child: SizedBox(
-                          width: 14,
+                          width: 10,
                           child: Center(
                             child: Container(
-                              width: 4,
-                              height: 48,
+                              width: 3,
+                              height: 40,
                               decoration: BoxDecoration(
                                 color: p.gold.withValues(alpha: 0.55),
                                 borderRadius: BorderRadius.circular(4),
@@ -1668,7 +1668,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           child: Row(
             children: [
               for (var i = 0; i < cards.length; i++) ...[
-                if (i > 0) const SizedBox(width: 10),
+                if (i > 0) const SizedBox(width: 6),
                 cards[i],
               ],
             ],
@@ -1695,8 +1695,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        width: expand ? null : 210,
-        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+        width: expand ? null : 168,
+        padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
         decoration: BoxDecoration(
           color: p.card,
           borderRadius: BorderRadius.circular(12),
@@ -1816,7 +1816,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: p.border)),
             ),
@@ -1844,13 +1844,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             child: Form(
               key: _formKey,
               child: ListView(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                 children: [
                   Text(
                     'PHONE NUMBER (AUTO-LOOKUP) *',
                     style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   TextFormField(
                     controller: _phoneCtrl,
                     keyboardType: TextInputType.phone,
@@ -1982,30 +1982,30 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
 
                   Text(
                     'VISITOR FULL NAME *',
                     style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   TextFormField(
                     controller: _nameCtrl,
                     style: GoogleFonts.inter(color: p.textPrimary),
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Visitor name is required' : null,
                     decoration: _inputDecoration(p, hint: 'e.g. Ramesh Patel', prefixIcon: Icons.person_rounded),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
 
                   // Minimal walk-in: type (+ company/client for CP/DSA), to meet, purpose.
                   Text(
-                    'VISITOR CATEGORY *',
+                    'VISITOR TYPE *',
                     style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   lookupDropdown(
                     category: kVisitorType,
-                    label: 'Visitor Category',
+                    label: 'Visitor Type',
                     value: _selectedVisitorType,
                     fallback: kDefaultVisitorTypes,
                     required: true,
@@ -2013,7 +2013,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     dropdownColor: p.card,
                     iconColor: p.gold,
                     textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                    decoration: _inputDecoration(p, hint: 'Select visitor category', prefixIcon: Icons.category_rounded),
+                    decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
                     onChanged: (v) {
                       setState(() {
                         _selectedVisitorType = v;
@@ -2031,7 +2031,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       });
                     },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
 
                   if (_isCpCustomerType) ...[
                     Text(
@@ -2067,7 +2067,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         style: GoogleFonts.inter(fontSize: 11, color: p.purple),
                       ),
                     ],
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                   ],
 
                   if (_isChannelPartner) ...[
@@ -2095,7 +2095,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           prefixIcon: Icons.handshake_outlined,
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 8),
                     ],
                     Text(
                       'ASSIGNED TO *',
@@ -2133,7 +2133,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     Text(
                       'CURRENTLY HANDLED BY *',
                       style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
@@ -2165,7 +2165,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                   ] else ...[
                     // Host Employee Picker
                     Text(
@@ -2174,7 +2174,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     ),
                     const SizedBox(height: 6),
                     _buildHostEmployeeSelector(p),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                   ],
 
                   if (_needsCompanyClient) ...[
@@ -2187,7 +2187,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           _needsCompanyClient && (v == null || v.trim().isEmpty) ? 'Company name required' : null,
                       decoration: _inputDecoration(p, hint: 'Company / firm', prefixIcon: Icons.business_rounded),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     Text('CLIENT NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                     const SizedBox(height: 6),
                     TextFormField(
@@ -2197,7 +2197,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           _needsCompanyClient && (v == null || v.trim().isEmpty) ? 'Client name required' : null,
                       decoration: _inputDecoration(p, hint: 'Client name', prefixIcon: Icons.handshake_outlined),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                   ],
 
                   Text('PURPOSE *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
@@ -3016,18 +3016,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Text('VISITOR CATEGORY', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    Text('VISITOR TYPE', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                     const SizedBox(height: 6),
                     lookupDropdown(
                       category: kVisitorType,
-                      label: 'Visitor Category',
+                      label: 'Visitor Type',
                       value: visitorType,
                       fallback: kDefaultVisitorTypes,
                       showLabel: false,
                       dropdownColor: p.card,
                       iconColor: p.gold,
                       textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                      decoration: _inputDecoration(p, hint: 'Select category', prefixIcon: Icons.category_rounded),
+                      decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
                       onChanged: (v) => setDlgState(() => visitorType = v),
                     ),
                     if (needsCc) ...[
@@ -3070,7 +3070,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'A single-use entry code will be WhatsApp’d to the visitor (Asia/Kolkata window).',
+                      'A single-use entry code will be WhatsApp’d to the visitor (valid any time on the visit day, Asia/Kolkata).',
                       style: GoogleFonts.inter(fontSize: 12, color: p.textMuted),
                     ),
                   ],
@@ -3670,13 +3670,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: remarksCtrl, decoration: _inputDecoration(p, hint: 'Remarks', prefixIcon: Icons.notes_rounded)),
                 const SizedBox(height: 10),
-                NbDropdownButtonFormField<String>(
+                lookupDropdown(
+                  category: kVisitorType,
+                  label: 'Visitor Type',
                   value: visitorType,
-                  items: kDefaultVisitorTypes
-                      .map((t) => DropdownMenuItem(value: t.code, child: Text(t.label)))
-                      .toList(),
-                  onChanged: (v) => visitorType = v ?? visitorType,
-                  decoration: _inputDecoration(p, hint: 'Type', prefixIcon: Icons.category_rounded),
+                  fallback: kDefaultVisitorTypes,
+                  showLabel: false,
+                  dropdownColor: p.card,
+                  iconColor: p.gold,
+                  textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                  decoration: _inputDecoration(p, hint: 'Visitor type', prefixIcon: Icons.category_rounded),
+                  onChanged: (v) => visitorType = v,
                 ),
               ],
             ),

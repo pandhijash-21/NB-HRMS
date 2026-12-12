@@ -187,7 +187,7 @@ export async function sendVisitorEntryCodeWhatsApp(opts: {
     `Hi ${opts.visitorName}, your visit is scheduled for ${when}${place}.\n` +
     `Your entry code: *${opts.entryCode}*\n` +
     `At reception, scan the visitor QR and choose "I have a code", then enter this code.\n` +
-    `Code is single-use and valid around your scheduled time (Asia/Kolkata).`;
+    `Code is single-use and valid any time on your visit day (Asia/Kolkata).`;
 
   return getVisitorWhatsAppProvider().sendText(opts.phone, message);
 }

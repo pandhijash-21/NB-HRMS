@@ -8,6 +8,7 @@ import { checkRateLimit } from '../push/rateLimit';
 import {
   formatInKolkata,
   isWithinScheduleWindow,
+  scheduleWindowRefusalMessage,
   normalizeIndianMobile,
   parseExpectedAt,
 } from './visitorSchedule';
@@ -467,7 +468,7 @@ export const visitorService = {
     if (visitor.status === 'EXPECTED') {
       if (visitor.expectedAt && !isWithinScheduleWindow(new Date(visitor.expectedAt))) {
         throw new VisitorScanError(
-          `Entry code is only valid around the scheduled time (${formatInKolkata(new Date(visitor.expectedAt))} Asia/Kolkata)`,
+          scheduleWindowRefusalMessage(new Date(visitor.expectedAt)),
           await this.enrichVisitor(visitor),
           400,
         );
@@ -1267,6 +1268,31 @@ export const visitorService = {
       where: { id, isActive: true },
     });
     if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+
+    // Dynamic visitor types from reception-managed system_lookups (same source as desk).
+    let visitorTypes: Array<{ code: string; label: string }> = [];
+    try {
+      const rows = await prisma.systemLookup.findMany({
+        where: { category: 'VISITOR_TYPE', isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+        select: { code: true, label: true },
+      });
+      visitorTypes = rows.map((r) => ({ code: r.code, label: r.label }));
+    } catch {
+      visitorTypes = [];
+    }
+    if (!visitorTypes.length) {
+      visitorTypes = [
+        { code: 'CLIENT', label: 'Client / Customer' },
+        { code: 'CHANNEL_PARTNER', label: 'Channel Partner (Hub)' },
+        { code: 'DSA', label: 'DSA' },
+        { code: 'VISITOR_CP', label: 'Visitor CP (Unregistered)' },
+        { code: 'VENDOR', label: 'Vendor / Partner' },
+        { code: 'GUEST', label: 'Personal Guest' },
+        { code: 'OTHER', label: 'Other' },
+      ];
+    }
+
     return {
       buildingId: building.id,
       buildingName: building.name,
@@ -1274,20 +1300,22 @@ export const visitorService = {
       entryUrl: this.entryPosterUrl(building.id),
       neverExpires: true,
       buildingScoped: true,
-      visitorTypes: [
-        { code: 'CLIENT', label: 'Visitor' },
-        { code: 'CHANNEL_PARTNER', label: 'CP' },
-        { code: 'DSA', label: 'DSA' },
-      ],
+      visitorTypes,
       timezone: 'Asia/Kolkata',
     };
   },
 
-  async searchPublicHosts(opts: { query?: string; limit?: number; buildingId: string }) {
+  async searchPublicHosts(opts: { query?: string; limit?: number; buildingId: string; rateKey?: string }) {
     const buildingId = String(opts.buildingId || '').trim();
     if (!buildingId) {
       throw new VisitorScanError('buildingId is required to list hosts for this entry desk', undefined, 400);
     }
+    const rateKey = String(opts.rateKey || 'anon').slice(0, 128);
+    const rl = checkRateLimit(`visitor-public-hosts:${rateKey}:${buildingId}`, 40, 60 * 1000);
+    if (!rl.ok) {
+      throw new VisitorScanError(`Too many host searches. Try again in ${rl.retryAfterSec}s`, undefined, 429);
+    }
+
     const building = await (prisma as any).visitorBuilding.findFirst({
       where: { id: buildingId, isActive: true },
       select: { id: true, subOrganization: true },
@@ -1295,41 +1323,51 @@ export const visitorService = {
     if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
 
     const q = String(opts.query || '').trim();
-    const take = Math.min(50, Math.max(1, Number(opts.limit) || 20));
-    const where: any = {};
-    if (building.subOrganization) {
-      where.subOrganization = building.subOrganization;
-    }
-    if (q) {
-      where.AND = [
-        ...(where.AND || []),
-        {
+    const take = Math.min(40, Math.max(1, Number(opts.limit) || 20));
+
+    const textFilter = q
+      ? {
           OR: [
-            { fullName: { contains: q, mode: 'insensitive' } },
-            { employeeCode: { contains: q, mode: 'insensitive' } },
-            { department: { contains: q, mode: 'insensitive' } },
+            { fullName: { contains: q, mode: 'insensitive' as const } },
+            { department: { contains: q, mode: 'insensitive' as const } },
+            { designation: { contains: q, mode: 'insensitive' as const } },
+            { employeeCode: { contains: q, mode: 'insensitive' as const } },
           ],
+        }
+      : null;
+
+    const activeEmployee = { employee: { status: 'ACTIVE' as const } };
+
+    const run = async (scopeSubOrg: boolean) => {
+      const where: any = {
+        AND: [activeEmployee, ...(textFilter ? [textFilter] : [])],
+      };
+      if (scopeSubOrg && building.subOrganization) {
+        where.AND.push({ subOrganization: building.subOrganization });
+      }
+      return prisma.employeeGeneralInfo.findMany({
+        where,
+        select: {
+          employeeId: true,
+          fullName: true,
+          department: true,
         },
-      ];
+        orderBy: { fullName: 'asc' },
+        take,
+      });
+    };
+
+    // Prefer building sub-org when set; fall back to org-wide so visitors can always find hosts.
+    let rows = await run(true);
+    if (!rows.length && building.subOrganization) {
+      rows = await run(false);
     }
-    const rows = await prisma.employeeGeneralInfo.findMany({
-      where,
-      select: {
-        employeeId: true,
-        fullName: true,
-        department: true,
-        designation: true,
-        employeeCode: true,
-      },
-      orderBy: { fullName: 'asc' },
-      take,
-    });
+
+    // Public payload: name + department only (no phone / email / codes).
     return rows.map((r) => ({
       employeeId: r.employeeId,
       fullName: r.fullName,
-      department: r.department,
-      designation: r.designation,
-      employeeCode: r.employeeCode,
+      department: r.department || null,
     }));
   },
 
@@ -1364,6 +1402,15 @@ export const visitorService = {
     });
     if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
 
+    const hostId = Number(input.hostEmployeeId);
+    const host = await prisma.employeeGeneralInfo.findFirst({
+      where: { employeeId: hostId, employee: { status: 'ACTIVE' } },
+      select: { employeeId: true, fullName: true },
+    });
+    if (!host) {
+      throw new VisitorScanError('Selected host employee was not found. Search again and pick a name.', undefined, 400);
+    }
+
     // Soft duplicate guard: same phone + building already CHECKED_IN today.
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
@@ -1384,24 +1431,29 @@ export const visitorService = {
       );
     }
 
-    return this.checkIn(
-      {
-        visitorName: input.visitorName,
-        phoneNumber: phone,
-        hostEmployeeId: Number(input.hostEmployeeId),
-        purpose: input.purpose,
-        visitorType,
-        companyName: input.companyName,
-        clientName: input.clientName,
-        buildingId: building.id,
-        buildingName: building.name,
-        subOrganization: building.subOrganization || undefined,
-        checkInNow: true,
-        checkInVia: 'PUBLIC_FORM',
-        sendWhatsApp: false,
-      },
-      undefined,
-    );
+    try {
+      return await this.checkIn(
+        {
+          visitorName: input.visitorName,
+          phoneNumber: phone,
+          hostEmployeeId: hostId,
+          purpose: input.purpose,
+          visitorType,
+          companyName: input.companyName,
+          clientName: input.clientName,
+          buildingId: building.id,
+          buildingName: building.name,
+          subOrganization: building.subOrganization || undefined,
+          checkInNow: true,
+          checkInVia: 'PUBLIC_FORM',
+          sendWhatsApp: false,
+        },
+        undefined,
+      );
+    } catch (e: any) {
+      if (e instanceof VisitorScanError) throw e;
+      throw new VisitorScanError(e?.message || 'Check-in failed. Please try again or ask reception.', undefined, 400);
+    }
   },
 
   async redeemEntryCode(code: string, opts: { buildingId: string; rateKey: string }) {

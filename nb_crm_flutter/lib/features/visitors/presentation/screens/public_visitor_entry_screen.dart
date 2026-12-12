@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +11,7 @@ import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 
 /// Lifetime public self check-in page — building-specific only: `/visitor-entry/:buildingId`.
+/// Self-contained light/dark palettes so MaterialApp theme never hides labels/inputs.
 class PublicVisitorEntryScreen extends StatefulWidget {
   const PublicVisitorEntryScreen({super.key, required this.buildingId});
 
@@ -16,6 +19,77 @@ class PublicVisitorEntryScreen extends StatefulWidget {
 
   @override
   State<PublicVisitorEntryScreen> createState() => _PublicVisitorEntryScreenState();
+}
+
+class _PublicEntryPalette {
+  const _PublicEntryPalette({
+    required this.bg,
+    required this.card,
+    required this.border,
+    required this.text,
+    required this.muted,
+    required this.hint,
+    required this.fieldFill,
+    required this.accent,
+    required this.onAccent,
+    required this.errorBg,
+    required this.errorFg,
+    required this.okBg,
+    required this.okFg,
+    required this.chipBg,
+  });
+
+  final Color bg;
+  final Color card;
+  final Color border;
+  final Color text;
+  final Color muted;
+  final Color hint;
+  final Color fieldFill;
+  final Color accent;
+  final Color onAccent;
+  final Color errorBg;
+  final Color errorFg;
+  final Color okBg;
+  final Color okFg;
+  final Color chipBg;
+
+  static _PublicEntryPalette of(Brightness brightness) {
+    if (brightness == Brightness.dark) {
+      return const _PublicEntryPalette(
+        bg: Color(0xFF121214),
+        card: Color(0xFF1C1C1F),
+        border: Color(0xFF3F3F46),
+        text: Color(0xFFF5F5F4),
+        muted: Color(0xFFA8A29E),
+        hint: Color(0xFF78716C),
+        fieldFill: Color(0xFF27272A),
+        accent: Color(0xFFC4A46A),
+        onAccent: Color(0xFF1A1A1C),
+        errorBg: Color(0xFF450A0A),
+        errorFg: Color(0xFFFECACA),
+        okBg: Color(0xFF052E16),
+        okFg: Color(0xFFBBF7D0),
+        chipBg: Color(0xFF292524),
+      );
+    }
+    return const _PublicEntryPalette(
+      bg: Color(0xFFF7F4EF),
+      card: Color(0xFFFFFFFF),
+      border: Color(0xFFD6D3D1),
+      text: Color(0xFF1C1917),
+      muted: Color(0xFF57534E),
+      hint: Color(0xFF78716C),
+      fieldFill: Color(0xFFFFFFFF),
+      accent: Color(0xFF8F7644),
+      onAccent: Color(0xFFFFFFFF),
+      errorBg: Color(0xFFFEE2E2),
+      errorFg: Color(0xFF991B1B),
+      okBg: Color(0xFFDCFCE7),
+      okFg: Color(0xFF166534),
+      chipBg: Color(0xFFF5F5F4),
+    );
+  }
 }
 
 class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
@@ -29,14 +103,22 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
 
   bool _loadingMeta = true;
   bool _submitting = false;
+  bool _searchingHosts = false;
   bool _codeMode = false;
   String? _error;
   String? _success;
+  String? _hostSearchError;
   late final String _buildingId;
   String? _buildingName;
   List<Map<String, dynamic>> _hosts = const [];
+  List<Map<String, String>> _visitorTypes = const [
+    {'code': 'CLIENT', 'label': 'Client / Customer'},
+    {'code': 'CHANNEL_PARTNER', 'label': 'Channel Partner (Hub)'},
+    {'code': 'DSA', 'label': 'DSA'},
+  ];
   Map<String, dynamic>? _selectedHost;
   String _visitorType = 'CLIENT';
+  Timer? _hostDebounce;
 
   VisitorRepository get _repo => context.read<VisitorRepository>();
 
@@ -56,6 +138,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
 
   @override
   void dispose() {
+    _hostDebounce?.cancel();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _purposeCtrl.dispose();
@@ -82,28 +165,79 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     try {
       final data = await _repo.getPublicEntryMeta(buildingId: _buildingId);
       if (!mounted) return;
+      final rawTypes = data['visitorTypes'];
+      final types = <Map<String, String>>[];
+      if (rawTypes is List) {
+        for (final item in rawTypes) {
+          if (item is Map) {
+            final code = item['code']?.toString().trim() ?? '';
+            final label = item['label']?.toString().trim() ?? code;
+            if (code.isNotEmpty) types.add({'code': code, 'label': label.isEmpty ? code : label});
+          }
+        }
+      }
       setState(() {
-        _buildingName = data['buildingName']?.toString() ?? data['buildingName']?.toString();
+        _buildingName = data['buildingName']?.toString();
+        if (types.isNotEmpty) {
+          _visitorTypes = types;
+          if (!_visitorTypes.any((t) => t['code'] == _visitorType)) {
+            _visitorType = _visitorTypes.first['code']!;
+          }
+        }
         _loadingMeta = false;
       });
       await _searchHosts('');
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _loadingMeta = false;
-        _error =
-            'Could not load visitor entry for this building. Check the poster QR or ask reception.';
+        _error = _friendlyError(
+          e,
+          fallback: 'Could not load visitor entry for this building. Check the poster QR or ask reception.',
+        );
       });
     }
   }
 
+  String _friendlyError(Object e, {required String fallback}) {
+    final raw = e.toString().replaceFirst('Exception: ', '').trim();
+    if (raw.isEmpty || raw == 'null') return fallback;
+    return raw;
+  }
+
+  void _onHostQueryChanged(String v) {
+    _hostDebounce?.cancel();
+    _hostDebounce = Timer(const Duration(milliseconds: 280), () {
+      if (v.trim().length >= 2 || v.trim().isEmpty) {
+        _searchHosts(v);
+      }
+    });
+  }
+
   Future<void> _searchHosts(String q) async {
     if (!_hasBuildingId) return;
+    setState(() {
+      _searchingHosts = true;
+      _hostSearchError = null;
+    });
     try {
       final list = await _repo.searchPublicHosts(buildingId: _buildingId, q: q, limit: 25);
       if (!mounted) return;
-      setState(() => _hosts = list);
-    } catch (_) {}
+      setState(() {
+        _hosts = list;
+        _searchingHosts = false;
+        if (list.isEmpty && q.trim().isNotEmpty) {
+          _hostSearchError = 'No employees matched “${q.trim()}”. Try another name or department.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hosts = const [];
+        _searchingHosts = false;
+        _hostSearchError = _friendlyError(e, fallback: 'Could not search employees. Check your connection and retry.');
+      });
+    }
   }
 
   Future<void> _submitWalkIn() async {
@@ -124,6 +258,13 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       setState(() => _error = 'Company name and Client name are required for CP / DSA.');
       return;
     }
+    final hostId = _selectedHost!['employeeId'];
+    final hostEmployeeId = hostId is int ? hostId : int.tryParse('$hostId');
+    if (hostEmployeeId == null) {
+      setState(() => _error = 'Please select a host from the search results.');
+      return;
+    }
+
     setState(() {
       _submitting = true;
       _error = null;
@@ -133,7 +274,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       final pass = await _repo.publicSelfCheckIn({
         'visitorName': name,
         'phoneNumber': phone,
-        'hostEmployeeId': _selectedHost!['employeeId'],
+        'hostEmployeeId': hostEmployeeId,
         'purpose': purpose,
         'visitorType': _visitorType,
         'buildingId': _buildingId,
@@ -150,11 +291,13 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         _purposeCtrl.clear();
         _companyCtrl.clear();
         _clientCtrl.clear();
+        _hostSearchCtrl.clear();
         _selectedHost = null;
+        _hosts = const [];
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = _friendlyError(e, fallback: 'Check-in failed. Please try again or ask reception.'));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -186,7 +329,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = _friendlyError(e, fallback: 'Could not redeem that code. Ask reception for help.'));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -194,175 +337,251 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final p = _PublicEntryPalette.of(brightness);
     final width = MediaQuery.sizeOf(context).width;
     final pad = width < 420 ? 16.0 : 24.0;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F4EF),
-      body: SafeArea(
-        child: _loadingMeta
-            ? const Center(child: CircularProgressIndicator())
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(pad, 20, pad, 32),
-                    children: [
-                      Text(
-                        _buildingName != null && _buildingName!.isNotEmpty
-                            ? _buildingName!
-                            : 'NB Visitor Entry',
-                        style: GoogleFonts.inter(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF1C1917),
+    return Theme(
+      data: ThemeData(
+        useMaterial3: true,
+        brightness: brightness,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: p.accent,
+          brightness: brightness,
+          surface: p.card,
+          onSurface: p.text,
+        ),
+        scaffoldBackgroundColor: p.bg,
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: p.fieldFill,
+          hintStyle: TextStyle(color: p.hint),
+          labelStyle: TextStyle(color: p.muted),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: ButtonStyle(
+            foregroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) return p.onAccent;
+              return p.text;
+            }),
+            backgroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) return p.accent;
+              return p.card;
+            }),
+          ),
+        ),
+      ),
+      child: Scaffold(
+        backgroundColor: p.bg,
+        body: SafeArea(
+          child: _loadingMeta
+              ? Center(child: CircularProgressIndicator(color: p.accent))
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: ListView(
+                      padding: EdgeInsets.fromLTRB(pad, 20, pad, 32),
+                      children: [
+                        Text(
+                          _buildingName != null && _buildingName!.isNotEmpty
+                              ? _buildingName!
+                              : 'NB Visitor Entry',
+                          style: GoogleFonts.inter(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _buildingName != null && _buildingName!.isNotEmpty
-                            ? 'Visitor self check-in · this building only'
-                            : (_hasBuildingId
-                                ? 'Visitor self check-in · this building only'
-                                : 'Scan the building-specific poster QR (no global entry link)'),
-                        style: GoogleFonts.inter(fontSize: 15, color: const Color(0xFF57534E)),
-                      ),
-                      const SizedBox(height: 18),
-                      if (_error != null) _banner(_error!, isError: true),
-                      if (_success != null) _banner(_success!, isError: false),
-                      if (_hasBuildingId) ...[
-                        SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(
-                              value: false,
-                              label: Text('Walk-in'),
-                              icon: Icon(Icons.edit_outlined),
-                            ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text('I have a code'),
-                              icon: Icon(Icons.pin_outlined),
-                            ),
-                          ],
-                          selected: {_codeMode},
-                          onSelectionChanged: (s) => setState(() {
-                            _codeMode = s.first;
-                            _error = null;
-                            _success = null;
-                          }),
+                        const SizedBox(height: 6),
+                        Text(
+                          _buildingName != null && _buildingName!.isNotEmpty
+                              ? 'Visitor self check-in · this building only'
+                              : (_hasBuildingId
+                                  ? 'Visitor self check-in · this building only'
+                                  : 'Scan the building-specific poster QR (no global entry link)'),
+                          style: GoogleFonts.inter(fontSize: 15, color: p.muted),
                         ),
                         const SizedBox(height: 18),
-                        if (_codeMode) ..._codeForm() else ..._walkInForm(),
+                        if (_error != null) _banner(p, _error!, isError: true),
+                        if (_success != null) _banner(p, _success!, isError: false),
+                        if (_hasBuildingId) ...[
+                          SegmentedButton<bool>(
+                            segments: const [
+                              ButtonSegment(
+                                value: false,
+                                label: Text('Walk-in'),
+                                icon: Icon(Icons.edit_outlined),
+                              ),
+                              ButtonSegment(
+                                value: true,
+                                label: Text('I have a code'),
+                                icon: Icon(Icons.pin_outlined),
+                              ),
+                            ],
+                            selected: {_codeMode},
+                            onSelectionChanged: (s) => setState(() {
+                              _codeMode = s.first;
+                              _error = null;
+                              _success = null;
+                            }),
+                          ),
+                          const SizedBox(height: 18),
+                          if (_codeMode) ..._codeForm(p) else ..._walkInForm(p),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }
 
-  List<Widget> _walkInForm() {
+  List<Widget> _walkInForm(_PublicEntryPalette p) {
     return [
-      Text('Name *', style: _labelStyle),
+      Text('Name *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
         controller: _nameCtrl,
         textCapitalization: TextCapitalization.words,
-        decoration: _decoration('Your full name'),
+        style: TextStyle(color: p.text),
+        decoration: _decoration(p, 'Your full name'),
       ),
       const SizedBox(height: 12),
-      Text('Mobile number *', style: _labelStyle),
+      Text('Mobile number *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
         controller: _phoneCtrl,
         keyboardType: TextInputType.phone,
+        style: TextStyle(color: p.text),
         inputFormatters: [
           FilteringTextInputFormatter.digitsOnly,
           LengthLimitingTextInputFormatter(10),
         ],
-        decoration: _decoration('10-digit mobile'),
+        decoration: _decoration(p, '10-digit mobile'),
       ),
       const SizedBox(height: 12),
-      Text('Visitor type', style: _labelStyle),
+      Text('Visitor type *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       NbDropdownButtonFormField<String>(
         // ignore: deprecated_member_use — controlled field; value tracks visitor type
-        value: _visitorType,
-        items: const [
-          DropdownMenuItem(value: 'CLIENT', child: Text('Visitor')),
-          DropdownMenuItem(value: 'CHANNEL_PARTNER', child: Text('CP')),
-          DropdownMenuItem(value: 'DSA', child: Text('DSA')),
+        value: _visitorTypes.any((t) => t['code'] == _visitorType) ? _visitorType : null,
+        items: [
+          for (final t in _visitorTypes)
+            DropdownMenuItem(
+              value: t['code'],
+              child: Text(t['label'] ?? t['code']!, style: TextStyle(color: p.text)),
+            ),
         ],
-        onChanged: (v) => setState(() => _visitorType = v ?? 'CLIENT'),
-        decoration: _decoration('Type'),
+        onChanged: (v) => setState(() => _visitorType = v ?? _visitorTypes.first['code']!),
+        decoration: _decoration(p, 'Visitor type'),
+        dropdownColor: p.card,
       ),
       if (_needsCompanyClient) ...[
         const SizedBox(height: 12),
-        Text('Company name *', style: _labelStyle),
+        Text('Company name *', style: _labelStyle(p)),
         const SizedBox(height: 6),
-        TextField(controller: _companyCtrl, decoration: _decoration('Company / firm')),
+        TextField(
+          controller: _companyCtrl,
+          style: TextStyle(color: p.text),
+          decoration: _decoration(p, 'Company / firm'),
+        ),
         const SizedBox(height: 12),
-        Text('Client name *', style: _labelStyle),
+        Text('Client name *', style: _labelStyle(p)),
         const SizedBox(height: 6),
-        TextField(controller: _clientCtrl, decoration: _decoration('Client name')),
+        TextField(
+          controller: _clientCtrl,
+          style: TextStyle(color: p.text),
+          decoration: _decoration(p, 'Client name'),
+        ),
       ],
       const SizedBox(height: 12),
-      Text('To meet *', style: _labelStyle),
+      Text('To meet *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
         controller: _hostSearchCtrl,
-        decoration: _decoration('Search employee').copyWith(
-          suffixIcon: IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: () => _searchHosts(_hostSearchCtrl.text),
-          ),
+        style: TextStyle(color: p.text),
+        decoration: _decoration(p, 'Search by name or department').copyWith(
+          suffixIcon: _searchingHosts
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+                  ),
+                )
+              : IconButton(
+                  icon: Icon(Icons.search, color: p.muted),
+                  onPressed: () => _searchHosts(_hostSearchCtrl.text),
+                ),
         ),
-        onChanged: (v) {
-          if (v.trim().length >= 2 || v.isEmpty) _searchHosts(v);
-        },
+        onChanged: _onHostQueryChanged,
+        onSubmitted: _searchHosts,
       ),
+      if (_hostSearchError != null) ...[
+        const SizedBox(height: 6),
+        Text(_hostSearchError!, style: GoogleFonts.inter(fontSize: 13, color: p.errorFg)),
+      ],
       const SizedBox(height: 8),
       if (_selectedHost != null)
         Chip(
-          label: Text(_selectedHost!['fullName']?.toString() ?? 'Host'),
+          backgroundColor: p.chipBg,
+          label: Text(
+            _selectedHost!['fullName']?.toString() ?? 'Host',
+            style: TextStyle(color: p.text),
+          ),
+          deleteIconColor: p.muted,
           onDeleted: () => setState(() => _selectedHost = null),
         ),
       ..._hosts.take(8).map((h) {
         final selected = _selectedHost?['employeeId'] == h['employeeId'];
-        return ListTile(
-          dense: true,
-          selected: selected,
-          title: Text(h['fullName']?.toString() ?? ''),
-          subtitle: Text(
-            [
-              h['designation'],
-              h['department'],
-            ].where((e) => e != null && e.toString().isNotEmpty).join(' · '),
+        final dept = h['department']?.toString().trim();
+        return Material(
+          color: selected ? p.accent.withValues(alpha: 0.15) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          child: ListTile(
+            dense: true,
+            selected: selected,
+            title: Text(h['fullName']?.toString() ?? '', style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+            subtitle: dept == null || dept.isEmpty
+                ? null
+                : Text(dept, style: TextStyle(color: p.muted, fontSize: 12)),
+            onTap: () => setState(() {
+              _selectedHost = h;
+              _hostSearchError = null;
+            }),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            minVerticalPadding: 8,
           ),
-          onTap: () => setState(() => _selectedHost = h),
-          contentPadding: EdgeInsets.zero,
-          minVerticalPadding: 8,
         );
       }),
       const SizedBox(height: 12),
-      Text('Purpose *', style: _labelStyle),
+      Text('Purpose *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
         controller: _purposeCtrl,
-        decoration: _decoration('e.g. Meeting, Delivery'),
+        style: TextStyle(color: p.text),
+        decoration: _decoration(p, 'e.g. Meeting, Delivery'),
       ),
       const SizedBox(height: 20),
       SizedBox(
         height: 48,
         width: double.infinity,
         child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accent,
+            foregroundColor: p.onAccent,
+            disabledBackgroundColor: p.accent.withValues(alpha: 0.4),
+          ),
           onPressed: _submitting ? null : _submitWalkIn,
           child: _submitting
-              ? const SizedBox(
+              ? SizedBox(
                   width: 22,
                   height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: p.onAccent),
                 )
               : const Text('Check in'),
         ),
@@ -370,35 +589,41 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     ];
   }
 
-  List<Widget> _codeForm() {
+  List<Widget> _codeForm(_PublicEntryPalette p) {
     return [
       Text(
-        'Enter the 6-character code from WhatsApp for a visit scheduled at ${_buildingName ?? "this building"}. Valid around the scheduled time (Asia/Kolkata), single use.',
-        style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF57534E)),
+        'Enter the 6-character code from WhatsApp for a visit scheduled at ${_buildingName ?? "this building"}. Valid any time on your visit day (Asia/Kolkata), single use.',
+        style: GoogleFonts.inter(fontSize: 14, color: p.muted),
       ),
       const SizedBox(height: 14),
-      Text('Entry code *', style: _labelStyle),
+      Text('Entry code *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
         controller: _codeCtrl,
+        style: TextStyle(color: p.text, letterSpacing: 2, fontWeight: FontWeight.w600),
         textCapitalization: TextCapitalization.characters,
         inputFormatters: [
           FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
           LengthLimitingTextInputFormatter(6),
         ],
-        decoration: _decoration('e.g. AB12CD'),
+        decoration: _decoration(p, 'e.g. AB12CD'),
       ),
       const SizedBox(height: 20),
       SizedBox(
         height: 48,
         width: double.infinity,
         child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accent,
+            foregroundColor: p.onAccent,
+            disabledBackgroundColor: p.accent.withValues(alpha: 0.4),
+          ),
           onPressed: _submitting ? null : _redeemCode,
           child: _submitting
-              ? const SizedBox(
+              ? SizedBox(
                   width: 22,
                   height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: p.onAccent),
                 )
               : const Text('Check in with code'),
         ),
@@ -406,36 +631,41 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     ];
   }
 
-  Widget _banner(String text, {required bool isError}) {
+  Widget _banner(_PublicEntryPalette p, String text, {required bool isError}) {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isError ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+        color: isError ? p.errorBg : p.okBg,
         borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: isError ? p.errorFg.withValues(alpha: 0.35) : p.okFg.withValues(alpha: 0.35)),
       ),
       child: Text(
         text,
         style: GoogleFonts.inter(
-          color: isError ? const Color(0xFF991B1B) : const Color(0xFF166534),
+          color: isError ? p.errorFg : p.okFg,
           fontSize: 14,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
   }
 
-  TextStyle get _labelStyle => GoogleFonts.inter(
+  TextStyle _labelStyle(_PublicEntryPalette p) => GoogleFonts.inter(
         fontSize: 13,
         fontWeight: FontWeight.w600,
-        color: const Color(0xFF44403C),
+        color: p.text,
       );
 
-  InputDecoration _decoration(String hint) => InputDecoration(
+  InputDecoration _decoration(_PublicEntryPalette p, String hint) => InputDecoration(
         hintText: hint,
+        hintStyle: TextStyle(color: p.hint),
         filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        fillColor: p.fieldFill,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.border)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.accent, width: 1.5)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       );
 }

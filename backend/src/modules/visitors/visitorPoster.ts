@@ -147,8 +147,11 @@ function resolveLogoPath(): string | null {
 export function resolvePosterFontPaths(): { bold?: string; semibold?: string; regular?: string; ornament?: string } {
   const roots = [
     path.resolve(process.cwd(), 'assets/fonts'),
+    path.resolve(process.cwd(), 'src/assets/fonts'),
     path.resolve(__dirname, '../../../assets/fonts'),
+    path.resolve(__dirname, '../../../src/assets/fonts'),
     path.resolve(__dirname, '../../assets/fonts'),
+    path.resolve(__dirname, '../../src/assets/fonts'),
     path.resolve(process.cwd(), '../nb_crm_flutter/assets/fonts'),
     path.resolve(__dirname, '../../../../nb_crm_flutter/assets/fonts'),
   ];
@@ -172,26 +175,43 @@ export function resolvePosterFontPaths(): { bold?: string; semibold?: string; re
 }
 
 let fontsRegistered = false;
+/** First successfully registered family used for the title (napi-rs does not CSS-fallback font lists). */
+let titleFontFamily = 'sans-serif';
 function ensureFonts() {
   if (fontsRegistered) return;
   fontsRegistered = true;
   const bundled = resolvePosterFontPaths();
   const pairs: Array<[string | undefined, string]> = [
-    [bundled.bold, 'PlayfairBold'],
     [bundled.semibold, 'PlayfairSemiBold'],
+    [bundled.bold, 'PlayfairBold'],
     [bundled.regular, 'PlayfairRegular'],
     [bundled.ornament, 'CormorantSemiBold'],
-    // Fallbacks if assets missing on a sparse checkout
+    // Fallbacks if assets missing on a sparse checkout / broken image
     ['C:/Windows/Fonts/georgia.ttf', 'PlayfairBold'],
+    ['C:/Windows/Fonts/georgiab.ttf', 'PlayfairBold'],
     ['/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf', 'PlayfairBold'],
+    ['/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf', 'PlayfairBold'],
   ];
+  const registered: string[] = [];
   for (const [p, name] of pairs) {
     if (!p) continue;
     try {
-      if (fs.existsSync(p)) GlobalFonts.registerFromPath(p, name);
+      if (fs.existsSync(p)) {
+        GlobalFonts.registerFromPath(p, name);
+        registered.push(name);
+      }
     } catch {
       /* ignore */
     }
+  }
+  titleFontFamily =
+    registered.find((n) => n === 'PlayfairSemiBold') ||
+    registered.find((n) => n === 'PlayfairBold') ||
+    registered.find((n) => n === 'PlayfairRegular') ||
+    registered.find((n) => n === 'CormorantSemiBold') ||
+    'sans-serif';
+  if (!registered.length) {
+    console.warn('[visitorPoster] No poster fonts registered — title may be blank in PNG output');
   }
 }
 
@@ -355,15 +375,20 @@ function drawCornerAccents(
   }
 }
 
-/** Letter-spaced title with metallic gold fill (Playfair). */
+/** Letter-spaced title with metallic gold fill (Playfair). Uses a single registered family. */
 function drawPremiumTitle(ctx: DrawCtx, width: number, L: Layout) {
   const fontSize = L.titleSize;
-  ctx.font = `${fontSize}px PlayfairSemiBold, PlayfairBold, CormorantSemiBold, Georgia, serif`;
+  // Single family only — @napi-rs/canvas ignores CSS comma-fallback lists.
+  ctx.font = `bold ${fontSize}px ${titleFontFamily}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
   const chars = Array.from(POSTER_TITLE);
-  const widths = chars.map((ch) => (ch === ' ' ? fontSize * 0.28 : ctx.measureText(ch).width));
+  let widths = chars.map((ch) => (ch === ' ' ? fontSize * 0.28 : ctx.measureText(ch).width));
+  // If the font failed to bind, measureText can return 0 — force a readable advance.
+  if (widths.every((w, i) => chars[i] === ' ' || w < 1)) {
+    widths = chars.map((ch) => (ch === ' ' ? fontSize * 0.28 : fontSize * 0.62));
+  }
   const gap = fontSize * L.titleTracking;
   const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, chars.length - 1);
   let x = width / 2 - total / 2;
@@ -373,14 +398,22 @@ function drawPremiumTitle(ctx: DrawCtx, width: number, L: Layout) {
   grad.addColorStop(0.45, POSTER_BRAND.goldSoft);
   grad.addColorStop(0.75, POSTER_BRAND.gold);
   grad.addColorStop(1, POSTER_BRAND.goldDim);
-  ctx.fillStyle = grad;
 
-  // Soft gold glow behind glyphs
+  // Soft gold glow + solid fill first (guarantees visible glyphs even if gradient fill is flaky),
+  // then overpaint with the metallic gradient.
   ctx.save();
   ctx.shadowColor = 'rgba(196,164,106,0.35)';
   ctx.shadowBlur = Math.max(2, fontSize * 0.12);
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 0;
+  ctx.fillStyle = POSTER_BRAND.goldSoft;
+  let solidX = x;
+  for (let i = 0; i < chars.length; i++) {
+    ctx.fillText(chars[i], solidX, L.titleY);
+    solidX += widths[i] + gap;
+  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = grad;
   for (let i = 0; i < chars.length; i++) {
     ctx.fillText(chars[i], x, L.titleY);
     x += widths[i] + gap;

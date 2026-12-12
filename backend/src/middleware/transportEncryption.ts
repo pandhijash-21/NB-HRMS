@@ -31,7 +31,10 @@ function isPublicCrmEndpoint(req: Request): boolean {
     p.includes('/api/contactus') ||
     p.includes('/api/contact-us') ||
     p.includes('/api/purchase-portal') ||
-    p.includes('/vendor-quote')
+    p.includes('/vendor-quote') ||
+    // Public visitor QR self check-in (meta / hosts / check-in / redeem) — works without CRM login.
+    // Still accepts encrypted Flutter clients; never require transport for these paths.
+    p.includes('/api/visitors/public')
   ) {
     return true;
   }

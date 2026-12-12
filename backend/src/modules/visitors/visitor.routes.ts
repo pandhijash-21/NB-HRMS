@@ -115,10 +115,15 @@ visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
   try {
     const buildingId = String(req.query.buildingId || '').trim();
     if (!buildingId) return res.status(400).json(fail('buildingId is required'));
+    const rateKey =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]
+        : req.ip) || 'unknown';
     const hosts = await visitorService.searchPublicHosts({
       query: req.query.q as string | undefined,
       limit: Number(req.query.limit) || 20,
       buildingId,
+      rateKey,
     });
     return res.json(ok(hosts));
   } catch (e: any) {

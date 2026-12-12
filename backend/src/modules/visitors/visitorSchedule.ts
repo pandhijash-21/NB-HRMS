@@ -2,9 +2,17 @@
 
 export const VISITOR_TZ = 'Asia/Kolkata';
 
-/** Valid from expectedAt - 30m through expectedAt + 2h (default window). */
-export const SCHEDULE_WINDOW_BEFORE_MS = 30 * 60 * 1000;
+/** Fixed IST offset (no DST). */
+const KOLKATA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+/**
+ * Grace after the scheduled instant so late evening arrivals past local midnight
+ * can still redeem (in addition to the full scheduled calendar day).
+ */
 export const SCHEDULE_WINDOW_AFTER_MS = 2 * 60 * 60 * 1000;
+
+/** @deprecated Kept for callers/tests; window now starts at local midnight of the visit day. */
+export const SCHEDULE_WINDOW_BEFORE_MS = 0;
 
 export function parseExpectedAt(input?: string | Date | null): Date | null {
   if (input == null) return null;
@@ -27,16 +35,92 @@ export function formatInKolkata(date: Date): string {
   }).format(date);
 }
 
+export function formatKolkataDate(date: Date): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: VISITOR_TZ,
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+  }).format(date);
+}
+
+export function formatKolkataTime(date: Date): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: VISITOR_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(date);
+}
+
+function kolkataYmd(date: Date): { y: number; m: number; d: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: VISITOR_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return { y: get('year'), m: get('month'), d: get('day') };
+}
+
+/** Midnight Asia/Kolkata on the calendar day of `date`. */
+export function startOfKolkataDay(date: Date): Date {
+  const { y, m, d } = kolkataYmd(date);
+  // Local midnight IST = that civil date 00:00+05:30.
+  return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0) - KOLKATA_OFFSET_MS);
+}
+
+/** Last millisecond of the Asia/Kolkata calendar day of `date`. */
+export function endOfKolkataDay(date: Date): Date {
+  return new Date(startOfKolkataDay(date).getTime() + 24 * 60 * 60 * 1000 - 1);
+}
+
+/**
+ * Check-in is allowed any time on the scheduled Asia/Kolkata calendar day,
+ * plus up to {@link SCHEDULE_WINDOW_AFTER_MS} after the scheduled instant
+ * (covers late arrivals that spill past midnight).
+ */
 export function scheduleWindow(expectedAt: Date): { start: Date; end: Date } {
+  const dayStart = startOfKolkataDay(expectedAt);
+  const dayEnd = endOfKolkataDay(expectedAt);
+  const graceEnd = new Date(expectedAt.getTime() + SCHEDULE_WINDOW_AFTER_MS);
   return {
-    start: new Date(expectedAt.getTime() - SCHEDULE_WINDOW_BEFORE_MS),
-    end: new Date(expectedAt.getTime() + SCHEDULE_WINDOW_AFTER_MS),
+    start: dayStart,
+    end: graceEnd.getTime() > dayEnd.getTime() ? graceEnd : dayEnd,
   };
 }
 
 export function isWithinScheduleWindow(expectedAt: Date, now = new Date()): boolean {
   const { start, end } = scheduleWindow(expectedAt);
   return now.getTime() >= start.getTime() && now.getTime() <= end.getTime();
+}
+
+/** Visitor-facing explanation when redeem/scan is outside the allowed window. */
+export function scheduleWindowRefusalMessage(expectedAt: Date, now = new Date()): string {
+  const { start, end } = scheduleWindow(expectedAt);
+  const scheduled = formatInKolkata(expectedAt);
+  const openFrom = formatInKolkata(start);
+  const openUntil = formatInKolkata(end);
+  const day = formatKolkataDate(expectedAt);
+
+  if (now.getTime() < start.getTime()) {
+    return (
+      `Too early to check in. This visit is scheduled for ${scheduled} Asia/Kolkata. ` +
+      `You can check in any time on ${day}, from ${openFrom} until ${openUntil}.`
+    );
+  }
+  if (now.getTime() > end.getTime()) {
+    return (
+      `This entry code expired after ${openUntil} Asia/Kolkata ` +
+      `(visit was scheduled for ${scheduled}). Please ask reception for help.`
+    );
+  }
+  return (
+    `Entry code is only valid on ${day} Asia/Kolkata ` +
+    `(${openFrom} – ${openUntil}; scheduled ${scheduled}).`
+  );
 }
 
 export function normalizeIndianMobile(phone?: string | null): string | null {

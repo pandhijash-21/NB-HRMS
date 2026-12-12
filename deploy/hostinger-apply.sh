@@ -146,7 +146,8 @@ ROOT="$ROOT" ENV_FILE="$ENV_FILE" COMPOSE="$COMPOSE" \
 echo "==> Postgres backup before migrate (pg_dump, best-effort)"
 mkdir -p "$ROOT/backups"
 DUMP_FILE="$ROOT/backups/pre-deploy-${SHA}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-if compose exec -T postgres pg_dump -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-nb_crm}" 2>/dev/null \
+# Match docker-compose.prod.yml defaults (env_file may override POSTGRES_USER).
+if compose exec -T postgres pg_dump -U "${POSTGRES_USER:-hrms_user}" -d "${POSTGRES_DB:-nb_crm_db}" 2>/dev/null \
   | gzip -c > "$DUMP_FILE"; then
   if [ -s "$DUMP_FILE" ]; then
     echo "Postgres dump saved: $DUMP_FILE ($(wc -c < "$DUMP_FILE") bytes)"

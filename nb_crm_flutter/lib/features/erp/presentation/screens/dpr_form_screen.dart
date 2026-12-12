@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -1282,7 +1283,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
                           NbFormDropdownWidth(
                             child: _loadingInitial
                                 ? const LinearProgressIndicator()
-                                : DropdownButtonFormField<String>(
+                                : NbDropdownButtonFormField<String>(
                                     key: ValueKey('project_$_projectId'),
                                     isExpanded: true,
                                     initialValue: _projectId,
@@ -1498,7 +1499,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
           Text(task.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           const SizedBox(height: 12),
           _grid([
-            DropdownButtonFormField<String>(
+            NbDropdownButtonFormField<String>(
               key: ValueKey('tower_${task.id}_${draft.towerId}'),
               isExpanded: true,
               initialValue: draft.towerId,
@@ -1517,7 +1518,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
                         _autoSaveDraft();
                       }),
             ),
-            DropdownButtonFormField<int>(
+            NbDropdownButtonFormField<int>(
               key: ValueKey('floor_${task.id}_${draft.floorNo}'),
               isExpanded: true,
               initialValue: draft.floorNo,
@@ -1535,7 +1536,7 @@ class _DprFormScreenState extends State<DprFormScreen> {
                         _autoSaveDraft();
                       }),
             ),
-            DropdownButtonFormField<String>(
+            NbDropdownButtonFormField<String>(
               key: ValueKey('unit_${task.id}_${draft.unitId}'),
               isExpanded: true,
               initialValue: draft.unitId,

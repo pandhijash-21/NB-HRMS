@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/network/dio_client.dart';
@@ -77,7 +78,7 @@ class _AdminNotificationSettingsScreenState
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButtonFormField<String>(
+            NbDropdownButtonFormField<String>(
               initialValue: 'email',
               items: const [
                 DropdownMenuItem(value: 'email', child: Text('Email')),

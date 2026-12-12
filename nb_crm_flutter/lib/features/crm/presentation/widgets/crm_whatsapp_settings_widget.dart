@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -585,7 +586,7 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         value: selectedEvent,
                         decoration: InputDecoration(
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -627,7 +628,7 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         value: selectedTemplateId,
                         decoration: InputDecoration(
                           hintText: _templates.isEmpty ? 'No synced templates found' : 'Select Template',
@@ -1296,7 +1297,7 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
                   children: [
                     const Text('Select Meta Approved Template to Test:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       value: _selectedTestTemplateId,
                       isExpanded: true,
                       decoration: InputDecoration(
@@ -1782,7 +1783,7 @@ class _CrmWhatsappSettingsWidgetState extends State<CrmWhatsappSettingsWidget> {
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 value: selectedId != null &&
                         _templates.any((t) => t.id == selectedId)
                     ? selectedId

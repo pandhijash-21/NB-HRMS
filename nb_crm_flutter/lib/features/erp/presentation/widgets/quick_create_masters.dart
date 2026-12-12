@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/realtime/app_event_bus.dart';
@@ -301,7 +302,7 @@ class ActivityDropdownWithCreate extends StatelessWidget {
               : null,
         ),
         child: DropdownButtonHideUnderline(
-          child: DropdownButton<String?>(
+          child: NbDropdownButton<String?>(
             key: ValueKey('activity-dd-$value-${activities.length}'),
             isExpanded: true,
             isDense: true,
@@ -544,7 +545,7 @@ class MaterialDropdownWithCreate extends StatelessWidget {
         onMaterialCreated(created);
         onChanged(created.id);
       },
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('material-dd-$value-${materials.length}'),
         isExpanded: true,
         initialValue: value,
@@ -756,7 +757,7 @@ class MachineDropdownWithCreate extends StatelessWidget {
         onMachineCreated(created);
         onChanged(created.id);
       },
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('machine-dd-$value-${machines.length}'),
         isExpanded: true,
         initialValue: value,
@@ -931,7 +932,7 @@ class LabourDropdownWithCreate extends StatelessWidget {
         onLabourCreated(created);
         onChanged(created.id);
       },
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('labour-dd-$value-${labour.length}'),
         isExpanded: true,
         initialValue: value,
@@ -1112,7 +1113,7 @@ class StoreDropdownWithCreate extends StatelessWidget {
         onStoreCreated(created);
         onChanged(created.id);
       },
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('store-dd-$value-${stores.length}'),
         isExpanded: true,
         initialValue: value,

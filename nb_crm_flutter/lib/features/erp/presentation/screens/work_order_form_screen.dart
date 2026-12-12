@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -459,7 +460,7 @@ class _WorkOrderFormScreenState extends State<WorkOrderFormScreen> {
                           const LinearProgressIndicator()
                         else
                           NbFormDropdownWidth(
-                            child: DropdownButtonFormField<int>(
+                            child: NbDropdownButtonFormField<int>(
                               key: ValueKey('owner_$_ownerEmployeeId'),
                               isExpanded: true,
                               initialValue: _ownerEmployeeId,
@@ -477,7 +478,7 @@ class _WorkOrderFormScreenState extends State<WorkOrderFormScreen> {
                           const LinearProgressIndicator()
                         else
                           NbFormDropdownWidth(
-                            child: DropdownButtonFormField<String>(
+                            child: NbDropdownButtonFormField<String>(
                               key: ValueKey('proj_$_projectId'),
                               isExpanded: true,
                               initialValue: _projectId,
@@ -529,7 +530,7 @@ class _WorkOrderFormScreenState extends State<WorkOrderFormScreen> {
 
                               return NbFormDropdownWidth(
                                 maxWidth: NbFormMetrics.searchableMaxWidth,
-                                child: DropdownButtonFormField<String>(
+                                child: NbDropdownButtonFormField<String>(
                                   key: ValueKey('tender_app_${matchingApp != null ? (matchingApp.tenderNo ?? matchingApp.applicationNo) : currentVal}'),
                                   isExpanded: true,
                                   initialValue: matchingApp != null ? (matchingApp.tenderNo ?? matchingApp.applicationNo) : currentVal,
@@ -588,7 +589,7 @@ class _WorkOrderFormScreenState extends State<WorkOrderFormScreen> {
                           const SizedBox.shrink()
                         else
                           NbFormDropdownWidth(
-                            child: DropdownButtonFormField<int>(
+                            child: NbDropdownButtonFormField<int>(
                               key: ValueKey('approver_$_approverEmployeeId'),
                               isExpanded: true,
                               initialValue: _approverEmployeeId,

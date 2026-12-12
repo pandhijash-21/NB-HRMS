@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -527,7 +528,7 @@ class VendorDropdownWithCreate extends StatelessWidget {
                   : null,
             ),
             child: DropdownButtonHideUnderline(
-              child: DropdownButton<String?>(
+              child: NbDropdownButton<String?>(
                 key: ValueKey('vendor-dd-$value-${vendors.length}'),
                 isExpanded: true,
                 isDense: true,

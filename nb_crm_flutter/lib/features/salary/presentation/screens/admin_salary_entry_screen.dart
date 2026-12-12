@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -162,7 +163,7 @@ class _AdminSalaryEntryScreenState extends ConsumerState<AdminSalaryEntryScreen>
                     employeesAsync.when(
                       loading: () => const LinearProgressIndicator(color: Color(0xFFC5A059)),
                       error: (e, _) => Text('$e', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                      data: (employees) => DropdownButtonFormField<int>(
+                      data: (employees) => NbDropdownButtonFormField<int>(
                         initialValue: _employeeId,
                         dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                         style: TextStyle(

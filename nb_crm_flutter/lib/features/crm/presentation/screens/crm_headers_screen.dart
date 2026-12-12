@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -1627,7 +1628,7 @@ class _CrmHeadersView extends StatelessWidget {
 
                   const Text('Data Type', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: selectedType,
                     items: const [
@@ -1753,7 +1754,7 @@ class _CrmHeadersView extends StatelessWidget {
 
                   const Text('Source Column (To be merged & removed) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: sourceKey,
                     items: cols
@@ -1773,7 +1774,7 @@ class _CrmHeadersView extends StatelessWidget {
 
                   const Text('Target Column (To keep & store data) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: targetKey,
                     items: cols

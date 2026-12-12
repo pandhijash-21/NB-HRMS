@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/network/api_envelope.dart';
@@ -416,7 +417,7 @@ class _AdminAttendanceReportScreenState extends State<AdminAttendanceReportScree
                                   children: [
                                     Expanded(
                                       flex: 3,
-                                      child: DropdownButtonFormField<int>(
+                                      child: NbDropdownButtonFormField<int>(
                                         initialValue: _month,
                                         decoration: _inputDeco('Month', isDark),
                                         items: List.generate(12, (i) {
@@ -433,7 +434,7 @@ class _AdminAttendanceReportScreenState extends State<AdminAttendanceReportScree
                                     const SizedBox(width: 12),
                                     Expanded(
                                       flex: 2,
-                                      child: DropdownButtonFormField<int>(
+                                      child: NbDropdownButtonFormField<int>(
                                         initialValue: _year,
                                         decoration: _inputDeco('Year', isDark),
                                         items: List.generate(6, (i) {

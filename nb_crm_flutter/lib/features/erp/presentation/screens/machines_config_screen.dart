@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -194,7 +195,7 @@ class _MachinesConfigScreenState extends State<MachinesConfigScreen> {
                       if (act == null) return const SizedBox.shrink();
                       return Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: DropdownButtonFormField<String>(
+                        child: NbDropdownButtonFormField<String>(
                           initialValue: _subtaskId,
                           decoration: const InputDecoration(labelText: 'Sub-activity (optional)', border: OutlineInputBorder()),
                           items: act.subtasks.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),

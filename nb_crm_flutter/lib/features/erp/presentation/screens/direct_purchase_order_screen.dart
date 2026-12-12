@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -438,7 +439,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                     style: TextStyle(fontSize: 13),
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String?>(
+                  NbDropdownButtonFormField<String?>(
                     value: _projectId,
                     decoration: InputDecoration(
                       labelText: 'Project *',
@@ -480,7 +481,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: DropdownButtonFormField<String?>(
+                        child: NbDropdownButtonFormField<String?>(
                           value: _vendorId,
                           decoration: const InputDecoration(
                             labelText: 'Agency (optional pick)',

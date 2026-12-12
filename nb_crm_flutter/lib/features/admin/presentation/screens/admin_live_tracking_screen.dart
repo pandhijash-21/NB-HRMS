@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_animations/flutter_map_animations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -353,7 +354,7 @@ class _AdminLiveTrackingScreenState
           if (geofences.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: DropdownButton<String?>(
+              child: NbDropdownButton<String?>(
                 value: _selectedGeofenceId,
                 hint: const Text('Filter Zone'),
                 underline: const SizedBox(),

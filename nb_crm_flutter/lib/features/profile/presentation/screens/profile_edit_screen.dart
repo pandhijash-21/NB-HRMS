@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -886,7 +887,7 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
   ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         initialValue: value,
         decoration: InputDecoration(
           labelText: label,
@@ -927,7 +928,7 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
             : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('position-${value ?? 'none'}-${designations.length}'),
         isExpanded: true,
         initialValue: value,
@@ -2998,7 +2999,7 @@ class _EditSalaryTabState extends ConsumerState<EditSalaryTab> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         key: ValueKey('pay-commission-$safeValue'),
                         initialValue: safeValue,
                         decoration: const InputDecoration(
@@ -4119,7 +4120,7 @@ class _AcademicQualDialogState extends ConsumerState<AcademicQualDialog> {
     final safeValue = options.contains(value) ? value : options.first;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<String>(
+      child: NbDropdownButtonFormField<String>(
         key: ValueKey('$label-$safeValue-${options.join()}'),
         initialValue: safeValue,
         decoration: InputDecoration(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -370,7 +371,7 @@ class _AdminLettersConfigScreenState
                 Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
+                      child: NbDropdownButtonFormField<String>(
                         initialValue: fontFamily,
                         items: const ['Arial', 'Times New Roman', 'Georgia', 'Courier New'].map((f) {
                           return DropdownMenuItem(value: f, child: Text(f));
@@ -415,7 +416,7 @@ class _AdminLettersConfigScreenState
                   ],
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   initialValue: alignment.value,
                   items: const ['left', 'center', 'right'].map((v) {
                     return DropdownMenuItem(value: v, child: Text(v));
@@ -806,7 +807,7 @@ class _AdminLettersConfigScreenState
                       Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: NbDropdownButtonFormField<String>(
                               initialValue: _paperSize,
                               items: const ['A2', 'A3', 'A4'].map((v) {
                                 return DropdownMenuItem(value: v, child: Text(v));

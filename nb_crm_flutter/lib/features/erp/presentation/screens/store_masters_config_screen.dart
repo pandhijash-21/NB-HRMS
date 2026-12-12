@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -118,7 +119,7 @@ class _StoreMastersConfigScreenState extends State<StoreMastersConfigScreen> {
                 decoration: const InputDecoration(labelText: 'Location'),
               ),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 value: propertyId,
                 decoration: const InputDecoration(labelText: 'Property'),
                 items: [
@@ -210,7 +211,7 @@ class _StoreMastersConfigScreenState extends State<StoreMastersConfigScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
+                        NbDropdownButtonFormField<String>(
                           value: _propertyId,
                           decoration: const InputDecoration(
                             labelText: 'Property',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -647,7 +648,7 @@ class _EarthPropertySheetState extends State<_EarthPropertySheet> {
     return InputDecorator(
       decoration: InputDecoration(labelText: label),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
+        child: NbDropdownButton<String>(
           isExpanded: true,
           value: value,
           items: items.entries

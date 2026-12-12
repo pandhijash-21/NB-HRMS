@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -1742,7 +1743,7 @@ class _UnitFormScreenState extends State<UnitFormScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
+                          child: NbDropdownButton<String>(
                             isDense: true,
                             hint: const Text('Select unit to copy config & pricing (SAME)'),
                             items: _otherUnits.map((u) {

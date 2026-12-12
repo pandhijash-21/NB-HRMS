@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -394,7 +395,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
         ),
       ),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
+        child: NbDropdownButton<String>(
           value: items.any((i) => i.value == value) ? value : items.first.value,
           dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
           style: TextStyle(
@@ -637,7 +638,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       initialValue: roleId,
                       dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                       style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600),
@@ -654,7 +655,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
                     ),
                   ] else ...[
                     if (names.isNotEmpty) ...[
-                      DropdownButtonFormField<EmployeeNameOption?>(
+                      NbDropdownButtonFormField<EmployeeNameOption?>(
                         initialValue: null,
                         dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                         style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600, fontSize: 13),
@@ -697,7 +698,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       initialValue: null,
                       dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                       style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600),
@@ -916,7 +917,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
                   label: const Text('View login & password', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   initialValue: roles.any((r) => r.id == roleId) ? roleId : null,
                   dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                   style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600),
@@ -930,7 +931,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
                   onChanged: (targetIsAdmin && !isSuperAdmin) ? null : (v) => setLocal(() => roleId = v ?? roleId),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<bool>(
+                NbDropdownButtonFormField<bool>(
                   initialValue: isActive,
                   dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                   style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600),

@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -451,7 +452,7 @@ class CandidateDetailScreen extends ConsumerWidget {
                         ),
                       )
                     else
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         initialValue: interviewerUserId,
                         decoration: const InputDecoration(
                           labelText: 'Interviewer',

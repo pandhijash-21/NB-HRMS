@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -336,7 +337,7 @@ class _TypeEditorPageState extends ConsumerState<_TypeEditorPage> {
                   _approverUserId != null && validIds.contains(_approverUserId)
                       ? _approverUserId
                       : null;
-              return DropdownButtonFormField<String>(
+              return NbDropdownButtonFormField<String>(
                 value: value,
                 isExpanded: true,
                 decoration: const InputDecoration(
@@ -358,7 +359,7 @@ class _TypeEditorPageState extends ConsumerState<_TypeEditorPage> {
             },
           ),
           const SizedBox(height: 12),
-          DropdownButtonFormField<ReimbursementAmountMode>(
+          NbDropdownButtonFormField<ReimbursementAmountMode>(
             value: _mode,
             decoration: const InputDecoration(
               labelText: 'Amount calculation',
@@ -444,7 +445,7 @@ class _TypeEditorPageState extends ConsumerState<_TypeEditorPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<ReimbursementFieldKind>(
+                    NbDropdownButtonFormField<ReimbursementFieldKind>(
                       value: f.fieldKind,
                       decoration: const InputDecoration(
                         labelText: 'Kind',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -558,7 +559,7 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
                         }
                       }
                     },
-                    child: DropdownButtonFormField<String>(
+                    child: NbDropdownButtonFormField<String>(
                       key: ValueKey('parent-org-$_parentId-${_orgList.length}'),
                       initialValue: _parentId != null &&
                               _orgList.any((o) => o.id == _parentId)

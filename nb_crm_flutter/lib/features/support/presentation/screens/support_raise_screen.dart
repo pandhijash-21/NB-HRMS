@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -266,7 +267,7 @@ class _SupportRaiseScreenState extends ConsumerState<SupportRaiseScreen> {
                           // Exclude current employee from list of assignees
                           final eligibleHandlers = handlers.where((h) => h.employeeId != myEmployeeId).toList();
 
-                          return DropdownButtonFormField<int?>(
+                          return NbDropdownButtonFormField<int?>(
                             initialValue: _selectedHandlerId,
                             decoration: InputDecoration(
                               labelText: 'Assign to IT Member (Optional)',

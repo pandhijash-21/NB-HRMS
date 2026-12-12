@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -659,7 +660,7 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String?>(
+                  NbDropdownButtonFormField<String?>(
                     initialValue: cloneRoleId,
                     decoration: InputDecoration(
                       labelText: 'Clone Permissions From (Optional)',

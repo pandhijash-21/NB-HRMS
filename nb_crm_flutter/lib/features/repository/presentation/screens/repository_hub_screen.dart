@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -228,7 +229,7 @@ class RepositoryHubScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     initialValue: category,
                     decoration: const InputDecoration(
                       labelText: 'Category',

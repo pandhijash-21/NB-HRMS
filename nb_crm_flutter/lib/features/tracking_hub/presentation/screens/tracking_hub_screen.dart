@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../auth/domain/permissions.dart';
@@ -440,7 +441,7 @@ class _TrackingHubScreenState extends ConsumerState<TrackingHubScreen> {
                 },
               ),
             ),
-            DropdownButton<String>(
+            NbDropdownButton<String>(
               value: _statusFilter,
               items: ['All', 'Active', 'Completed', 'Anomalous']
                   .map((s) => DropdownMenuItem(value: s, child: Text(s)))

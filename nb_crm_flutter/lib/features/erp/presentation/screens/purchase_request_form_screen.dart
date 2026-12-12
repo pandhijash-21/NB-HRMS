@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -166,7 +167,7 @@ class _PurchaseRequestListScreenState extends State<PurchaseRequestListScreen> {
                           Row(
                             children: [
                               Expanded(
-                                child: DropdownButtonFormField<String?>(
+                                child: NbDropdownButtonFormField<String?>(
                                   value: _projectFilterId,
                                   isExpanded: true,
                                   decoration: const InputDecoration(
@@ -190,7 +191,7 @@ class _PurchaseRequestListScreenState extends State<PurchaseRequestListScreen> {
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: DropdownButtonFormField<String?>(
+                                child: NbDropdownButtonFormField<String?>(
                                   value: _statusFilter,
                                   isExpanded: true,
                                   decoration: const InputDecoration(
@@ -807,7 +808,7 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                         child: NbFormGrid(
                           children: [
                             NbFormDropdownWidth(
-                              child: DropdownButtonFormField<String>(
+                              child: NbDropdownButtonFormField<String>(
                                 key: ValueKey('project_$_projectId'),
                                 isExpanded: true,
                                 initialValue: _projectId,
@@ -964,7 +965,7 @@ class _PurchaseRequestFormScreenState extends State<PurchaseRequestFormScreen> {
                               },
                             ),
                             NbFormDropdownWidth(
-                              child: DropdownButtonFormField<String>(
+                              child: NbDropdownButtonFormField<String>(
                                 key: ValueKey('prop_$_propertyId'),
                                 isExpanded: true,
                                 initialValue: _propertyId,

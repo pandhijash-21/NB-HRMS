@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -492,7 +493,7 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
               child: Text(a.name, overflow: TextOverflow.ellipsis),
             ),
       ];
-      return DropdownButtonFormField<String>(
+      return NbDropdownButtonFormField<String>(
         initialValue: _activityId,
         isExpanded: true,
         decoration: _dec('Activity', required: true, hint: 'Select activity from BOQ'),
@@ -516,7 +517,7 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
           child: Text(a.name, overflow: TextOverflow.ellipsis),
         ),
     ];
-    return DropdownButtonFormField<String>(
+    return NbDropdownButtonFormField<String>(
       initialValue: _activityId,
       isExpanded: true,
       decoration: _dec('Activity', required: true, hint: 'Select activity'),
@@ -588,7 +589,7 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
                     _loadingInitial
                         ? const LinearProgressIndicator()
                         : NbFormDropdownWidth(
-                            child: DropdownButtonFormField<String>(
+                            child: NbDropdownButtonFormField<String>(
                               key: ValueKey('project_$_projectId'),
                               initialValue: _projectId,
                               isExpanded: true,
@@ -677,7 +678,7 @@ class _TenderFormScreenState extends State<TenderFormScreen> {
               child: LayoutBuilder(
                 builder: (context, c) {
                   final wide = c.maxWidth >= 860;
-                  final boqField = DropdownButtonFormField<String?>(
+                  final boqField = NbDropdownButtonFormField<String?>(
                     initialValue: _boqId,
                     isExpanded: true,
                     decoration: _dec(

@@ -1315,7 +1315,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
               const SizedBox(height: 2),
               if (_deskScope.isAdmin)
                 DropdownButtonHideUnderline(
-                  child: DropdownButton<String?>(
+                  child: NbDropdownButton<String?>(
                     value: _selectedBuilding?.id,
                     isDense: true,
                     isExpanded: true,

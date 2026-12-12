@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -281,7 +282,7 @@ class _BoqFormScreenState extends State<BoqFormScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       key: ValueKey('proj_$_projectId'),
                       initialValue: _projectId,
                       decoration: _dec('Project', required: true),

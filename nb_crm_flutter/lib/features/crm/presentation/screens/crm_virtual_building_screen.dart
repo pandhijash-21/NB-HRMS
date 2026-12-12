@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -377,7 +378,7 @@ class _CrmVirtualBuildingScreenState
                   border: Border.all(color: borderColor),
                 ),
                 child: DropdownButtonHideUnderline(
-                  child: DropdownButton<ErpProject>(
+                  child: NbDropdownButton<ErpProject>(
                     value: _selectedProject,
                     hint: const Text('Select Project'),
                     items: _projects
@@ -405,7 +406,7 @@ class _CrmVirtualBuildingScreenState
                   border: Border.all(color: borderColor),
                 ),
                 child: DropdownButtonHideUnderline(
-                  child: DropdownButton<ErpProjectTower>(
+                  child: NbDropdownButton<ErpProjectTower>(
                     value: _selectedTower,
                     hint: const Text('Select Tower'),
                     items: _towers

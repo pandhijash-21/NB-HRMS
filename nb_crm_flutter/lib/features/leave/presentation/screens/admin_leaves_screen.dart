@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -195,7 +196,7 @@ class _AdminLeavesViewState extends State<_AdminLeavesView> {
                       Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: NbDropdownButtonFormField<String>(
                               initialValue: state.filterStatus.isEmpty ? '' : state.filterStatus,
                               dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,
                               decoration: InputDecoration(
@@ -226,7 +227,7 @@ class _AdminLeavesViewState extends State<_AdminLeavesView> {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: DropdownButtonFormField<int?>(
+                            child: NbDropdownButtonFormField<int?>(
                               initialValue: state.year,
                               dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,
                               decoration: InputDecoration(
@@ -683,7 +684,7 @@ class _ApplyOnBehalfDialogState extends State<_ApplyOnBehalfDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 initialValue: _leaveTypeId,
                 decoration: _styledInput('Leave type *', isDark),
                 dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,
@@ -808,7 +809,7 @@ class _ApplyOnBehalfDialogState extends State<_ApplyOnBehalfDialog> {
               ),
               if (_isHalfDay) ...[
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   initialValue: _halfDaySession,
                   decoration: _styledInput('Session *', isDark),
                   dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,

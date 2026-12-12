@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -294,7 +295,7 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
                     draftInfo: _draftInfo,
                     onDiscard: _draftInfo != null ? _discardDraft : null,
                   ),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     key: ValueKey('leave_type_$_leaveTypeId'),
                     initialValue: _leaveTypeId,
                     decoration: const InputDecoration(
@@ -364,7 +365,7 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
                       },
                     ),
                   if (_isHalfDay) ...[
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       key: ValueKey('session_$_halfDaySession'),
                       initialValue: _halfDaySession,
                       decoration: const InputDecoration(

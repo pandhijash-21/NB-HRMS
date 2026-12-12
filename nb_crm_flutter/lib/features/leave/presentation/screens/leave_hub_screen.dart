@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
@@ -135,7 +136,7 @@ class _LeaveHubView extends StatelessWidget {
                     children: [
                       const Icon(Icons.calendar_today_rounded, size: 14, color: Color(0xFFC5A059)),
                       const SizedBox(width: 8),
-                      DropdownButton<int>(
+                      NbDropdownButton<int>(
                         value: year,
                         dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                         underline: const SizedBox(),

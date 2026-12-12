@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -985,7 +986,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                   children: [
                     Text('Client: ${widget.lead.name}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       value: category,
                       decoration: const InputDecoration(
                         labelText: 'Payment against *',
@@ -1021,7 +1022,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                     ),
                     const SizedBox(height: 12),
                     if (category == 'UNIT')
-                      DropdownButtonFormField<int>(
+                      NbDropdownButtonFormField<int>(
                         value: selectedSeq,
                         decoration: const InputDecoration(
                           labelText: 'Against installment *',
@@ -1047,7 +1048,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                         },
                       )
                     else
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         value: selectedChargeKey,
                         decoration: const InputDecoration(
                           labelText: 'Charge line *',
@@ -1083,7 +1084,7 @@ class _BookingDetailPanelState extends State<_BookingDetailPanel> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       value: mode,
                       decoration: const InputDecoration(
                         labelText: 'Payment mode *',

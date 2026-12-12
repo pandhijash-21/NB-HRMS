@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -834,7 +835,7 @@ class _RequirementFormSheetState extends ConsumerState<_RequirementFormSheet> {
               decoration: const InputDecoration(labelText: 'Vacancies', border: OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
-            DropdownButtonFormField<String?>(
+            NbDropdownButtonFormField<String?>(
               initialValue: _managerUserId,
               decoration: const InputDecoration(
                 labelText: 'Reporting manager',
@@ -1037,7 +1038,7 @@ class _CandidateFormDialogState extends ConsumerState<_CandidateFormDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 initialValue: _requirementId,
                 decoration: _styledInput('Open job requirement *', isDark),
                 dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,
@@ -1122,7 +1123,7 @@ class _CandidateFormDialogState extends ConsumerState<_CandidateFormDialog> {
                 onChanged: (v) => setState(() => _interviewType = v),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 initialValue: _interviewerUserId,
                 decoration: _styledInput('Interviewer *', isDark),
                 dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,

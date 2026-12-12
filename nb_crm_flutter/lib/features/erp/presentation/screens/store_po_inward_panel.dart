@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
@@ -488,7 +489,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 initialValue: selectedPoId,
                 decoration: const InputDecoration(
                   labelText: 'Purchase Order *',
@@ -598,7 +599,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                   ),
                 ),
               if (_projectOptions.isNotEmpty) ...[
-                DropdownButtonFormField<String?>(
+                NbDropdownButtonFormField<String?>(
                   value: _projectFilterId,
                   decoration: const InputDecoration(
                     labelText: 'Filter by project',
@@ -630,7 +631,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                 ),
                 const SizedBox(height: 12),
               ],
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 value: _poId,
                 decoration: const InputDecoration(
                   labelText: 'Purchase Order *',
@@ -756,7 +757,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                   ),
                 ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 value: _qc,
                 decoration: const InputDecoration(
                   labelText: 'QC *',
@@ -976,7 +977,7 @@ class _StorePoInwardPanelState extends State<StorePoInwardPanel> {
                   }),
                 ),
             ] else ...[
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 value: line.poItemId,
                 decoration: const InputDecoration(
                   labelText: 'Item (from PO) *',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -3598,7 +3599,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             ],
           ),
           const SizedBox(height: 18),
-          DropdownButtonFormField<int?>(
+          NbDropdownButtonFormField<int?>(
             value: _siteVisitDeskEmployeeId,
             isExpanded: true,
             decoration: InputDecoration(
@@ -3685,7 +3686,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
             ],
           ),
           const SizedBox(height: 18),
-          DropdownButtonFormField<int?>(
+          NbDropdownButtonFormField<int?>(
             value: _cpLeadsViewerEmployeeId,
             isExpanded: true,
             decoration: InputDecoration(
@@ -4280,7 +4281,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                               const SizedBox(width: 8),
                               SizedBox(
                                 width: 130,
-                                child: DropdownButtonFormField<int>(
+                                child: NbDropdownButtonFormField<int>(
                                   value: line.months.clamp(0, 60),
                                   isExpanded: true,
                                   decoration: const InputDecoration(
@@ -5338,7 +5339,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                       ),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       value: section,
                       decoration: const InputDecoration(
                         labelText: 'Form Section',
@@ -5355,7 +5356,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                       },
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       value: type,
                       decoration: const InputDecoration(
                         labelText: 'Input Type',
@@ -5736,7 +5737,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                             children: [
                               // Organization dropdown
                               Expanded(
-                                child: DropdownButtonFormField<String>(
+                                child: NbDropdownButtonFormField<String>(
                                   initialValue: selectedOrg,
                                   isExpanded: true,
                                   decoration: const InputDecoration(
@@ -5765,7 +5766,7 @@ class _CrmSettingsViewState extends State<_CrmSettingsView>
                               const SizedBox(width: 10),
                               // Sub-Organization dropdown
                               Expanded(
-                                child: DropdownButtonFormField<String>(
+                                child: NbDropdownButtonFormField<String>(
                                   initialValue: selectedSubOrg,
                                   isExpanded: true,
                                   decoration: const InputDecoration(

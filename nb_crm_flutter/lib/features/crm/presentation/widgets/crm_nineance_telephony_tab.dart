@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -297,7 +298,7 @@ class _CrmNineanceTelephonyTabState extends State<CrmNineanceTelephonyTab> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   value: access,
                   decoration: const InputDecoration(labelText: 'Access'),
                   items: const [

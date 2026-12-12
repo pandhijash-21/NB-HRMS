@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -732,7 +733,7 @@ class _ComponentEditorDialogState extends State<_ComponentEditorDialog> {
                 const SizedBox(height: 14),
 
                 // Category & Formula Type
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   initialValue: _category,
                   decoration: const InputDecoration(
                     labelText: 'Category *',
@@ -748,7 +749,7 @@ class _ComponentEditorDialogState extends State<_ComponentEditorDialog> {
                 ),
                 const SizedBox(height: 14),
 
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   initialValue: _formulaType,
                   decoration: const InputDecoration(
                     labelText: 'Formula Type *',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -322,7 +323,7 @@ class AdminSalaryCommissionsScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
+                  NbDropdownButtonFormField<String?>(
                     initialValue: cloneFrom,
                     dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                     style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600),

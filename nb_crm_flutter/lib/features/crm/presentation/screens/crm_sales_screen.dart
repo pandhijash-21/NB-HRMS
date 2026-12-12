@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -687,7 +688,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
+                        child: NbDropdownButton<String>(
                           value: _statusFilter,
                           isDense: true,
                           items: const [
@@ -752,7 +753,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: DropdownButtonHideUnderline(
-                          child: DropdownButton<int?>(
+                          child: NbDropdownButton<int?>(
                             value: salesUsers.any((u) => u.employeeId == _selectedSalesManagerId)
                                 ? _selectedSalesManagerId
                                 : null,
@@ -2261,7 +2262,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                           Row(
                             children: [
                               Expanded(
-                                child: DropdownButtonFormField<String>(
+                                child: NbDropdownButtonFormField<String>(
                                   value: selectedProjectId != null &&
                                           erpProjects.any((p) => p.id == selectedProjectId)
                                       ? selectedProjectId
@@ -2318,7 +2319,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: DropdownButtonFormField<String>(
+                                child: NbDropdownButtonFormField<String>(
                                   value: selectedTowerId != null &&
                                           erpTowers.any((t) => t.id == selectedTowerId)
                                       ? selectedTowerId
@@ -2358,7 +2359,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: DropdownButtonFormField<String>(
+                                child: NbDropdownButtonFormField<String>(
                                   value: selectedUnitId != null &&
                                           erpUnits.any((u) => u.id == selectedUnitId)
                                       ? selectedUnitId
@@ -3100,7 +3101,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                         ],
                         Row(
                           children: [
-                            DropdownButton<String>(
+                            NbDropdownButton<String>(
                               value: newLogType,
                               isDense: true,
                               items: const [
@@ -3493,7 +3494,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                       const SizedBox(height: 14),
                       const Text('Remark *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: remarksOptions.contains(selectedRemark) ? selectedRemark : remarksOptions.first,
                         decoration: InputDecoration(
@@ -4012,7 +4013,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
                       const SizedBox(height: 14),
                       const Text('Select Reason *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         value: selectedReason,
                         decoration: InputDecoration(
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -4296,7 +4297,7 @@ class _CrmSalesViewState extends ConsumerState<_CrmSalesView>
         border: Border.all(color: badgeBorder, width: 1),
       ),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<CrmStatus>(
+        child: NbDropdownButton<CrmStatus>(
           value: lead.status,
           isDense: true,
           dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
@@ -4947,7 +4948,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                     border: Border.all(color: widget.borderColor),
                   ),
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
+                    child: NbDropdownButton<String>(
                       value: _selectedProposalId,
                       isDense: true,
                       items: proposals.map((p) {
@@ -5597,7 +5598,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                     sectionLabel('Payment Term *'),
-                    DropdownButtonFormField<String>(
+                    NbDropdownButtonFormField<String>(
                       value: selected?.id,
                       isExpanded: true,
                       decoration: dense('Payment term'),
@@ -5708,7 +5709,7 @@ class _ClientProposalsGroupCardState extends State<_ClientProposalsGroupCard> {
                     ),
                     const SizedBox(height: 8),
                     if (tokenModeChoice == 'PAID') ...[
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         value: tokenPayMode,
                         decoration: dense('Payment mode *'),
                         items: const [
@@ -6517,7 +6518,7 @@ class _ErpSelectUnitDialogState extends ConsumerState<_ErpSelectUnitDialog> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<ErpProject>(
+                    child: NbDropdownButton<ErpProject>(
                       value: _projects.contains(_selectedProject) ? _selectedProject : _projects.first,
                       isExpanded: true,
                       items: _projects
@@ -6590,7 +6591,7 @@ class _ErpSelectUnitDialogState extends ConsumerState<_ErpSelectUnitDialog> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<ErpProjectTower>(
+                    child: NbDropdownButton<ErpProjectTower>(
                       value: _towers.contains(_selectedTower) ? _selectedTower : _towers.first,
                       isExpanded: true,
                       items: _towers
@@ -6658,7 +6659,7 @@ class _ErpSelectUnitDialogState extends ConsumerState<_ErpSelectUnitDialog> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<ErpProjectUnit>(
+                                  child: NbDropdownButton<ErpProjectUnit>(
                                     value: _units.contains(_selectedUnit) ? _selectedUnit : _units.first,
                                     isExpanded: true,
                                     items: _units
@@ -7963,7 +7964,7 @@ class _FinserveApplicationDialogState extends State<_FinserveApplicationDialog>
                     children: [
                       const Text('Loan Product', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
                       const SizedBox(height: 4),
-                      DropdownButton<String>(
+                      NbDropdownButton<String>(
                         value: CrmSettings.defaultLoanTypeDocsMap.containsKey(_selectedLoanType) ? _selectedLoanType : 'Home Loan',
                         isDense: true,
                         underline: const SizedBox.shrink(),
@@ -8432,7 +8433,7 @@ class _FinserveApplicationDialogState extends State<_FinserveApplicationDialog>
                       if (_isLoadingEmployees)
                         const LinearProgressIndicator()
                       else
-                        DropdownButtonFormField<int>(
+                        NbDropdownButtonFormField<int>(
                           value: _salesEmployees.any((e) => e.employeeId == _selectedForwardEmployeeId)
                               ? _selectedForwardEmployeeId
                               : (_salesEmployees.isNotEmpty ? _salesEmployees.first.employeeId : null),
@@ -9220,7 +9221,7 @@ class _FinserveApplicationDialogState extends State<_FinserveApplicationDialog>
                 const SizedBox(height: 14),
                 const Text('Current Application Status', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
                 const SizedBox(height: 4),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   value: status,
                   isDense: true,
                   decoration: InputDecoration(
@@ -10566,7 +10567,7 @@ class _FinserveApplicationDialogState extends State<_FinserveApplicationDialog>
                 const SizedBox(height: 12),
                 const Text('Stage / Context', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
                 const SizedBox(height: 4),
-                DropdownButtonFormField<String>(
+                NbDropdownButtonFormField<String>(
                   value: stage,
                   isDense: true,
                   decoration: InputDecoration(
@@ -10751,7 +10752,7 @@ class _FinserveApplicationDialogState extends State<_FinserveApplicationDialog>
       children: [
         Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
         const SizedBox(height: 4),
-        DropdownButtonFormField<String>(
+        NbDropdownButtonFormField<String>(
           value: options.contains(value) ? value : options.first,
           isDense: true,
           decoration: InputDecoration(

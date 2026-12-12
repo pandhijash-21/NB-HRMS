@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -368,7 +369,7 @@ class _AdminEmployeesViewState extends State<_AdminEmployeesView> {
               ),
             ),
             child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
+              child: NbDropdownButton<String>(
                 value: state.filterStatus.isEmpty ? 'ALL' : state.filterStatus,
                 dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                 style: TextStyle(
@@ -1474,7 +1475,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DropdownButtonFormField<String?>(
+          NbDropdownButtonFormField<String?>(
             initialValue: value,
             dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
             style: TextStyle(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -711,7 +712,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     String? hint,
   }) {
     final valid = items.any((i) => i.value == value);
-    return DropdownButtonFormField<String>(
+    return NbDropdownButtonFormField<String>(
       key: ValueKey('$label-$value-${items.length}'),
       isExpanded: true,
       initialValue: valid ? value : null,
@@ -1041,7 +1042,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DropdownButtonFormField<int>(
+                    NbDropdownButtonFormField<int>(
                       key: ValueKey('owner-$_ownerEmployeeId-${owners.length}'),
                       isExpanded: true,
                       initialValue:

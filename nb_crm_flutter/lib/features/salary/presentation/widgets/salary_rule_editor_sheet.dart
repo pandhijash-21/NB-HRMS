@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/salary_models.dart';
@@ -464,7 +465,7 @@ class _SalaryRuleEditorSheetState extends State<SalaryRuleEditorSheet> {
             if (widget.ruleEditorEnabled) ...[
               const Text('Rule Type', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<_UiRuleType>(
+              NbDropdownButtonFormField<_UiRuleType>(
                 initialValue: _ruleType,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
                 items: const [
@@ -606,7 +607,7 @@ class _SalaryRuleEditorSheetState extends State<SalaryRuleEditorSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: DropdownButtonFormField<String>(
+                    child: NbDropdownButtonFormField<String>(
                       initialValue: ifRows[idx].comparator,
                       decoration: const InputDecoration(
                         labelText: 'Condition',
@@ -622,7 +623,7 @@ class _SalaryRuleEditorSheetState extends State<SalaryRuleEditorSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 2,
-                    child: DropdownButtonFormField<String>(
+                    child: NbDropdownButtonFormField<String>(
                       initialValue: ifRows[idx].referenceColumnIdentifier,
                       decoration: const InputDecoration(
                         labelText: 'Column',
@@ -710,7 +711,7 @@ class _SalaryRuleEditorSheetState extends State<SalaryRuleEditorSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<String>(
+        NbDropdownButtonFormField<String>(
           initialValue: row.resultType,
           decoration: const InputDecoration(
             labelText: 'Amount type',
@@ -778,7 +779,7 @@ class _SalaryRuleEditorSheetState extends State<SalaryRuleEditorSheet> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
+                child: NbDropdownButtonFormField<String>(
                   initialValue: options.any((o) => o.key == refs[idx].columnIdentifier)
                       ? refs[idx].columnIdentifier
                       : (options.isNotEmpty ? options.first.key : null),

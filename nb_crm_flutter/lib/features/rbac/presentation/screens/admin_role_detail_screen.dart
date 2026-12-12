@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -88,7 +89,7 @@ class _AdminRoleDetailScreenState extends State<AdminRoleDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     initialValue: selectedCategory,
                     dropdownColor:
                         isDark ? const Color(0xFF1E1B18) : Colors.white,

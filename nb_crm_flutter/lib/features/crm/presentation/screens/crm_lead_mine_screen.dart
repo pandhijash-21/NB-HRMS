@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -982,7 +983,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
         border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
       ),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
+        child: NbDropdownButton<String>(
           value: value,
           items: items,
           onChanged: onChanged,
@@ -1394,7 +1395,7 @@ class _CrmLeadMineScreenState extends State<CrmLeadMineScreen> {
             children: [
               Text('Rows: ', style: TextStyle(fontSize: 11, color: textMuted)),
               DropdownButtonHideUnderline(
-                child: DropdownButton<int>(
+                child: NbDropdownButton<int>(
                   value: _pageSize,
                   items: const [
                     DropdownMenuItem(value: 25, child: Text('25', style: TextStyle(fontSize: 11))),

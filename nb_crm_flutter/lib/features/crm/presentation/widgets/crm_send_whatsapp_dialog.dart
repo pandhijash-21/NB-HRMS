@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import '../../data/crm_repository.dart';
@@ -853,7 +854,7 @@ class _CrmSendWhatsappDialogState extends State<CrmSendWhatsappDialog> {
               ),
             )
           else
-            DropdownButtonFormField<BotbizTemplateModel>(
+            NbDropdownButtonFormField<BotbizTemplateModel>(
               initialValue: _selectedTemplate,
               isExpanded: true,
               decoration: InputDecoration(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -517,7 +518,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                           Row(
                             children: [
                               Expanded(
-                                child: DropdownButtonFormField<String?>(
+                                child: NbDropdownButtonFormField<String?>(
                                   value: _projectFilterId,
                                   isExpanded: true,
                                   decoration: const InputDecoration(
@@ -541,7 +542,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: DropdownButtonFormField<String?>(
+                                child: NbDropdownButtonFormField<String?>(
                                   value: _statusFilter,
                                   isExpanded: true,
                                   decoration: const InputDecoration(
@@ -717,7 +718,7 @@ class _SettingsTab extends ConsumerWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DropdownButtonFormField<int>(
+                NbDropdownButtonFormField<int>(
                   initialValue: settings?.defaultApproverEmployeeId,
                   decoration: const InputDecoration(
                     labelText: 'PR Approver',
@@ -750,7 +751,7 @@ class _SettingsTab extends ConsumerWidget {
                   style: TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
+                NbDropdownButtonFormField<int>(
                   initialValue: settings?.csApproverEmployeeId,
                   decoration: const InputDecoration(
                     labelText: 'CS / PO Approver',
@@ -949,7 +950,7 @@ class _FinancialYearSectionState extends State<_FinancialYearSection> {
         Row(
           children: [
             Expanded(
-              child: DropdownButtonFormField<int>(
+              child: NbDropdownButtonFormField<int>(
                 value: _month,
                 decoration: const InputDecoration(
                   labelText: 'FY start month',
@@ -965,7 +966,7 @@ class _FinancialYearSectionState extends State<_FinancialYearSection> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: DropdownButtonFormField<int>(
+              child: NbDropdownButtonFormField<int>(
                 value: _day,
                 decoration: const InputDecoration(
                   labelText: 'FY start day',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../lookups/presentation/lookup_dropdown.dart';
@@ -239,7 +240,7 @@ class _BoqTasksEditorState extends State<BoqTasksEditor> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
+                child: NbDropdownButtonFormField<String>(
                   initialValue: _selectedActivityId,
                   decoration: const InputDecoration(
                     labelText: 'Activity',

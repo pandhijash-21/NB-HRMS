@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/api_envelope.dart';
@@ -344,7 +345,7 @@ class _Toolbar extends StatelessWidget {
           if (trees.isNotEmpty)
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: wide ? 260 : 420),
-              child: DropdownButtonFormField<String>(
+              child: NbDropdownButtonFormField<String>(
                 initialValue: selected?.id,
                 isExpanded: true,
                 decoration: const InputDecoration(
@@ -1113,7 +1114,7 @@ class _ContactsEditorState extends State<_ContactsEditor> {
                               ],
                             ),
                             const SizedBox(height: 8),
-                            DropdownButtonFormField<int?>(
+                            NbDropdownButtonFormField<int?>(
                               initialValue: people.any((p) => p.employeeId == _assigned[m.key])
                                   ? _assigned[m.key]
                                   : null,

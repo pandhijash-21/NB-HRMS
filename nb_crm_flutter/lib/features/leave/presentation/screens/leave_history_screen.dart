@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -262,7 +263,7 @@ class _FiltersBar extends ConsumerWidget {
                     children: [
                       const Icon(Icons.filter_list_rounded, size: 14, color: Color(0xFFC5A059)),
                       const SizedBox(width: 8),
-                      DropdownButton<String>(
+                      NbDropdownButton<String>(
                         value: filters.status.isEmpty ? '' : filters.status,
                         dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                         underline: const SizedBox(),
@@ -301,7 +302,7 @@ class _FiltersBar extends ConsumerWidget {
                     children: [
                       const Icon(Icons.calendar_today_rounded, size: 13, color: Color(0xFFC5A059)),
                       const SizedBox(width: 8),
-                      DropdownButton<int?>(
+                      NbDropdownButton<int?>(
                         value: filters.year,
                         dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                         underline: const SizedBox(),

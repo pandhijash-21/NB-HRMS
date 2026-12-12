@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -379,7 +380,7 @@ class _ReimbursementApplyScreenState extends ConsumerState<ReimbursementApplyScr
                     error: (e, _) => Text('Could not load employees: $e'),
                     data: (names) {
                       final options = names.where((n) => n.employeeId != null).toList();
-                      return DropdownButtonFormField<int>(
+                      return NbDropdownButtonFormField<int>(
                         key: ValueKey('employee_${_employee?.employeeId}'),
                         initialValue: _employee?.employeeId,
                         isExpanded: true,
@@ -431,7 +432,7 @@ class _ReimbursementApplyScreenState extends ConsumerState<ReimbursementApplyScr
                   },
                 ),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<ReimbursementType>(
+                NbDropdownButtonFormField<ReimbursementType>(
                   key: ValueKey('type_${_type?.id}'),
                   initialValue: _type,
                   decoration: const InputDecoration(

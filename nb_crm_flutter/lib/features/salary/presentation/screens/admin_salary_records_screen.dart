@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -299,7 +300,7 @@ class _AdminSalaryRecordsViewState extends State<_AdminSalaryRecordsView> {
                 ),
               ),
               child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
+                child: NbDropdownButton<String>(
                   value: state.filterStatus.isEmpty ? '' : state.filterStatus,
                   dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                   style: TextStyle(

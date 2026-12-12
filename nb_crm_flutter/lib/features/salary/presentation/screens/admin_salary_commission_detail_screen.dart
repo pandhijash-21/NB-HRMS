@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -144,7 +145,7 @@ class AdminSalaryCommissionDetailScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 18),
                 if (canWrite)
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     key: ValueKey(pc.payableDaysMode),
                     initialValue: pc.payableDaysMode == 'CALENDAR_30_31'
                         ? 'CALENDAR_30_31'
@@ -449,7 +450,7 @@ class AdminSalaryCommissionDetailScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<SalaryColumnCategory>(
+                  NbDropdownButtonFormField<SalaryColumnCategory>(
                     initialValue: category,
                     dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                     style: TextStyle(color: isDark ? Colors.white : const Color(0xFF212F3D), fontWeight: FontWeight.w600),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -794,7 +795,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
+              NbDropdownButtonFormField<int>(
                 initialValue: selectedEmpId,
                 items: otherHandlers.map((h) {
                   return DropdownMenuItem<int>(
@@ -934,7 +935,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
+              NbDropdownButtonFormField<int>(
                 initialValue: selectedEmpId,
                 items: eligibleHandlers.map((h) {
                   return DropdownMenuItem<int>(

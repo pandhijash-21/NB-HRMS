@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -86,7 +87,7 @@ class AdminLeavesHolidaysScreen extends ConsumerWidget {
                   const SizedBox(width: 16),
                   Expanded(
                     child: DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
+                      child: NbDropdownButton<int>(
                         value: year,
                         dropdownColor: isDark ? const Color(0xFF2B2722) : Colors.white,
                         style: TextStyle(

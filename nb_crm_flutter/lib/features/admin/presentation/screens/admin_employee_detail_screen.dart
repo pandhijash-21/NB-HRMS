@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1064,7 +1065,7 @@ class _AdminEmployeeDetailScreenState extends ConsumerState<AdminEmployeeDetailS
                 },
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: selectedId,
                 decoration: const InputDecoration(
@@ -1208,7 +1209,7 @@ class _AdminEmployeeDetailScreenState extends ConsumerState<AdminEmployeeDetailS
                 style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : const Color(0xFF607D8B)),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: selectedName,
                 decoration: const InputDecoration(

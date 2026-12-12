@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -202,7 +203,7 @@ class DesignationNameDropdownWithCreate extends ConsumerWidget {
         ref.invalidate(jobDesignationsProvider);
         onChanged(created.name);
       },
-      child: DropdownButtonFormField<String>(
+      child: NbDropdownButtonFormField<String>(
         key: ValueKey('desig-name-$selected-${names.length}'),
         isExpanded: true,
         initialValue: selected,
@@ -261,7 +262,7 @@ class DesignationIdDropdownWithCreate extends ConsumerWidget {
         ref.invalidate(jobDesignationsProvider);
         onChanged(created.id);
       },
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('desig-id-$selected-${designations.length}'),
         isExpanded: true,
         initialValue: selected,
@@ -321,7 +322,7 @@ class InstituteDropdownWithCreate extends ConsumerWidget {
         ref.invalidate(institutesListProvider);
         onChanged(created.id);
       },
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('inst-$selected-${institutes.length}'),
         isExpanded: true,
         initialValue: selected,
@@ -384,7 +385,7 @@ class OrganizationNameDropdownWithCreate extends ConsumerWidget {
         ref.invalidate(organizationsListProvider);
         onChanged(created.name);
       },
-      child: DropdownButtonFormField<String>(
+      child: NbDropdownButtonFormField<String>(
         key: ValueKey('org-name-$selected-${labels.length}'),
         isExpanded: true,
         initialValue: selected,

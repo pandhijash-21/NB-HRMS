@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -220,7 +221,7 @@ class _EditExperienceTabState extends State<EditExperienceTab> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         initialValue: type,
                         decoration: const InputDecoration(labelText: 'Type'),
                         items: const [

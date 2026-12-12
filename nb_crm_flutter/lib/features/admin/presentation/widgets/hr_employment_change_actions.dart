@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/widgets/dropdown_with_add.dart';
@@ -63,7 +64,7 @@ Future<void> showInstituteTransferDialog({
                     selectedId = created.id;
                   });
                 },
-                child: DropdownButtonFormField<String>(
+                child: NbDropdownButtonFormField<String>(
                   key: ValueKey('xfer-inst-$selectedId-${institutes.length}'),
                   isExpanded: true,
                   initialValue: selectedId,
@@ -184,7 +185,7 @@ Future<void> showDesignationUpgradeDialog({
                     selectedName = created.name;
                   });
                 },
-                child: DropdownButtonFormField<String>(
+                child: NbDropdownButtonFormField<String>(
                   key: ValueKey('upg-desig-$selectedName-${designations.length}'),
                   isExpanded: true,
                   initialValue: selectedName,

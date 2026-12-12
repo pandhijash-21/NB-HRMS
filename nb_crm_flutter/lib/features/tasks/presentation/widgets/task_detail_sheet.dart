@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/api_envelope.dart';
@@ -326,7 +327,7 @@ class _TaskDetailSheetState extends ConsumerState<TaskDetailSheet> {
                     builder: (ctx) {
                       return AlertDialog(
                         title: const Text('Ask someone for approval'),
-                        content: DropdownButtonFormField<String>(
+                        content: NbDropdownButtonFormField<String>(
                           isExpanded: true,
                           decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Person'),
                           items: [

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/realtime/app_event_bus.dart';
@@ -933,7 +934,7 @@ class _LookupCodeDropdownState extends State<_LookupCodeDropdown> {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 0),
-      child: DropdownButtonFormField<String>(
+      child: NbDropdownButtonFormField<String>(
         key: ValueKey('lookup-code-${widget.category}-$selected'),
         isExpanded: true,
         initialValue: selected,
@@ -1029,7 +1030,7 @@ class _LookupNullableCodeDropdownState
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 0),
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('lookup-nullable-code-${widget.category}-$selected'),
         isExpanded: true,
         initialValue: selected,
@@ -1144,7 +1145,7 @@ class _LookupLabelDropdownState extends State<_LookupLabelDropdown> {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 0),
-      child: DropdownButtonFormField<String>(
+      child: NbDropdownButtonFormField<String>(
         key: ValueKey('lookup-label-${widget.category}-$selected'),
         initialValue: selected,
         decoration: InputDecoration(
@@ -1219,7 +1220,7 @@ class _LookupNullableLabelDropdownState
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 0),
-      child: DropdownButtonFormField<String?>(
+      child: NbDropdownButtonFormField<String?>(
         key: ValueKey('lookup-nullable-label-${widget.category}-$selected'),
         initialValue: selected,
         decoration: InputDecoration(

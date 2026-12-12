@@ -222,7 +222,7 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                     const SizedBox(height: 12),
                     Text('GEOFENCED ATTENDANCE LOCATION', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String?>(
+                    NbDropdownButtonFormField<String?>(
                       // ignore: deprecated_member_use — controlled field inside StatefulBuilder
                       value: selectedLocId,
                       isExpanded: true,

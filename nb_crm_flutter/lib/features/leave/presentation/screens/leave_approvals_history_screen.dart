@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -103,7 +104,7 @@ class LeaveApprovalsHistoryScreen extends ConsumerWidget {
                     ),
                   ),
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
+                    child: NbDropdownButton<String>(
                       value: status,
                       dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                       style: TextStyle(
@@ -137,7 +138,7 @@ class LeaveApprovalsHistoryScreen extends ConsumerWidget {
                     ),
                   ),
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
+                    child: NbDropdownButton<String>(
                       value: category,
                       dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
                       style: TextStyle(

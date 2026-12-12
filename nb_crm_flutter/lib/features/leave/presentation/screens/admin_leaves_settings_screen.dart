@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/router/app_back_button.dart';
@@ -411,7 +412,7 @@ class AdminLeavesSettingsScreen extends ConsumerWidget {
                     decoration: _styledInput('Days per Year (blank = unlimited)', isDark),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<bool>(
+                  NbDropdownButtonFormField<bool>(
                     initialValue: isCarryForward,
                     decoration: _styledInput('Carry Forward', isDark),
                     items: const [
@@ -423,7 +424,7 @@ class AdminLeavesSettingsScreen extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<bool>(
+                  NbDropdownButtonFormField<bool>(
                     initialValue: requiresDocument,
                     decoration: _styledInput('Requires Document', isDark),
                     items: const [
@@ -435,7 +436,7 @@ class AdminLeavesSettingsScreen extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<bool>(
+                  NbDropdownButtonFormField<bool>(
                     initialValue: employeeCanApply,
                     decoration: _styledInput('Employee Can Apply', isDark),
                     items: const [
@@ -818,7 +819,7 @@ class _SettingTileState extends State<_SettingTile> {
   Widget _editor(bool isDark) {
     if (_isTimeout) {
       final current = _value.toLowerCase() == 'reject' ? 'reject' : 'escalate';
-      return DropdownButtonFormField<String>(
+      return NbDropdownButtonFormField<String>(
         initialValue: current,
         decoration: InputDecoration(
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),

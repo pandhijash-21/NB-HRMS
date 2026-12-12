@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
@@ -916,7 +917,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                     ),
                     if (_enableCpTransfer) ...[
                       const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: availableTargetCps.any((c) => c.id == _transferToCpId) ? _transferToCpId : null,
                         decoration: InputDecoration(
@@ -993,7 +994,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
           // Lead Source
           const Text('Lead Source *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
+          NbDropdownButtonFormField<String>(
             isExpanded: true,
             initialValue: _selectedLeadSource,
             decoration: InputDecoration(
@@ -1016,7 +1017,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
             const Text('Registered Channel Partner (NB Hub) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             if (_registeredCps.isNotEmpty) ...[
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: _registeredCps.any((c) => c.id == _selectedNewCpId) ? _selectedNewCpId : null,
                 decoration: InputDecoration(
@@ -1061,7 +1062,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
             const SizedBox(height: 14),
             const Text('Reference Category *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
+            NbDropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _selectedRefType,
               decoration: InputDecoration(
@@ -1107,7 +1108,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
           style: TextStyle(fontSize: 12, color: textMuted),
         ),
         const SizedBox(height: 8),
-        DropdownButtonFormField<int?>(
+        NbDropdownButtonFormField<int?>(
           key: ValueKey('visitor-sales-$_selectedSalesId'),
           isExpanded: true,
           initialValue: _selectedSalesId,

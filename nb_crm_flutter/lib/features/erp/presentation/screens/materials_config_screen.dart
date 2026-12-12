@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -1259,7 +1260,7 @@ class _MaterialsConfigScreenState extends State<MaterialsConfigScreen> {
             () {
               final act = _activities.where((a) => a.id == _activityId).firstOrNull;
               if (act == null || act.subtasks.isEmpty) return const SizedBox.shrink();
-              return DropdownButtonFormField<String>(
+              return NbDropdownButtonFormField<String>(
                 initialValue: _subtaskId,
                 dropdownColor: isDark ? const Color(0xFF262626) : Colors.white,
                 decoration: _dec('Sub-activity (optional)'),

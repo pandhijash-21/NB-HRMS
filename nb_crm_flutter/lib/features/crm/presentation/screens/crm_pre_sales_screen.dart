@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -876,7 +877,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ? selectedProjectId
                       : 'ALL';
 
-                  return DropdownButtonFormField<String>(
+                  return NbDropdownButtonFormField<String>(
               key: ValueKey('project-$effectiveSelectedId-${projects.length}'),
                     isExpanded: true,
                     initialValue: effectiveSelectedId,
@@ -914,7 +915,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                   final effectiveSelectedId =
                       hasValidSelection ? selectedCampaignId : allValue;
 
-                  return DropdownButtonFormField<String>(
+                  return NbDropdownButtonFormField<String>(
               key: ValueKey('campaign-$effectiveSelectedId-${campaigns.length}'),
                     isExpanded: true,
                     initialValue: effectiveSelectedId,
@@ -988,7 +989,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                 Widget buildStatusFilter() {
             final statusValue =
                 (!isAdmin && state.statusFilter == 'WL') ? 'ALL' : state.statusFilter;
-                  return DropdownButtonFormField<String>(
+                  return NbDropdownButtonFormField<String>(
                     isExpanded: true,
               initialValue: statusValue,
                     dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
@@ -2639,7 +2640,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
               Text('Rows', style: TextStyle(fontSize: 12, color: textMuted)),
               const SizedBox(width: 6),
               DropdownButtonHideUnderline(
-                child: DropdownButton<int>(
+                child: NbDropdownButton<int>(
                   value: _leadsPageSize,
                   isDense: true,
                   items: const [25, 50, 100, 200]
@@ -3428,7 +3429,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             border: Border.all(color: badgeBorder, width: 1),
           ),
           child: DropdownButtonHideUnderline(
-            child: DropdownButton<CrmStatus>(
+            child: NbDropdownButton<CrmStatus>(
               value: lead.status,
               isDense: true,
               dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
@@ -3909,7 +3910,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         border: Border.all(color: borderColor),
                       ),
                       child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
+                        child: NbDropdownButton<String>(
                           value: () {
                             final current = state.callRecordingFilterAgent;
                             if (current == 'ALL') return 'ALL';
@@ -3950,7 +3951,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         border: Border.all(color: borderColor),
                       ),
                       child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
+                        child: NbDropdownButton<String>(
                           value: state.callRecordingFilterStatus,
                           dropdownColor: cardBg,
                           style: TextStyle(
@@ -5031,7 +5032,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
                   const Text('Source Column (To be merged & removed) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: sourceKey,
                     items: cols
@@ -5051,7 +5052,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
                   const Text('Target Column (To keep & store data) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  NbDropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: targetKey,
                     items: cols
@@ -5243,7 +5244,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     if (uniqueUsers.isEmpty)
                       const Text('Loading sales managers from HRMS...', style: TextStyle(fontSize: 12, color: Colors.grey))
                     else
-                      DropdownButtonFormField<int?>(
+                      NbDropdownButtonFormField<int?>(
                         isExpanded: true,
                         initialValue: selectedManagerId,
                         decoration: const InputDecoration(
@@ -5393,7 +5394,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     )
                   else
-                    DropdownButtonFormField<int?>(
+                    NbDropdownButtonFormField<int?>(
                       isExpanded: true,
                       initialValue: selectedEmployeeId,
                       decoration: const InputDecoration(
@@ -6331,7 +6332,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             if (sheetNames.length > 1) ...[
               const Text('Excel Sheet / Tab *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 isExpanded: true,
                 value: selectedSheet,
                 decoration: InputDecoration(
@@ -6353,7 +6354,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             // Campaign selector
             const Text('Target Campaign *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String?>(
+                    NbDropdownButtonFormField<String?>(
                       isExpanded: true,
               value: selectedCampaignId,
               decoration: InputDecoration(
@@ -6763,7 +6764,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     if (assignmentMode == 'SPECIFIC') ...[
                       Padding(
                         padding: const EdgeInsets.only(left: 32, bottom: 8),
-                        child: DropdownButtonFormField<int?>(
+                        child: NbDropdownButtonFormField<int?>(
                           isExpanded: true,
                 value: specificTelecallerId,
                 decoration: InputDecoration(
@@ -7314,7 +7315,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         const Icon(Icons.sort_rounded, size: 15, color: Color(0xFF2563EB)),
                         const SizedBox(width: 4),
                         DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
+                          child: NbDropdownButton<String>(
                             value: duplicateSortMode,
                             isDense: true,
                             style: TextStyle(
@@ -10819,7 +10820,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         const Text('Type of Loan:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: DropdownButtonFormField<String>(
+                          child: NbDropdownButtonFormField<String>(
                             value: settings?.loanTypes.contains(currentLoanType) == true
                                 ? currentLoanType
                                 : (settings?.loanTypes.firstOrNull ?? currentLoanType),
@@ -11014,7 +11015,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       children: [
                         const Text('Lead Source *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                         const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
+                        NbDropdownButtonFormField<String>(
                           value: selectedLeadSource,
                           isExpanded: true,
                           decoration: const InputDecoration(border: OutlineInputBorder(), prefixIcon: Icon(Icons.source_rounded)),
@@ -11116,7 +11117,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         children: [
                           const Text('Reference Type *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
+                          NbDropdownButtonFormField<String>(
                             value: selectedRefType,
                             isExpanded: true,
                             decoration: const InputDecoration(border: OutlineInputBorder(), prefixIcon: Icon(Icons.category_rounded)),
@@ -11180,7 +11181,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ),
                       const SizedBox(height: 6),
                       if (isLoanTypeCol)
-                        DropdownButtonFormField<String>(
+                        NbDropdownButtonFormField<String>(
                           isExpanded: true,
                           decoration: const InputDecoration(
                             hintText: 'Select type of loan',
@@ -11211,7 +11212,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                           ),
                         )
                       else if (col.dataType == 'SELECT' && col.options.isNotEmpty)
-                        DropdownButtonFormField<String>(
+                        NbDropdownButtonFormField<String>(
                           isExpanded: true,
                           decoration: const InputDecoration(border: OutlineInputBorder()),
                           items: col.options
@@ -11838,7 +11839,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                 child: Text(controllers[col.columnKey]?.text ?? 'Not specified'),
                               )
                             else
-                              DropdownButtonFormField<String>(
+                              NbDropdownButtonFormField<String>(
                                 isExpanded: true,
                                 initialValue: loanOptions.contains(controllers[col.columnKey]?.text)
                                     ? controllers[col.columnKey]?.text
@@ -12154,7 +12155,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     if (allLeads.isEmpty)
                       const Text('No other leads available to merge.', style: TextStyle(color: Colors.red, fontSize: 12))
                     else
-                      DropdownButtonFormField<CrmLead>(
+                      NbDropdownButtonFormField<CrmLead>(
                         isExpanded: true,
                         value: selectedDuplicateLead,
                         decoration: const InputDecoration(
@@ -12460,7 +12461,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
                       const Text('Remark *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: remarks.contains(selectedRemark) ? selectedRemark : remarks.first,
                         decoration: InputDecoration(
@@ -12865,7 +12866,7 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
 
                       const Text('Reason', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
+                      NbDropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: reasons.contains(selectedReason) ? selectedReason : reasons.first,
                         decoration: InputDecoration(
@@ -14237,7 +14238,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
               // Project
               const Text('Project', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 key: ValueKey('sidebar-project-${selectedProjectId ?? 'ALL'}-${projects.length}'),
                 isExpanded: true,
                 initialValue: (selectedProjectId != null && projects.any((p) => p.id == selectedProjectId))
@@ -14261,7 +14262,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
               // Campaign
               const Text('Campaign', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 key: ValueKey('sidebar-campaign-${selectedCampaignId ?? 'ALL'}-${campaigns.length}'),
                 isExpanded: true,
                 initialValue: (selectedCampaignId != null && campaigns.any((c) => c.id == selectedCampaignId))
@@ -14285,7 +14286,7 @@ class _CrmPreSalesFullScreenStationState extends State<_CrmPreSalesFullScreenSta
               // Status
               const Text('Lead Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
+              NbDropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: state.statusFilter,
                 decoration: InputDecoration(

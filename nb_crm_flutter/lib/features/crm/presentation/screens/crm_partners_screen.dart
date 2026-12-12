@@ -691,7 +691,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         Row(
                           children: [
                             Expanded(
-                              child: DropdownButtonFormField<String>(
+                              child: NbDropdownButtonFormField<String>(
                                 initialValue: role,
                                 decoration: dense('Partner Role *'),
                                 items: const [
@@ -706,7 +706,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: DropdownButtonFormField<String>(
+                              child: NbDropdownButtonFormField<String>(
                                 initialValue: status,
                                 decoration: dense('Status'),
                                 items: const [
@@ -778,7 +778,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: DropdownButtonFormField<String>(
+                              child: NbDropdownButtonFormField<String>(
                                 initialValue: permissionLevel,
                                 decoration: dense('Permission Level'),
                                 items: const [

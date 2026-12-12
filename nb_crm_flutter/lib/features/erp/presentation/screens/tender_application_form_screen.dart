@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -368,7 +369,7 @@ class _TenderApplicationFormScreenState extends State<TenderApplicationFormScree
                             if (_loadingInitial)
                               const LinearProgressIndicator()
                             else
-                              DropdownButtonFormField<String>(
+                              NbDropdownButtonFormField<String>(
                                 key: ValueKey('project_$_projectId'),
                                 isExpanded: true,
                                 initialValue: _projectId,
@@ -388,7 +389,7 @@ class _TenderApplicationFormScreenState extends State<TenderApplicationFormScree
                             if (_loadingTenders)
                               const LinearProgressIndicator()
                             else
-                              DropdownButtonFormField<String>(
+                              NbDropdownButtonFormField<String>(
                                 key: ValueKey('tender_$_tenderId'),
                                 isExpanded: true,
                                 initialValue: _tenderId,
@@ -408,7 +409,7 @@ class _TenderApplicationFormScreenState extends State<TenderApplicationFormScree
                             if (_loadingActivities)
                               const LinearProgressIndicator()
                             else
-                              DropdownButtonFormField<String>(
+                              NbDropdownButtonFormField<String>(
                                 key: ValueKey('activity_$_activityKey'),
                                 isExpanded: true,
                                 initialValue: _activityKey,
@@ -461,7 +462,7 @@ class _TenderApplicationFormScreenState extends State<TenderApplicationFormScree
                                   _autoSaveDraft();
                                 },
                               ),
-                            DropdownButtonFormField<String>(
+                            NbDropdownButtonFormField<String>(
                               isExpanded: true,
                               initialValue: _status,
                               decoration: _dec('Status', required: true),

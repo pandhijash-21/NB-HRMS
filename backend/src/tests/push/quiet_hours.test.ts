@@ -38,7 +38,9 @@ assert.equal(
 
 assert.equal(shouldSuppressOsPush('leave', DEFAULT_QUIET_HOURS, new Date('2026-06-11T17:30:00.000Z')), true);
 assert.equal(shouldSuppressOsPush('visitor_checkin', DEFAULT_QUIET_HOURS, new Date('2026-06-11T17:30:00.000Z')), false);
+assert.equal(shouldSuppressOsPush('push_test', DEFAULT_QUIET_HOURS, new Date('2026-06-11T17:30:00.000Z')), false);
 assert.ok(URGENT_PUSH_KINDS.has('visitor_checkin'));
+assert.ok(URGENT_PUSH_KINDS.has('push_test'));
 
 assert.equal(kindToModule('crm_lead'), 'crm');
 assert.equal(kindToModule('wfh'), 'leave');

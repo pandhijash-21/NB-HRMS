@@ -50,6 +50,8 @@ services:
         condition: service_healthy
       whisper:
         condition: service_started
+      ntfy:
+        condition: service_started
     env_file:
       - ./backend/.env.production
     environment:
@@ -71,6 +73,9 @@ services:
       CORS_ALLOWED_ORIGINS: https://crm.nbsince1946.com,https://crm.nbdeveloper.co.in
       WHISPER_URL: http://whisper:9000
       WHISPER_ENABLED: "true"
+      # Prefer docker-internal ntfy for publish (public URL is for clients via API).
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-http://ntfy}
+      NTFY_PUBLIC_URL: ${NTFY_PUBLIC_URL:-https://crm.nbsince1946.com/ntfy}
     # Localhost only — public traffic must go through Traefik (VPN gate on web, API middleware).
     ports:
       - "127.0.0.1:4000:4000"
@@ -118,6 +123,51 @@ services:
       interval: 20s
       timeout: 5s
       retries: 30
+
+  # Self-hosted push for Android (no FCM). Auth required: NTFY_AUTH_DEFAULT_ACCESS=deny.
+  ntfy:
+    image: binwiederhier/ntfy:v2.11.0
+    restart: always
+    command: serve
+    environment:
+      NTFY_BASE_URL: https://crm.nbsince1946.com/ntfy
+      NTFY_LISTEN_HTTP: ":80"
+      NTFY_BEHIND_PROXY: "true"
+      NTFY_AUTH_FILE: /var/lib/ntfy/user.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_ATTACHMENT_CACHE_DIR: /var/cache/ntfy
+      # Hard rule: never bridge to Google FCM
+      NTFY_UPSTREAM_BASE_URL: ""
+    volumes:
+      - ntfydata:/var/lib/ntfy
+      - ntfycache:/var/cache/ntfy
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "ntfy", "user", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.nbcrm-ntfy.rule=Host(`crm.nbsince1946.com`) && PathPrefix(`/ntfy`)
+      - traefik.http.routers.nbcrm-ntfy-legacy.rule=Host(`crm.nbdeveloper.co.in`) && PathPrefix(`/ntfy`)
+      - traefik.http.routers.nbcrm-ntfy-legacy.entrypoints=websecure
+      - traefik.http.routers.nbcrm-ntfy-legacy.tls=true
+      - traefik.http.routers.nbcrm-ntfy-legacy.priority=25
+      - traefik.http.routers.nbcrm-ntfy-legacy.middlewares=nbcrm-ntfy-strip@docker,nbcrm-secure-headers@docker
+      - traefik.http.routers.nbcrm-ntfy-legacy.service=nbcrm-ntfy
+      - traefik.http.routers.nbcrm-ntfy.entrypoints=websecure
+      - traefik.http.routers.nbcrm-ntfy.tls.certresolver=letsencrypt
+      - traefik.http.routers.nbcrm-ntfy.tls.domains[0].main=crm.nbsince1946.com
+      - traefik.http.routers.nbcrm-ntfy.tls=true
+      - traefik.http.routers.nbcrm-ntfy.priority=25
+      - traefik.http.routers.nbcrm-ntfy.middlewares=nbcrm-ntfy-strip@docker,nbcrm-secure-headers@docker
+      - traefik.http.routers.nbcrm-ntfy.service=nbcrm-ntfy
+      - traefik.http.services.nbcrm-ntfy.loadbalancer.server.port=80
+      - traefik.http.middlewares.nbcrm-ntfy-strip.stripprefix.prefixes=/ntfy
 
   frontend:
     image: nginx:alpine
@@ -239,3 +289,5 @@ volumes:
   miniodata:
   whispercache:
   uploadsdata:
+  ntfydata:
+  ntfycache:

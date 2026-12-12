@@ -353,6 +353,9 @@ jobs:
           scp -P "$port" -i "$HOME/.ssh/deploy_key" $SSH_OPTS \
             deploy/hostinger-apply.sh \
             deploy/ci-check-migrations.sh \
+            deploy/ensure-push-secrets.sh \
+            deploy/ntfy-bootstrap.sh \
+            deploy/generate-vapid.js \
             "$remote:/opt/nb-crm/deploy/"
 
       - name: Apply on server

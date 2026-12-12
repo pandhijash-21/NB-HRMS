@@ -13,6 +13,25 @@ class PushApi {
     );
   }
 
+  /// Authenticated ntfy public URL + bearer token for SSE subscribe.
+  Future<Map<String, dynamic>> ntfyConfig() async {
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'push/ntfy-config',
+      parse: (data) => Map<String, dynamic>.from(data as Map),
+    );
+  }
+
+  Future<Map<String, dynamic>> sendTest({String? title, String? body}) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'push/test',
+      data: {
+        if (title != null) 'title': title,
+        if (body != null) 'body': body,
+      },
+      parse: (data) => Map<String, dynamic>.from(data as Map),
+    );
+  }
+
   Future<Map<String, dynamic>> registerEndpoint({
     required String channel,
     required String endpoint,

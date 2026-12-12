@@ -5,8 +5,23 @@ function ntfyBase(): string | null {
   return base ? base.replace(/\/+$/, '') : null;
 }
 
+export function ntfyPublicBase(): string | null {
+  const pub = process.env.NTFY_PUBLIC_URL?.trim();
+  if (pub) return pub.replace(/\/+$/, '');
+  // Fall back to base when it is already a public https URL
+  const base = ntfyBase();
+  if (base && /^https:\/\//i.test(base)) return base;
+  return null;
+}
+
 function ntfyConfigured(): boolean {
-  return Boolean(ntfyBase());
+  // Auth is required in production — token must be present.
+  return Boolean(ntfyBase() && process.env.NTFY_TOKEN?.trim());
+}
+
+export function getNtfyToken(): string | null {
+  const token = process.env.NTFY_TOKEN?.trim();
+  return token || null;
 }
 
 async function postNtfy(topicOrUrl: string, payload: PushSendPayload): Promise<SendResult> {

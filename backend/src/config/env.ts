@@ -145,6 +145,8 @@ const envSchema = z.object({
 
   /** Self-hosted ntfy / UnifiedPush — optional; no FCM bridge. */
   NTFY_BASE_URL: optionalNonEmptyString,
+  /** Public URL returned to clients (may differ from docker-internal NTFY_BASE_URL). */
+  NTFY_PUBLIC_URL: optionalNonEmptyString,
   NTFY_TOKEN: optionalNonEmptyString,
 })
 

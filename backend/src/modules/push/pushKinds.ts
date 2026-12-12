@@ -24,6 +24,8 @@ export const URGENT_PUSH_KINDS = new Set([
   'voice_call',
   'meet_call',
   'meet',
+  /** Self-test from /api/push/test — must not be suppressed by quiet hours. */
+  'push_test',
 ]);
 
 /** Map notification `kind` → preference module key. */

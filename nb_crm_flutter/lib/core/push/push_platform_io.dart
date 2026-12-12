@@ -6,13 +6,14 @@ import 'package:workmanager/workmanager.dart';
 
 import '../logging/app_logger.dart';
 import '../services/app_push_notifier.dart';
+import 'ntfy_listener.dart';
 import 'push_api.dart';
 
 const _apnsChannel = MethodChannel('nb_crm/apns');
-const _ntfyChannel = MethodChannel('nb_crm/ntfy');
 const catchUpUniqueName = 'nb_push_catchup';
 
-/// Native iOS (APNs) + Android (ntfy topic + WorkManager catch-up). No FCM.
+/// Native iOS (APNs) + Android/desktop (ntfy SSE + WorkManager / local).
+/// No FCM.
 class PushPlatform {
   static Future<void> register(PushApi api) async {
     await AppPushNotifier.ensureInitialized();
@@ -22,11 +23,17 @@ class PushPlatform {
     }
     if (Platform.isAndroid) {
       await _registerNtfy(api);
+      return;
+    }
+    // Windows / macOS / Linux: live socket + local notifications (already
+    // hooked via AppNotifications). Optionally also listen on ntfy when configured.
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      await _registerNtfy(api, platformLabel: Platform.operatingSystem);
     }
   }
 
   static Future<void> unsubscribeLocal() async {
-    // Native tokens are revoked server-side; local unsubscribe is a no-op.
+    await NtfyListener.stop();
   }
 
   static Future<void> ensureAndroidCatchUpScheduled() async {
@@ -60,36 +67,43 @@ class PushPlatform {
       );
       AppLogger.app.i('APNs: device token registered');
     } on MissingPluginException {
-      AppLogger.app.w('APNs channel missing — rebuild iOS runner');
+      AppLogger.app.w('APNs channel missing — rebuild iOS runner with Push capability');
     } catch (e) {
       AppLogger.app.w('APNs register failed: $e');
     }
   }
 
-  static Future<void> _registerNtfy(PushApi api) async {
+  static Future<void> _registerNtfy(
+    PushApi api, {
+    String platformLabel = 'android',
+  }) async {
     try {
-      // Prefer server-assigned private topic stored locally after first register.
+      final cfg = await api.ntfyConfig();
+      final configured = cfg['configured'] == true;
+      final baseUrl = cfg['baseUrl']?.toString();
+      final token = cfg['token']?.toString();
+      if (!configured || baseUrl == null || baseUrl.isEmpty || token == null || token.isEmpty) {
+        AppLogger.app.i('ntfy: not configured on server — socket + catch-up only');
+        return;
+      }
+
       final prefs = await SharedPreferences.getInstance();
       var topic = prefs.getString('ntfy_topic');
-      topic ??= 'nb-${DateTime.now().millisecondsSinceEpoch}-${Platform.localHostname.hashCode.abs()}';
+      topic ??=
+          'nb-${DateTime.now().millisecondsSinceEpoch}-${Platform.localHostname.hashCode.abs()}';
       await prefs.setString('ntfy_topic', topic);
 
       await api.registerEndpoint(
         channel: 'ntfy',
         endpoint: topic,
-        platform: 'android',
+        platform: platformLabel,
         deviceId: topic,
       );
 
-      // Ask native side to open ntfy websocket/SSE if NTFY_BASE_URL is compiled in.
-      try {
-        await _ntfyChannel.invokeMethod('subscribe', {'topic': topic});
-      } on MissingPluginException {
-        // Optional — WorkManager + Socket cover the gap until native ntfy lands.
-      }
-      AppLogger.app.i('Android ntfy topic registered: $topic');
+      await NtfyListener.start(baseUrl: baseUrl, topic: topic, token: token);
+      AppLogger.app.i('ntfy topic registered: $topic');
     } catch (e) {
-      AppLogger.app.w('Android ntfy register failed: $e');
+      AppLogger.app.w('ntfy register failed: $e');
     }
   }
 }

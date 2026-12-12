@@ -53,8 +53,9 @@ env_upsert() {
 }
 
 user_exists() {
-  # ntfy 2.x prints lines like: "user nbcrm (role: admin, tier: none)"
-  compose exec -T ntfy ntfy user list 2>/dev/null | tr -d '\r' | grep -qiE "${NTFY_USER}"
+  # ntfy 2.x logs to stderr; merge streams. Lines look like:
+  # "user nbcrm (role: admin, tier: none)"
+  compose exec -T ntfy ntfy user list 2>&1 | tr -d '\r' | grep -qiE "${NTFY_USER}"
 }
 
 echo "ntfy-bootstrap: start"
@@ -113,16 +114,21 @@ compose exec -T ntfy ntfy access everyone '*' deny >/dev/null 2>&1 || true
 
 if env_has NTFY_TOKEN; then
   echo "ntfy-bootstrap: NTFY_TOKEN already set — keeping"
-  if ! compose exec -T ntfy ntfy token list "$NTFY_USER" 2>/dev/null | grep -qE 'tk_'; then
+  if ! compose exec -T ntfy ntfy token list "$NTFY_USER" 2>&1 | grep -qE 'tk_'; then
     echo "ntfy-bootstrap: WARNING auth DB has no tokens for ${NTFY_USER}; env token kept (no rotate)"
   fi
 else
-  token_out=$(compose exec -T ntfy ntfy token add --label=nbcrm-backend "$NTFY_USER" 2>/dev/null) || {
+  # ntfy prints the tk_* token on stderr (log); capture both streams.
+  errf=$(mktemp)
+  if ! compose exec -T ntfy ntfy token add --label=nbcrm-backend "$NTFY_USER" >"$errf" 2>&1; then
     echo "ntfy-bootstrap: ERROR failed to create access token" >&2
+    # Redact any tk_* before showing CLI noise.
+    sed -E 's/tk_[A-Za-z0-9]+/tk_***/g' "$errf" >&2 || true
+    rm -f "$errf"
     exit 1
-  }
-  token=$(printf '%s' "$token_out" | grep -oE 'tk_[A-Za-z0-9]+' | head -n1 || true)
-  unset token_out
+  fi
+  token=$(grep -oE 'tk_[A-Za-z0-9]+' "$errf" | head -n1 || true)
+  rm -f "$errf"
   if [ -z "${token:-}" ]; then
     echo "ntfy-bootstrap: ERROR could not parse access token from ntfy output" >&2
     exit 1

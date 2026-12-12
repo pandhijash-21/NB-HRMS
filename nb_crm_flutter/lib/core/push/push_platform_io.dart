@@ -5,14 +5,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../logging/app_logger.dart';
+import '../network/app_config.dart';
 import '../services/app_push_notifier.dart';
+import '../storage/secure_storage_service.dart';
 import 'ntfy_listener.dart';
 import 'push_api.dart';
 
 const _apnsChannel = MethodChannel('nb_crm/apns');
 const catchUpUniqueName = 'nb_push_catchup';
 
-/// Native iOS (APNs) + Android/desktop (ntfy SSE + WorkManager / local).
+/// Native iOS (APNs) + Android/desktop (API-proxied ntfy SSE + WorkManager / local).
 /// No FCM.
 class PushPlatform {
   static Future<void> register(PushApi api) async {
@@ -80,9 +82,7 @@ class PushPlatform {
     try {
       final cfg = await api.ntfyConfig();
       final configured = cfg['configured'] == true;
-      final baseUrl = cfg['baseUrl']?.toString();
-      final token = cfg['token']?.toString();
-      if (!configured || baseUrl == null || baseUrl.isEmpty || token == null || token.isEmpty) {
+      if (!configured) {
         AppLogger.app.i('ntfy: not configured on server — socket + catch-up only');
         return;
       }
@@ -100,11 +100,32 @@ class PushPlatform {
         deviceId: topic,
       );
 
-      await NtfyListener.start(baseUrl: baseUrl, topic: topic, token: token);
+      final jwt = await _sessionJwt();
+      if (jwt == null || jwt.isEmpty) {
+        AppLogger.app.w('ntfy SSE: missing session JWT');
+        return;
+      }
+
+      final apiBase = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+      final sseUrl = '$apiBase/push/ntfy/sse/${Uri.encodeComponent(topic)}';
+      await NtfyListener.start(sseUrl: sseUrl, authorizationBearer: jwt);
       AppLogger.app.i('ntfy topic registered: $topic');
     } catch (e) {
       AppLogger.app.w('ntfy register failed: $e');
     }
+  }
+
+  static Future<String?> _sessionJwt() async {
+    try {
+      final token = await SecureStorageService().readToken();
+      if (token != null && token.isNotEmpty) return token;
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final fromPrefs = prefs.getString('access_token');
+      if (fromPrefs != null && fromPrefs.isNotEmpty) return fromPrefs;
+    } catch (_) {}
+    return null;
   }
 }
 

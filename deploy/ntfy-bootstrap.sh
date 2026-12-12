@@ -53,15 +53,19 @@ env_get() {
 
 echo "ntfy-bootstrap: start"
 
-# Wait for ntfy health
+# Wait for ntfy health (container may restart once while config settles).
 i=0
-until compose exec -T ntfy wget -q -O - http://127.0.0.1:80/v1/health >/dev/null 2>&1 \
-  || compose exec -T ntfy ntfy user list >/dev/null 2>&1; do
+until compose exec -T ntfy ntfy user list >/dev/null 2>&1; do
   i=$((i + 1))
-  if [ "$i" -ge 30 ]; then
+  if [ "$i" -ge 45 ]; then
     echo "ntfy-bootstrap: ERROR ntfy not ready" >&2
     compose logs --tail=80 ntfy || true
     exit 1
+  fi
+  # Surface crash-loop hints without secrets
+  if [ $((i % 5)) -eq 0 ]; then
+    st=$(docker inspect -f '{{.State.Status}}' nb-crm-ntfy-1 2>/dev/null || echo missing)
+    echo "ntfy-bootstrap: waiting (${i}/45) status=$st"
   fi
   sleep 2
 done
@@ -103,8 +107,18 @@ else
   unset token
 fi
 
-# Ensure public/internal URLs exist
+# Ensure internal + API-proxy URLs exist (never a /ntfy sub-path on ntfy itself).
 env_upsert NTFY_BASE_URL "http://ntfy"
-env_upsert NTFY_PUBLIC_URL "https://crm.nbsince1946.com/ntfy"
+env_upsert NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy"
+
+# Repair forbidden sub-path URLs from the failed first attempt (do not touch tokens).
+if grep -qE '^NTFY_PUBLIC_URL=.*/ntfy/?$' "$ENV_FILE"; then
+  tmp=$(mktemp)
+  grep -vE '^NTFY_PUBLIC_URL=' "$ENV_FILE" > "$tmp"
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
+  printf '%s=%s\n' NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy" >> "$ENV_FILE"
+  echo "ntfy-bootstrap: repaired NTFY_PUBLIC_URL"
+fi
 
 echo "ntfy-bootstrap: done"

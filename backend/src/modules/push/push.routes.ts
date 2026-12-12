@@ -28,24 +28,112 @@ pushRouter.get('/vapid-public-key', (_req: Request, res: Response) => {
 
 /**
  * Authenticated ntfy subscribe config for Android / desktop clients.
- * Returns public base URL + bearer token (required — anonymous ntfy is denied).
+ * ntfy itself is internal-only (no public /ntfy path — ntfy rejects BASE_URL with a path).
+ * Clients subscribe via JWT-authenticated API SSE proxy; server token is never returned.
  */
-pushRouter.get('/ntfy-config', requireAuth, async (req: Request, res: Response) => {
+pushRouter.get('/ntfy-config', requireAuth, async (_req: Request, res: Response) => {
   try {
-    const baseUrl = ntfyPublicBase();
     const token = getNtfyToken();
-    const configured = Boolean(baseUrl && token);
+    const internal = Boolean(process.env.NTFY_BASE_URL?.trim() && token);
+    const publicBase = ntfyPublicBase() || 'https://crm.nbsince1946.com/api/push/ntfy';
     return res.json(
       ok({
-        configured,
-        baseUrl: configured ? baseUrl : null,
-        // Token is required to subscribe; only returned to authenticated sessions.
-        token: configured ? token : null,
+        configured: internal,
+        // Relative API path — clients append /sse/:topic with their session JWT.
+        sseBasePath: '/api/push/ntfy/sse',
+        publicBaseUrl: internal ? publicBase.replace(/\/+$/, '') : null,
         topicPrefix: 'nb-',
+        // Explicitly do not return NTFY_TOKEN — proxy holds it server-side.
+        token: null,
       }),
     );
   } catch (e: unknown) {
     return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+  }
+});
+
+/**
+ * Authenticated SSE proxy → internal ntfy.
+ * Verifies the topic belongs to the calling user before streaming.
+ * Server holds NTFY_TOKEN; clients never see it.
+ */
+pushRouter.get('/ntfy/sse/:topic', requireAuth, async (req: Request, res: Response) => {
+  const topic = String(req.params.topic || '').trim();
+  if (!topic || !/^nb-[A-Za-z0-9._-]{4,120}$/.test(topic)) {
+    return res.status(400).json(fail('Invalid topic'));
+  }
+  const internalBase = process.env.NTFY_BASE_URL?.trim()?.replace(/\/+$/, '');
+  const ntfyToken = getNtfyToken();
+  if (!internalBase || !ntfyToken) {
+    return res.status(503).json(fail('ntfy not configured'));
+  }
+
+  try {
+    const owned = await prisma.devicePushEndpoint.findFirst({
+      where: {
+        userId: req.user!.id,
+        channel: 'ntfy',
+        endpoint: topic,
+        revokedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!owned) {
+      return res.status(403).json(fail('Topic not registered for this user'));
+    }
+
+    const upstreamUrl = new URL(`${internalBase}/${encodeURIComponent(topic)}/sse`);
+    const httpMod = upstreamUrl.protocol === 'https:' ? await import('node:https') : await import('node:http');
+
+    await new Promise<void>((resolve, reject) => {
+      const upstreamReq = httpMod.request(
+        {
+          protocol: upstreamUrl.protocol,
+          hostname: upstreamUrl.hostname,
+          port: upstreamUrl.port || (upstreamUrl.protocol === 'https:' ? 443 : 80),
+          path: `${upstreamUrl.pathname}${upstreamUrl.search}`,
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${ntfyToken}`,
+            Accept: 'text/event-stream',
+            'Cache-Control': 'no-cache',
+          },
+        },
+        (upstreamRes) => {
+          const code = upstreamRes.statusCode || 502;
+          if (code < 200 || code >= 300) {
+            if (!res.headersSent) {
+              res.status(502).json(fail(`ntfy upstream ${code}`));
+            }
+            upstreamRes.resume();
+            resolve();
+            return;
+          }
+          res.status(200);
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.flushHeaders?.();
+          upstreamRes.pipe(res);
+          upstreamRes.on('end', () => resolve());
+          upstreamRes.on('error', (err) => reject(err));
+        },
+      );
+      upstreamReq.on('error', (err) => reject(err));
+      req.on('close', () => {
+        try {
+          upstreamReq.destroy();
+        } catch (_) {}
+      });
+      upstreamReq.end();
+    });
+  } catch (e: unknown) {
+    if (!res.headersSent) {
+      return res.status(502).json(fail(e instanceof Error ? e.message : 'SSE proxy failed'));
+    }
+    try {
+      res.end();
+    } catch (_) {}
   }
 });
 

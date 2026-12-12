@@ -5,8 +5,9 @@ import 'dart:io';
 import '../logging/app_logger.dart';
 import '../services/app_push_notifier.dart';
 
-/// Foreground/background-while-alive ntfy SSE listener (no FCM).
+/// Foreground/background-while-alive ntfy listener via authenticated API SSE proxy.
 /// Survives while the Dart isolate is alive; WorkManager catch-up covers gaps.
+/// Does not talk to ntfy directly (ntfy is internal-only; no public /ntfy path).
 class NtfyListener {
   NtfyListener._();
 
@@ -15,27 +16,23 @@ class NtfyListener {
   static String? _activeKey;
 
   static Future<void> start({
-    required String baseUrl,
-    required String topic,
-    required String token,
+    required String sseUrl,
+    required String authorizationBearer,
   }) async {
-    final key = '$baseUrl|$topic';
+    final key = sseUrl;
     if (_activeKey == key && _sub != null) return;
     await stop();
     _activeKey = key;
 
-    final base = baseUrl.replaceAll(RegExp(r'/+$'), '');
-    final uri = Uri.parse('$base/${Uri.encodeComponent(topic)}/sse');
-
     try {
       _client = HttpClient();
-      final req = await _client!.getUrl(uri);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final req = await _client!.getUrl(Uri.parse(sseUrl));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $authorizationBearer');
       req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
       req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        AppLogger.app.w('ntfy SSE HTTP ${res.statusCode}');
+        AppLogger.app.w('ntfy SSE proxy HTTP ${res.statusCode}');
         await stop();
         return;
       }
@@ -62,7 +59,7 @@ class NtfyListener {
         },
         cancelOnError: false,
       );
-      AppLogger.app.i('ntfy SSE subscribed: $topic');
+      AppLogger.app.i('ntfy SSE subscribed via API proxy');
     } catch (e) {
       AppLogger.app.w('ntfy SSE start failed: $e');
       await stop();

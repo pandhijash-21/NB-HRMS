@@ -228,9 +228,12 @@ if printf '%s' "$push_json" | grep -q '"ntfy":true'; then
 else
   echo "WARNING: ntfy sender not configured after provision"
 fi
-# Anonymous ntfy publish must be denied (auth required). Probe via backend container → ntfy.
+# Anonymous ntfy publish must be denied (auth required). Probe via backend → internal ntfy.
 anon_code=$(compose exec -T backend node -e "fetch('http://ntfy/nb-anon-probe',{method:'POST',headers:{Title:'x'},body:'x'}).then(r=>{console.log(r.status);process.exit(0)}).catch(()=>{console.log('000');process.exit(0)})" 2>/dev/null || echo 000)
 echo "ntfy anonymous publish HTTP $anon_code (expect 401/403)"
+# Confirm ntfy is NOT publicly exposed on /ntfy (sub-path unsupported; must 404/502 from Traefik/nginx).
+pub_ntfy=$(curl -sS -k -o /dev/null -w '%{http_code}' --max-time 10 https://crm.nbsince1946.com/ntfy/ 2>/dev/null || echo 000)
+echo "public /ntfy HTTP $pub_ntfy (expect not 200 from ntfy)"
 
 echo "==> Wait for Let's Encrypt cert on crm.nbsince1946.com (not Traefik default)"
 # LETSENCRYPT_WAIT

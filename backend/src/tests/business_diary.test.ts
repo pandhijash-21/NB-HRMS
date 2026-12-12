@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as XLSX from 'xlsx';
 import {
   DIARY_IMPORT_HEADERS,
@@ -7,6 +9,15 @@ import {
   normalizeMobile,
   normalizeRating,
 } from '../modules/business-diary/businessDiary.types';
+import {
+  buildExcelTableBuffer,
+  buildPdfTableBuffer,
+  DIARY_DEFAULT_EXCEL_KEYS,
+  DIARY_EXPORT_COLUMNS,
+  resolveExportColumns,
+  VISITOR_DEFAULT_EXPORT_KEYS,
+  VISITOR_EXPORT_COLUMNS,
+} from '../modules/business-diary/businessDiary.export';
 
 console.log('--- Running business diary tests ---');
 
@@ -184,4 +195,74 @@ assert.equal(nextSerial(null), 1);
 assert.equal(nextSerial(17), 18);
 console.log('  ✓ global serial auto-increment');
 
-console.log('All business diary tests passed.');
+// Dynamic Business Diary & Visitor Excel/PDF export + access checks
+async function runExportTests() {
+  const customCols = resolveExportColumns(
+    VISITOR_EXPORT_COLUMNS,
+    VISITOR_DEFAULT_EXPORT_KEYS,
+    'visitorName,phoneNumber,status,visitorName,unknownCol',
+  );
+  assert.deepEqual(
+    customCols.map((c) => c.key),
+    ['visitorName', 'phoneNumber', 'status'],
+    'resolveExportColumns preserves order, deduplicates, and ignores unknown columns',
+  );
+
+  const defaultDiaryCols = resolveExportColumns(DIARY_EXPORT_COLUMNS, DIARY_DEFAULT_EXCEL_KEYS);
+  assert.equal(defaultDiaryCols.length, DIARY_IMPORT_HEADERS.length);
+
+  const sampleVisitors = Array.from({ length: 28 }, (_, i) => ({
+    passNumber: `NB-VIS-${1000 + i}`,
+    visitorName: `Visitor ${i + 1}`,
+    phoneNumber: '9876543210',
+    companyName: 'Acme Corp',
+    visitorType: 'CLIENT',
+    status: i % 2 === 0 ? 'CHECKED_IN' : 'EXPECTED',
+    buildingName: 'HO Tower',
+    hostName: 'Rudra Patel',
+    purpose: 'Business Meeting',
+    checkInTime: '2026-12-13T05:30:00.000Z',
+    entryCode: i % 2 === 1 ? 'V4JC2Y' : null,
+  }));
+
+  const xlsxBuf = await buildExcelTableBuffer('Visitor Data', customCols, sampleVisitors);
+  assert.equal(xlsxBuf[0], 0x50); // 'P'
+  assert.equal(xlsxBuf[1], 0x4b); // 'K'
+  const parsedWb = XLSX.read(xlsxBuf, { type: 'buffer' });
+  const sheetRows = XLSX.utils.sheet_to_json(parsedWb.Sheets['Visitor Data'], { header: 1 }) as any[][];
+  assert.deepEqual(sheetRows[0], ['Visitor Name', 'Mobile', 'Status']);
+  assert.equal(sheetRows.length, 29);
+
+  const pdfBuf = await buildPdfTableBuffer('NB Visitor Data Report', customCols, sampleVisitors, {
+    filterSummary: 'Status: CHECKED_IN • Building: HO Tower',
+  });
+  assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
+  assert.ok(pdfBuf.length > 1000, 'PDF buffer should contain full rendered pages');
+
+  const diaryPdf = await buildPdfTableBuffer(
+    'NB Business Diary Records',
+    resolveExportColumns(DIARY_EXPORT_COLUMNS, ['serialNo', 'contactName', 'companyName', 'mobileNumber']),
+    [{ serialNo: 1, contactName: 'Jane Doe', companyName: 'Example Co', mobileNumber: '9876543210' }],
+  );
+  assert.equal(diaryPdf.subarray(0, 5).toString('utf8'), '%PDF-');
+
+  const routesSrc = fs.readFileSync(
+    path.resolve(__dirname, '../modules/business-diary/businessDiary.routes.ts'),
+    'utf8',
+  );
+  const visitorsIdx = routesSrc.indexOf("'/visitors'");
+  const exportPdfIdx = routesSrc.indexOf("'/export.pdf'");
+  const idIdx = routesSrc.indexOf("'/:id'");
+  assert.ok(visitorsIdx > 0 && visitorsIdx < idIdx, '/visitors route must precede /:id');
+  assert.ok(exportPdfIdx > 0 && exportPdfIdx < idIdx, '/export.pdf route must precede /:id');
+  console.log('  ✓ dynamic visitor & diary Excel/PDF export + route ordering');
+}
+
+runExportTests()
+  .then(() => {
+    console.log('All business diary tests passed.');
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

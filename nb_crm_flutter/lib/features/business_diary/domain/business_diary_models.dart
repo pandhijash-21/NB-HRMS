@@ -134,3 +134,102 @@ class BusinessDiaryInboxItem {
     );
   }
 }
+
+class BusinessDiaryVisitorRow {
+  const BusinessDiaryVisitorRow({
+    required this.id,
+    required this.visitorName,
+    required this.phoneNumber,
+    required this.visitorType,
+    required this.purpose,
+    required this.status,
+    required this.hostEmployeeId,
+    this.passNumber,
+    this.entryCode,
+    this.email,
+    this.companyName,
+    this.clientName,
+    this.meetingLocation,
+    this.hostName,
+    this.hostDepartment,
+    this.buildingId,
+    this.buildingName,
+    this.checkInTime,
+    this.expectedAt,
+    this.checkInVia,
+    this.membersCount = 1,
+    this.vehicleNumber,
+    this.remarks,
+    this.sharedEntryId,
+  });
+
+  final String id;
+  final String? passNumber;
+  final String? entryCode;
+  final String visitorName;
+  final String phoneNumber;
+  final String? email;
+  final String? companyName;
+  final String? clientName;
+  final String visitorType;
+  final String purpose;
+  final String? meetingLocation;
+  final int hostEmployeeId;
+  final String? hostName;
+  final String? hostDepartment;
+  final String? buildingId;
+  final String? buildingName;
+  final String status;
+  final DateTime? checkInTime;
+  final DateTime? expectedAt;
+  final String? checkInVia;
+  final int membersCount;
+  final String? vehicleNumber;
+  final String? remarks;
+  final String? sharedEntryId;
+
+  bool get isCheckedIn => status == 'CHECKED_IN';
+  bool get isExpected => status == 'EXPECTED';
+  bool get isShared => sharedEntryId != null && sharedEntryId!.isNotEmpty;
+
+  BusinessDiaryInboxItem toInboxItem() => BusinessDiaryInboxItem(
+        visitorId: id,
+        visitorName: visitorName,
+        phoneNumber: phoneNumber,
+        companyName: companyName,
+        purpose: purpose,
+        hostEmployeeId: hostEmployeeId,
+        buildingName: buildingName,
+        checkInTime: checkInTime?.toIso8601String(),
+      );
+
+  factory BusinessDiaryVisitorRow.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDt(dynamic v) => v == null ? null : DateTime.tryParse(v.toString());
+    return BusinessDiaryVisitorRow(
+      id: json['id']?.toString() ?? '',
+      passNumber: json['passNumber']?.toString() ?? json['pass_number']?.toString(),
+      entryCode: json['entryCode']?.toString() ?? json['entry_code']?.toString(),
+      visitorName: json['visitorName']?.toString() ?? json['visitor_name']?.toString() ?? 'Visitor',
+      phoneNumber: json['phoneNumber']?.toString() ?? json['phone_number']?.toString() ?? '',
+      email: json['email']?.toString(),
+      companyName: json['companyName']?.toString() ?? json['company_name']?.toString(),
+      clientName: json['clientName']?.toString() ?? json['client_name']?.toString(),
+      visitorType: json['visitorType']?.toString() ?? json['visitor_type']?.toString() ?? 'CLIENT',
+      purpose: json['purpose']?.toString() ?? '',
+      meetingLocation: json['meetingLocation']?.toString() ?? json['meeting_location']?.toString(),
+      hostEmployeeId: (json['hostEmployeeId'] ?? json['host_employee_id'] as num?)?.toInt() ?? 0,
+      hostName: json['hostName']?.toString() ?? json['host_name']?.toString(),
+      hostDepartment: json['hostDepartment']?.toString() ?? json['host_department']?.toString(),
+      buildingId: json['buildingId']?.toString() ?? json['building_id']?.toString(),
+      buildingName: json['buildingName']?.toString() ?? json['building_name']?.toString(),
+      status: json['status']?.toString() ?? 'CHECKED_IN',
+      checkInTime: parseDt(json['checkInTime'] ?? json['check_in_time']),
+      expectedAt: parseDt(json['expectedAt'] ?? json['expected_at']),
+      checkInVia: json['checkInVia']?.toString() ?? json['check_in_via']?.toString(),
+      membersCount: (json['membersCount'] ?? json['members_count'] as num?)?.toInt() ?? 1,
+      vehicleNumber: json['vehicleNumber']?.toString() ?? json['vehicle_number']?.toString(),
+      remarks: json['remarks']?.toString(),
+      sharedEntryId: json['sharedEntryId']?.toString(),
+    );
+  }
+}

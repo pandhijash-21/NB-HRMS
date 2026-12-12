@@ -1,6 +1,8 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import 'package:nb_crm_flutter/core/theme/app_breakpoints.dart';
 import 'package:nb_crm_flutter/core/utils/open_url.dart';
@@ -13,6 +15,51 @@ import 'package:nb_crm_flutter/features/business_diary/data/business_diary_repos
 import 'package:nb_crm_flutter/features/business_diary/domain/business_diary_models.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
 import 'package:nb_crm_flutter/features/admin/domain/admin_models.dart';
+import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
+import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
+
+typedef _ExportCol = ({String key, String label, bool isDefault});
+
+const List<_ExportCol> _kDiaryExportCols = [
+  (key: 'serialNo', label: 'SR No', isDefault: true),
+  (key: 'contactName', label: 'Name', isDefault: true),
+  (key: 'companyName', label: 'Company', isDefault: true),
+  (key: 'mobileNumber', label: 'Mobile', isDefault: true),
+  (key: 'alternateNumber', label: 'Alternate', isDefault: false),
+  (key: 'companyEmail', label: 'Email', isDefault: false),
+  (key: 'departmentCategory', label: 'Department', isDefault: true),
+  (key: 'city', label: 'City', isDefault: true),
+  (key: 'year', label: 'Year', isDefault: true),
+  (key: 'assignedToName', label: 'Assigned To', isDefault: true),
+  (key: 'liaisonName', label: 'Liaison', isDefault: false),
+  (key: 'rating', label: 'Rating', isDefault: true),
+  (key: 'officeBranch', label: 'Branch', isDefault: false),
+  (key: 'remarks', label: 'Remarks', isDefault: true),
+  (key: 'frontImageUrl', label: 'Front URL', isDefault: false),
+  (key: 'backImageUrl', label: 'Back URL', isDefault: false),
+];
+
+const List<_ExportCol> _kVisitorExportCols = [
+  (key: 'passNumber', label: 'Pass No', isDefault: true),
+  (key: 'visitorName', label: 'Visitor Name', isDefault: true),
+  (key: 'phoneNumber', label: 'Mobile', isDefault: true),
+  (key: 'email', label: 'Email', isDefault: false),
+  (key: 'companyName', label: 'Company', isDefault: true),
+  (key: 'clientName', label: 'Client', isDefault: false),
+  (key: 'visitorType', label: 'Type', isDefault: true),
+  (key: 'status', label: 'Status', isDefault: true),
+  (key: 'buildingName', label: 'Building', isDefault: true),
+  (key: 'hostName', label: 'Host', isDefault: true),
+  (key: 'hostDepartment', label: 'Host Dept', isDefault: false),
+  (key: 'purpose', label: 'Purpose', isDefault: true),
+  (key: 'meetingLocation', label: 'Location', isDefault: false),
+  (key: 'checkInTime', label: 'Time (IST)', isDefault: true),
+  (key: 'entryCode', label: 'Entry Code', isDefault: true),
+  (key: 'checkInVia', label: 'Check-In Via', isDefault: false),
+  (key: 'membersCount', label: 'Members', isDefault: false),
+  (key: 'vehicleNumber', label: 'Vehicle', isDefault: false),
+  (key: 'remarks', label: 'Remarks', isDefault: false),
+];
 
 class BusinessDiaryScreen extends StatefulWidget {
   const BusinessDiaryScreen({super.key, this.initialEntryId});
@@ -26,6 +73,7 @@ class BusinessDiaryScreen extends StatefulWidget {
 class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   late final BusinessDiaryRepository _repo;
+  late final VisitorRepository _visitorRepo;
 
   final _searchCtrl = TextEditingController();
   String? _department;
@@ -40,6 +88,19 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   List<BusinessDiaryInboxItem> _inbox = const [];
   int _total = 0;
 
+  // Visitor Data management & export state (Admin / Reception)
+  final _vSearchCtrl = TextEditingController();
+  String? _vStatus;
+  String? _vType;
+  String? _vBuildingId;
+  DateTime? _vFrom;
+  DateTime? _vTo;
+  int _vPage = 1;
+  int _vTotal = 0;
+  bool _vLoading = false;
+  List<BusinessDiaryVisitorRow> _visitors = const [];
+  List<VisitorBuilding> _buildings = const [];
+
   bool get _canManage {
     final auth = context.read<AuthBloc>().state;
     return Permissions.canManageBusinessDiary(auth.permissions, auth.user?.role);
@@ -48,10 +109,20 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+    final auth = context.read<AuthBloc>().state;
+    final canManage = Permissions.canManageBusinessDiary(auth.permissions, auth.user?.role);
+    _tabs = TabController(length: canManage ? 3 : 2, vsync: this);
+    _tabs.addListener(() {
+      if (mounted) setState(() {});
+    });
     _repo = context.read<BusinessDiaryRepository>();
+    _visitorRepo = context.read<VisitorRepository>();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _reload();
+      if (_canManage) {
+        _loadBuildings();
+        _reloadVisitors();
+      }
       final id = widget.initialEntryId;
       if (id != null && id.isNotEmpty && mounted) {
         await _openEditor(id: id);
@@ -63,7 +134,44 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   void dispose() {
     _tabs.dispose();
     _searchCtrl.dispose();
+    _vSearchCtrl.dispose();
     super.dispose();
+  }
+
+  String? _fmtApiDate(DateTime? d) => d == null ? null : DateFormat('yyyy-MM-dd').format(d);
+
+  Future<void> _loadBuildings() async {
+    try {
+      final list = await _visitorRepo.listBuildings();
+      if (!mounted) return;
+      setState(() => _buildings = list);
+    } catch (_) {}
+  }
+
+  Future<void> _reloadVisitors() async {
+    if (!_canManage) return;
+    setState(() => _vLoading = true);
+    try {
+      final res = await _repo.listVisitors(
+        search: _vSearchCtrl.text.trim(),
+        status: _vStatus,
+        visitorType: _vType,
+        buildingId: _vBuildingId,
+        from: _fmtApiDate(_vFrom),
+        to: _fmtApiDate(_vTo),
+        page: _vPage,
+      );
+      if (!mounted) return;
+      setState(() {
+        _visitors = res.rows;
+        _vTotal = res.total;
+        _vLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _vLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to load visitor data: $e')));
+    }
   }
 
   Future<void> _reload() async {
@@ -188,6 +296,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared to Business Diary')));
       await _reload();
+      if (_canManage) await _reloadVisitors();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Share failed: $e')));
@@ -298,9 +407,387 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
     }
   }
 
+  Future<void> _openExportDialog({required bool visitorsMode}) async {
+    final catalog = visitorsMode ? _kVisitorExportCols : _kDiaryExportCols;
+    final selected = <String>{
+      for (final c in catalog)
+        if (c.isDefault) c.key,
+    };
+    String format = 'xlsx';
+    String? expStatus = _vStatus;
+    DateTime? expFrom = _vFrom;
+    DateTime? expTo = _vTo;
+    bool exporting = false;
+    String? dlgError;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(visitorsMode ? 'Export Visitor Data' : 'Export Business Diary'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'xlsx', label: Text('Excel (.xlsx)'), icon: Icon(Icons.table_chart_outlined)),
+                      ButtonSegment(value: 'pdf', label: Text('PDF (.pdf)'), icon: Icon(Icons.picture_as_pdf_outlined)),
+                    ],
+                    selected: {format},
+                    onSelectionChanged: exporting ? null : (s) => setDlg(() => format = s.first),
+                  ),
+                  if (visitorsMode) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: exporting
+                                ? null
+                                : () async {
+                                    final d = await showDatePicker(
+                                      context: ctx,
+                                      initialDate: expFrom ?? DateTime.now(),
+                                      firstDate: DateTime(2020),
+                                      lastDate: DateTime(2100),
+                                    );
+                                    if (d != null) setDlg(() => expFrom = d);
+                                  },
+                            icon: const Icon(Icons.date_range_outlined, size: 16),
+                            label: Text(expFrom == null ? 'From: Any' : 'From: ${DateFormat('dd MMM yyyy').format(expFrom!)}'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: exporting
+                                ? null
+                                : () async {
+                                    final d = await showDatePicker(
+                                      context: ctx,
+                                      initialDate: expTo ?? DateTime.now(),
+                                      firstDate: DateTime(2020),
+                                      lastDate: DateTime(2100),
+                                    );
+                                    if (d != null) setDlg(() => expTo = d);
+                                  },
+                            icon: const Icon(Icons.event_outlined, size: 16),
+                            label: Text(expTo == null ? 'To: Any' : 'To: ${DateFormat('dd MMM yyyy').format(expTo!)}'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    NbDropdownButtonFormField<String?>(
+                      // ignore: deprecated_member_use
+                      value: expStatus,
+                      items: const [
+                        DropdownMenuItem(value: null, child: Text('All statuses')),
+                        DropdownMenuItem(value: 'CHECKED_IN', child: Text('Checked In')),
+                        DropdownMenuItem(value: 'EXPECTED', child: Text('Expected')),
+                        DropdownMenuItem(value: 'CANCELLED', child: Text('Cancelled')),
+                      ],
+                      onChanged: exporting ? null : (v) => setDlg(() => expStatus = v),
+                      decoration: const InputDecoration(labelText: 'Status filter', border: OutlineInputBorder(), isDense: true),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text('Columns (${selected.length})', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: exporting ? null : () => setDlg(() => selected..clear()..addAll(catalog.where((c) => c.isDefault).map((c) => c.key))),
+                        child: const Text('Default'),
+                      ),
+                      TextButton(
+                        onPressed: exporting ? null : () => setDlg(() => selected.addAll(catalog.map((c) => c.key))),
+                        child: const Text('All'),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final col in catalog)
+                        FilterChip(
+                          label: Text(col.label, style: const TextStyle(fontSize: 12)),
+                          selected: selected.contains(col.key),
+                          onSelected: exporting
+                              ? null
+                              : (on) {
+                                  setDlg(() {
+                                    dlgError = null;
+                                    if (on) {
+                                      selected.add(col.key);
+                                    } else if (selected.length > 1) {
+                                      selected.remove(col.key);
+                                    } else {
+                                      dlgError = 'Select at least one column';
+                                    }
+                                  });
+                                },
+                        ),
+                    ],
+                  ),
+                  if (dlgError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(dlgError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: exporting ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: exporting
+                  ? null
+                  : () async {
+                      if (selected.isEmpty) {
+                        setDlg(() => dlgError = 'Select at least one column');
+                        return;
+                      }
+                      final orderedCols = catalog.where((c) => selected.contains(c.key)).map((c) => c.key).toList();
+                      setDlg(() {
+                        exporting = true;
+                        dlgError = null;
+                      });
+                      try {
+                        late final Uint8List bytes;
+                        late final String filename;
+                        final mime = format == 'pdf'
+                            ? 'application/pdf'
+                            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+                        if (visitorsMode) {
+                          filename = 'visitor-data.$format';
+                          bytes = format == 'pdf'
+                              ? await _repo.exportVisitorsPdf(
+                                  search: _vSearchCtrl.text.trim(),
+                                  status: expStatus,
+                                  visitorType: _vType,
+                                  buildingId: _vBuildingId,
+                                  from: _fmtApiDate(expFrom),
+                                  to: _fmtApiDate(expTo),
+                                  columns: orderedCols,
+                                )
+                              : await _repo.exportVisitorsExcel(
+                                  search: _vSearchCtrl.text.trim(),
+                                  status: expStatus,
+                                  visitorType: _vType,
+                                  buildingId: _vBuildingId,
+                                  from: _fmtApiDate(expFrom),
+                                  to: _fmtApiDate(expTo),
+                                  columns: orderedCols,
+                                );
+                        } else {
+                          filename = 'business-diary-export.$format';
+                          bytes = format == 'pdf'
+                              ? await _repo.exportPdf(
+                                  search: _searchCtrl.text.trim(),
+                                  department: _department,
+                                  city: _city,
+                                  year: _year,
+                                  rating: _rating,
+                                  officeBranch: _officeBranch,
+                                  columns: orderedCols,
+                                )
+                              : await _repo.exportExcel(
+                                  search: _searchCtrl.text.trim(),
+                                  department: _department,
+                                  city: _city,
+                                  year: _year,
+                                  rating: _rating,
+                                  officeBranch: _officeBranch,
+                                  columns: orderedCols,
+                                );
+                        }
+                        await downloadBytes(bytes, filename, mimeType: mime);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlg(() {
+                            exporting = false;
+                            dlgError = e.toString().replaceFirst('Exception: ', '');
+                          });
+                        }
+                      }
+                    },
+              icon: exporting
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.download_rounded),
+              label: Text(exporting ? 'Exporting…' : 'Download ${format.toUpperCase()}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editVisitorRow(BusinessDiaryVisitorRow v) async {
+    final nameCtrl = TextEditingController(text: v.visitorName);
+    final phoneCtrl = TextEditingController(text: v.phoneNumber);
+    final companyCtrl = TextEditingController(text: v.companyName ?? '');
+    final clientCtrl = TextEditingController(text: v.clientName ?? '');
+    final purposeCtrl = TextEditingController(text: v.purpose);
+    final remarksCtrl = TextEditingController(text: v.remarks ?? '');
+    String vType = v.visitorType;
+    bool saving = false;
+    String? dlgError;
+
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) {
+            final upper = vType.toUpperCase();
+            final needsCc = upper == 'CHANNEL_PARTNER' || upper == 'VISITOR_CP' || upper == 'DSA' || upper == 'CP';
+            return AlertDialog(
+              title: const Text('Edit Visitor Data'),
+              content: SizedBox(
+                width: 440,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (dlgError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(dlgError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                        ),
+                      ],
+                      TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Visitor Name *', border: OutlineInputBorder())),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(labelText: 'Mobile *', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 10),
+                      NbDropdownButtonFormField<String>(
+                        // ignore: deprecated_member_use
+                        value: const ['CLIENT', 'CHANNEL_PARTNER', 'DSA', 'VISITOR_CP', 'VENDOR', 'GUEST', 'OTHER'].contains(vType)
+                            ? vType
+                            : 'CLIENT',
+                        items: const [
+                          DropdownMenuItem(value: 'CLIENT', child: Text('Client / Customer')),
+                          DropdownMenuItem(value: 'CHANNEL_PARTNER', child: Text('Channel Partner')),
+                          DropdownMenuItem(value: 'DSA', child: Text('DSA')),
+                          DropdownMenuItem(value: 'VISITOR_CP', child: Text('Visitor CP')),
+                          DropdownMenuItem(value: 'VENDOR', child: Text('Vendor')),
+                          DropdownMenuItem(value: 'GUEST', child: Text('Personal Guest')),
+                          DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                        ],
+                        onChanged: (val) => setDlg(() => vType = val ?? 'CLIENT'),
+                        decoration: const InputDecoration(labelText: 'Visitor Type', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: companyCtrl,
+                        decoration: InputDecoration(labelText: needsCc ? 'Company *' : 'Company', border: const OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: clientCtrl,
+                        decoration: InputDecoration(labelText: needsCc ? 'Client Name *' : 'Client Name', border: const OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(controller: purposeCtrl, decoration: const InputDecoration(labelText: 'Purpose *', border: OutlineInputBorder())),
+                      const SizedBox(height: 10),
+                      TextField(controller: remarksCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder())),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final digits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                          final phone = digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
+                          if (nameCtrl.text.trim().isEmpty || !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) || purposeCtrl.text.trim().isEmpty) {
+                            setDlg(() => dlgError = 'Name, valid 10-digit Indian mobile, and Purpose are required.');
+                            return;
+                          }
+                          if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {
+                            setDlg(() => dlgError = 'Company and Client name are required for CP / DSA.');
+                            return;
+                          }
+                          setDlg(() {
+                            saving = true;
+                            dlgError = null;
+                          });
+                          try {
+                            await _visitorRepo.updateVisitor(v.id, {
+                              'visitorName': nameCtrl.text.trim(),
+                              'phoneNumber': phone,
+                              'visitorType': vType,
+                              'companyName': companyCtrl.text.trim().isEmpty ? null : companyCtrl.text.trim(),
+                              'clientName': clientCtrl.text.trim().isEmpty ? null : clientCtrl.text.trim(),
+                              'purpose': purposeCtrl.text.trim(),
+                              'remarks': remarksCtrl.text.trim().isEmpty ? null : remarksCtrl.text.trim(),
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx, true);
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDlg(() {
+                                saving = false;
+                                dlgError = e.toString().replaceFirst('Exception: ', '');
+                              });
+                            }
+                          }
+                        },
+                  child: Text(saving ? 'Saving…' : 'Save'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (saved == true && mounted) {
+        await _reloadVisitors();
+        await _reload();
+      }
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      companyCtrl.dispose();
+      clientCtrl.dispose();
+      purposeCtrl.dispose();
+      remarksCtrl.dispose();
+    }
+  }
+
+  Future<void> _checkInVisitorRow(BusinessDiaryVisitorRow v) async {
+    try {
+      await _visitorRepo.checkInExpected(v.id, buildingId: v.buildingId, buildingName: v.buildingName);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${v.visitorName} checked in')));
+      await _reloadVisitors();
+      await _reload();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Check-in failed: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = AppBreakpoints.isDesktop(context);
+    final onVisitorsTab = _canManage && _tabs.index == 2;
 
     return Scaffold(
       body: NestedScrollView(
@@ -309,7 +796,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
             pinned: true,
             title: Text('Business Diary', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
             actions: [
-              if (_canManage)
+              if (_canManage && !onVisitorsTab)
                 IconButton(
                   tooltip: 'Download template',
                   onPressed: () async {
@@ -319,35 +806,30 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                   },
                   icon: const Icon(Icons.table_view_outlined),
                 ),
-              if (_canManage)
+              if (_canManage && !onVisitorsTab)
                 IconButton(
                   tooltip: 'Import Excel',
                   onPressed: _importExcel,
                   icon: const Icon(Icons.upload_file_outlined),
                 ),
               IconButton(
-                tooltip: 'Export Excel',
-                onPressed: () async {
-                  final bytes = await _repo.exportExcel(
-                    search: _searchCtrl.text.trim(),
-                    department: _department,
-                    city: _city,
-                    year: _year,
-                    rating: _rating,
-                    officeBranch: _officeBranch,
-                  );
-                  await downloadBytes(bytes, 'business-diary-export.xlsx',
-                      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-                },
+                tooltip: onVisitorsTab ? 'Export Visitor Excel / PDF' : 'Export Excel / PDF',
+                onPressed: () => _openExportDialog(visitorsMode: onVisitorsTab),
                 icon: const Icon(Icons.download_outlined),
               ),
-              IconButton(tooltip: 'Refresh', onPressed: _reload, icon: const Icon(Icons.refresh)),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: onVisitorsTab ? _reloadVisitors : _reload,
+                icon: const Icon(Icons.refresh),
+              ),
             ],
             bottom: TabBar(
               controller: _tabs,
+              isScrollable: !wide,
               tabs: [
                 Tab(text: _canManage ? 'Inbox (${_inbox.length})' : 'Inbox'),
                 Tab(text: 'Records ($_total)'),
+                if (_canManage) Tab(text: 'Visitor Data ($_vTotal)'),
               ],
             ),
           ),
@@ -412,14 +894,63 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                               }
                             : null,
                       ),
+                      if (_canManage)
+                        _VisitorDataPane(
+                          wide: wide,
+                          loading: _vLoading,
+                          rows: _visitors,
+                          buildings: _buildings,
+                          searchCtrl: _vSearchCtrl,
+                          status: _vStatus,
+                          visitorType: _vType,
+                          buildingId: _vBuildingId,
+                          from: _vFrom,
+                          to: _vTo,
+                          page: _vPage,
+                          total: _vTotal,
+                          onApply: (st, type, bId, from, to) {
+                            setState(() {
+                              _vStatus = st;
+                              _vType = type;
+                              _vBuildingId = bId;
+                              _vFrom = from;
+                              _vTo = to;
+                              _vPage = 1;
+                            });
+                            _reloadVisitors();
+                          },
+                          onReset: () {
+                            _vSearchCtrl.clear();
+                            setState(() {
+                              _vStatus = null;
+                              _vType = null;
+                              _vBuildingId = null;
+                              _vFrom = null;
+                              _vTo = null;
+                              _vPage = 1;
+                            });
+                            _reloadVisitors();
+                          },
+                          onPage: (p) {
+                            setState(() => _vPage = p);
+                            _reloadVisitors();
+                          },
+                          onExport: () => _openExportDialog(visitorsMode: true),
+                          onEdit: _editVisitorRow,
+                          onCheckIn: _checkInVisitorRow,
+                          onShare: (v) => _shareVisitor(v.toInboxItem()),
+                          onOpenDiaryEntry: (entryId) => _openEditor(id: entryId),
+                        ),
                     ],
                   ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEditor(),
-        icon: const Icon(Icons.add),
-        label: const Text('New entry'),
-      ),
+      floatingActionButton: onVisitorsTab
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openEditor(),
+              icon: const Icon(Icons.add),
+              label: const Text('New entry'),
+            ),
     );
   }
 }
@@ -929,22 +1460,439 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
                         ],
                       ),
                     ),
-                    if (_frontUrl != null || _backUrl != null)
-                      NbFormSection(
-                        title: 'Preview',
-                        child: Row(
-                          children: [
-                            if (_frontUrl != null)
-                              Expanded(child: Image.network(_frontUrl!, height: 120, fit: BoxFit.contain)),
-                            if (_backUrl != null)
-                              Expanded(child: Image.network(_backUrl!, height: 120, fit: BoxFit.contain)),
-                          ],
+                      if (_frontUrl != null || _backUrl != null)
+                        NbFormSection(
+                          title: 'Preview',
+                          child: Row(
+                            children: [
+                              if (_frontUrl != null)
+                                Expanded(child: Image.network(_frontUrl!, height: 120, fit: BoxFit.contain)),
+                              if (_backUrl != null)
+                                Expanded(child: Image.network(_backUrl!, height: 120, fit: BoxFit.contain)),
+                            ],
+                          ),
                         ),
+                    ],
+                  ),
+                ),
+        ),
+      );
+  }
+}
+
+class _VisitorDataPane extends StatefulWidget {
+  const _VisitorDataPane({
+    required this.wide,
+    required this.loading,
+    required this.rows,
+    required this.buildings,
+    required this.searchCtrl,
+    required this.status,
+    required this.visitorType,
+    required this.buildingId,
+    required this.from,
+    required this.to,
+    required this.page,
+    required this.total,
+    required this.onApply,
+    required this.onReset,
+    required this.onPage,
+    required this.onExport,
+    required this.onEdit,
+    required this.onCheckIn,
+    required this.onShare,
+    required this.onOpenDiaryEntry,
+  });
+
+  final bool wide;
+  final bool loading;
+  final List<BusinessDiaryVisitorRow> rows;
+  final List<VisitorBuilding> buildings;
+  final TextEditingController searchCtrl;
+  final String? status;
+  final String? visitorType;
+  final String? buildingId;
+  final DateTime? from;
+  final DateTime? to;
+  final int page;
+  final int total;
+  final void Function(String? status, String? visitorType, String? buildingId, DateTime? from, DateTime? to) onApply;
+  final VoidCallback onReset;
+  final void Function(int page) onPage;
+  final VoidCallback onExport;
+  final Future<void> Function(BusinessDiaryVisitorRow) onEdit;
+  final Future<void> Function(BusinessDiaryVisitorRow) onCheckIn;
+  final Future<void> Function(BusinessDiaryVisitorRow) onShare;
+  final Future<void> Function(String entryId) onOpenDiaryEntry;
+
+  @override
+  State<_VisitorDataPane> createState() => _VisitorDataPaneState();
+}
+
+class _VisitorDataPaneState extends State<_VisitorDataPane> {
+  String? _draftStatus;
+  String? _draftType;
+  String? _draftBuildingId;
+  DateTime? _draftFrom;
+  DateTime? _draftTo;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromWidget();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VisitorDataPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.status != widget.status ||
+        oldWidget.visitorType != widget.visitorType ||
+        oldWidget.buildingId != widget.buildingId ||
+        oldWidget.from != widget.from ||
+        oldWidget.to != widget.to) {
+      _syncFromWidget();
+    }
+  }
+
+  void _syncFromWidget() {
+    _draftStatus = widget.status;
+    _draftType = widget.visitorType;
+    _draftBuildingId = widget.buildingId;
+    _draftFrom = widget.from;
+    _draftTo = widget.to;
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toUpperCase()) {
+      case 'CHECKED_IN':
+        return Colors.green;
+      case 'EXPECTED':
+        return Colors.orange;
+      case 'CANCELLED':
+        return Colors.redAccent;
+      default:
+        return Colors.blueGrey;
+    }
+  }
+
+  String _fmtDateTime(BusinessDiaryVisitorRow v) {
+    final dt = (v.isExpected ? v.expectedAt : v.checkInTime) ?? v.checkInTime ?? v.expectedAt;
+    if (dt == null) return '—';
+    return DateFormat('dd MMM yyyy · hh:mm a').format(dt.toLocal());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: AppBreakpoints.pagePadding(context).copyWith(bottom: 8),
+          child: NbFormSection(
+            title: 'Visitor Filters & Dynamic Export',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NbFormGrid(
+                  children: [
+                    TextField(
+                      controller: widget.searchCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Search name, mobile, pass, company, host',
+                        border: OutlineInputBorder(),
                       ),
+                      onSubmitted: (_) => widget.onApply(_draftStatus, _draftType, _draftBuildingId, _draftFrom, _draftTo),
+                    ),
+                    NbFormDropdownWidth(
+                      child: NbDropdownButtonFormField<String?>(
+                        // ignore: deprecated_member_use
+                        value: _draftStatus,
+                        items: const [
+                          DropdownMenuItem(value: null, child: Text('All statuses')),
+                          DropdownMenuItem(value: 'CHECKED_IN', child: Text('Checked In')),
+                          DropdownMenuItem(value: 'EXPECTED', child: Text('Expected')),
+                          DropdownMenuItem(value: 'CANCELLED', child: Text('Cancelled')),
+                        ],
+                        onChanged: (v) => setState(() => _draftStatus = v),
+                        decoration: const InputDecoration(labelText: 'Status', border: OutlineInputBorder()),
+                      ),
+                    ),
+                    NbFormDropdownWidth(
+                      child: NbDropdownButtonFormField<String?>(
+                        // ignore: deprecated_member_use
+                        value: _draftType,
+                        items: const [
+                          DropdownMenuItem(value: null, child: Text('All types')),
+                          DropdownMenuItem(value: 'CLIENT', child: Text('Client / Customer')),
+                          DropdownMenuItem(value: 'CHANNEL_PARTNER', child: Text('Channel Partner')),
+                          DropdownMenuItem(value: 'DSA', child: Text('DSA')),
+                          DropdownMenuItem(value: 'VISITOR_CP', child: Text('Visitor CP')),
+                          DropdownMenuItem(value: 'VENDOR', child: Text('Vendor')),
+                          DropdownMenuItem(value: 'GUEST', child: Text('Personal Guest')),
+                          DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                        ],
+                        onChanged: (v) => setState(() => _draftType = v),
+                        decoration: const InputDecoration(labelText: 'Visitor Type', border: OutlineInputBorder()),
+                      ),
+                    ),
+                    NbFormDropdownWidth(
+                      child: NbDropdownButtonFormField<String?>(
+                        // ignore: deprecated_member_use
+                        value: _draftBuildingId != null && widget.buildings.any((b) => b.id == _draftBuildingId)
+                            ? _draftBuildingId
+                            : null,
+                        items: [
+                          const DropdownMenuItem<String?>(value: null, child: Text('All buildings')),
+                          for (final b in widget.buildings)
+                            DropdownMenuItem<String?>(value: b.id, child: Text(b.displayName, overflow: TextOverflow.ellipsis)),
+                        ],
+                        onChanged: (v) => setState(() => _draftBuildingId = v),
+                        decoration: const InputDecoration(labelText: 'Building', border: OutlineInputBorder()),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: context,
+                          initialDate: _draftFrom ?? DateTime.now(),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2100),
+                        );
+                        if (d != null) setState(() => _draftFrom = d);
+                      },
+                      icon: const Icon(Icons.date_range_outlined, size: 18),
+                      label: Text(_draftFrom == null ? 'From Date' : 'From: ${DateFormat('dd MMM yyyy').format(_draftFrom!)}'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: context,
+                          initialDate: _draftTo ?? DateTime.now(),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2100),
+                        );
+                        if (d != null) setState(() => _draftTo = d);
+                      },
+                      icon: const Icon(Icons.event_outlined, size: 18),
+                      label: Text(_draftTo == null ? 'To Date' : 'To: ${DateFormat('dd MMM yyyy').format(_draftTo!)}'),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () => widget.onApply(_draftStatus, _draftType, _draftBuildingId, _draftFrom, _draftTo),
+                      icon: const Icon(Icons.search),
+                      label: const Text('Apply'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: widget.onReset,
+                      icon: const Icon(Icons.clear_all),
+                      label: const Text('Reset'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: widget.onExport,
+                      icon: const Icon(Icons.download_rounded),
+                      label: const Text('Export Excel / PDF'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: widget.loading
+              ? const Center(child: CircularProgressIndicator())
+              : widget.rows.isEmpty
+                  ? const Center(child: Text('No visitor records matched'))
+                  : widget.wide
+                      ? SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minWidth: MediaQuery.sizeOf(context).width),
+                            child: DataTable(
+                              columns: const [
+                                DataColumn(label: Text('Pass')),
+                                DataColumn(label: Text('Visitor')),
+                                DataColumn(label: Text('Mobile')),
+                                DataColumn(label: Text('Company / Client')),
+                                DataColumn(label: Text('Type')),
+                                DataColumn(label: Text('Building')),
+                                DataColumn(label: Text('Host')),
+                                DataColumn(label: Text('Status')),
+                                DataColumn(label: Text('Time (IST)')),
+                                DataColumn(label: Text('Actions')),
+                              ],
+                              rows: [
+                                for (final v in widget.rows)
+                                  DataRow(
+                                    cells: [
+                                      DataCell(Text(v.passNumber ?? '—')),
+                                      DataCell(Text(v.visitorName)),
+                                      DataCell(Text(v.phoneNumber)),
+                                      DataCell(
+                                        Text(
+                                          [v.companyName, v.clientName].where((x) => x != null && x.isNotEmpty).join(' · ').isEmpty
+                                              ? '—'
+                                              : [v.companyName, v.clientName].where((x) => x != null && x.isNotEmpty).join(' · '),
+                                        ),
+                                      ),
+                                      DataCell(Text(v.visitorType)),
+                                      DataCell(Text(v.buildingName ?? '—')),
+                                      DataCell(Text(v.hostName ?? '#${v.hostEmployeeId}')),
+                                      DataCell(
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: _statusColor(v.status).withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            v.status,
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _statusColor(v.status)),
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(Text(_fmtDateTime(v))),
+                                      DataCell(
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              tooltip: 'Edit visitor',
+                                              icon: const Icon(Icons.edit_outlined, size: 18),
+                                              onPressed: () => widget.onEdit(v),
+                                            ),
+                                            if (v.isExpected)
+                                              IconButton(
+                                                tooltip: 'Check in visitor',
+                                                icon: const Icon(Icons.check_circle_outline, size: 18, color: Colors.green),
+                                                onPressed: () => widget.onCheckIn(v),
+                                              ),
+                                            if (v.isCheckedIn && !v.isShared)
+                                              TextButton(
+                                                onPressed: () => widget.onShare(v),
+                                                child: const Text('Share'),
+                                              ),
+                                            if (v.isShared)
+                                              TextButton(
+                                                onPressed: () => widget.onOpenDiaryEntry(v.sharedEntryId!),
+                                                child: const Text('In Diary'),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: AppBreakpoints.pagePadding(context),
+                          itemCount: widget.rows.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) {
+                            final v = widget.rows[i];
+                            return Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${v.visitorName}${v.passNumber != null ? " · ${v.passNumber}" : ""}',
+                                            style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: _statusColor(v.status).withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            v.status,
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _statusColor(v.status)),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      [
+                                        v.phoneNumber,
+                                        v.companyName,
+                                        v.visitorType,
+                                        v.buildingName,
+                                        v.hostName,
+                                      ].where((x) => x != null && x.toString().isNotEmpty).join(' · '),
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${_fmtDateTime(v)} · ${v.purpose}${v.entryCode != null ? " · Code ${v.entryCode}" : ""}',
+                                      style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          onPressed: () => widget.onEdit(v),
+                                          icon: const Icon(Icons.edit_outlined, size: 15),
+                                          label: const Text('Edit'),
+                                        ),
+                                        if (v.isExpected)
+                                          FilledButton.icon(
+                                            onPressed: () => widget.onCheckIn(v),
+                                            icon: const Icon(Icons.check_circle_outline, size: 15),
+                                            label: const Text('Check In'),
+                                          ),
+                                        if (v.isCheckedIn && !v.isShared)
+                                          FilledButton.tonal(
+                                            onPressed: () => widget.onShare(v),
+                                            child: const Text('Share to Diary'),
+                                          ),
+                                        if (v.isShared)
+                                          OutlinedButton(
+                                            onPressed: () => widget.onOpenDiaryEntry(v.sharedEntryId!),
+                                            child: const Text('Open in Diary'),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Text('Page ${widget.page} · ${widget.total} total'),
+              const Spacer(),
+              IconButton(
+                onPressed: widget.page > 1 ? () => widget.onPage(widget.page - 1) : null,
+                icon: const Icon(Icons.chevron_left),
               ),
-      ),
+              IconButton(
+                onPressed: widget.page * 25 < widget.total ? () => widget.onPage(widget.page + 1) : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma';
 import { notifyUsers } from '../push/notifyUsers';
+import { endOfKolkataDay, parseExpectedAt, startOfKolkataDay } from '../visitors/visitorSchedule';
 import {
   DIARY_RATINGS,
   DiaryActor,
@@ -259,9 +260,10 @@ export const businessDiaryService = {
     return entry;
   },
 
-  async list(query: DiaryListQuery, actor: DiaryActor) {
+  async list(query: DiaryListQuery & { maxPageSize?: number }, actor: DiaryActor) {
+    const cap = query.maxPageSize && query.maxPageSize > 0 ? query.maxPageSize : 100;
     const page = Math.max(1, Number(query.page) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 25));
+    const pageSize = Math.min(cap, Math.max(1, Number(query.pageSize) || 25));
     const where: any = { deletedAt: null, ...scopeWhere(actor) };
     if (query.department) where.departmentCategory = { contains: query.department, mode: 'insensitive' };
     if (query.city) where.city = { contains: query.city, mode: 'insensitive' };
@@ -408,6 +410,130 @@ export const businessDiaryService = {
     });
     await writeAudit({ entryId: id, action: 'DELETE', actor, before: existing, after: updated });
     return { ok: true };
+  },
+
+  async listVisitors(
+    query: {
+      search?: string;
+      status?: string;
+      visitorType?: string;
+      buildingId?: string;
+      from?: string;
+      to?: string;
+      page?: number;
+      pageSize?: number;
+      maxPageSize?: number;
+    },
+    actor: DiaryActor,
+  ) {
+    if (!actor.viewAll && !actor.manage) {
+      throw Object.assign(new Error('Only reception/admin can manage visitor data in Business Diary'), { status: 403 });
+    }
+
+    const cap = query.maxPageSize && query.maxPageSize > 0 ? query.maxPageSize : 100;
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(cap, Math.max(1, Number(query.pageSize) || 25));
+
+    const where: any = {};
+    if (query.status?.trim()) {
+      where.status = query.status.trim().toUpperCase();
+    }
+    if (query.visitorType?.trim()) {
+      where.visitorType = query.visitorType.trim().toUpperCase();
+    }
+    if (query.buildingId?.trim()) {
+      where.buildingId = query.buildingId.trim();
+    }
+
+    const parseFilterDate = (raw: string | undefined, isEnd: boolean): Date | null => {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+        return new Date(`${s}T${isEnd ? '23:59:59.999' : '00:00:00.000'}+05:30`);
+      }
+      const d = parseExpectedAt(s);
+      if (!d) return null;
+      return isEnd ? endOfKolkataDay(d) : startOfKolkataDay(d);
+    };
+
+    const fromDt = parseFilterDate(query.from, false);
+    const toDt = parseFilterDate(query.to, true);
+    if (fromDt || toDt) {
+      where.checkInTime = {};
+      if (fromDt) where.checkInTime.gte = fromDt;
+      if (toDt) where.checkInTime.lte = toDt;
+    }
+
+    if (query.search?.trim()) {
+      const q = query.search.trim();
+      const matchingHosts = await prisma.employeeGeneralInfo.findMany({
+        where: { fullName: { contains: q, mode: 'insensitive' } },
+        select: { employeeId: true },
+        take: 50,
+      });
+      const hostIds = matchingHosts.map((h) => h.employeeId);
+      where.OR = [
+        { visitorName: { contains: q, mode: 'insensitive' } },
+        { phoneNumber: { contains: q } },
+        { companyName: { contains: q, mode: 'insensitive' } },
+        { clientName: { contains: q, mode: 'insensitive' } },
+        { passNumber: { contains: q, mode: 'insensitive' } },
+        { entryCode: { contains: q, mode: 'insensitive' } },
+        { purpose: { contains: q, mode: 'insensitive' } },
+        { buildingName: { contains: q, mode: 'insensitive' } },
+        ...(hostIds.length ? [{ hostEmployeeId: { in: hostIds } }] : []),
+      ];
+    }
+
+    const [total, rawRows] = await Promise.all([
+      asPrisma().visitorLog.count({ where }),
+      asPrisma().visitorLog.findMany({
+        where,
+        orderBy: { checkInTime: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    const hostIds = Array.from(
+      new Set(rawRows.map((r: any) => r.hostEmployeeId).filter((id: any) => typeof id === 'number')),
+    ) as number[];
+    const visitorIds = rawRows.map((r: any) => r.id).filter(Boolean) as string[];
+
+    const [hosts, diaryLinks] = await Promise.all([
+      hostIds.length
+        ? prisma.employeeGeneralInfo.findMany({
+            where: { employeeId: { in: hostIds } },
+            select: { employeeId: true, fullName: true, department: true },
+          })
+        : Promise.resolve([]),
+      visitorIds.length
+        ? asPrisma().businessDiaryEntry.findMany({
+            where: { visitorLogId: { in: visitorIds }, deletedAt: null },
+            select: { id: true, visitorLogId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const hostMap = new Map(hosts.map((h) => [h.employeeId, h]));
+    const sharedMap = new Map<string, string>();
+    for (const link of diaryLinks) {
+      if (link.visitorLogId && !sharedMap.has(link.visitorLogId)) {
+        sharedMap.set(link.visitorLogId, link.id);
+      }
+    }
+
+    const rows = rawRows.map((r: any) => {
+      const host = hostMap.get(r.hostEmployeeId);
+      return {
+        ...r,
+        hostName: host?.fullName ?? null,
+        hostDepartment: host?.department ?? null,
+        sharedEntryId: sharedMap.get(r.id) ?? null,
+      };
+    });
+
+    return { total, page, pageSize, rows };
   },
 
   resolveEmployee,

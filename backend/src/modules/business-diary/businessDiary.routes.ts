@@ -6,7 +6,17 @@ import { ok, fail } from '../../utils/response';
 import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
 import { uploadService } from '../personal-education/upload.service';
 import { businessDiaryService } from './businessDiary.service';
-import { buildTemplateBuffer, commitImport, exportEntriesBuffer, previewImport } from './businessDiary.import';
+import { buildTemplateBuffer, commitImport, previewImport } from './businessDiary.import';
+import {
+  buildExcelTableBuffer,
+  buildPdfTableBuffer,
+  DIARY_DEFAULT_EXCEL_KEYS,
+  DIARY_DEFAULT_PDF_KEYS,
+  DIARY_EXPORT_COLUMNS,
+  resolveExportColumns,
+  VISITOR_DEFAULT_EXPORT_KEYS,
+  VISITOR_EXPORT_COLUMNS,
+} from './businessDiary.export';
 import type { DiaryActor } from './businessDiary.types';
 
 const upload = multer({
@@ -166,33 +176,139 @@ businessDiaryRouter.get('/template.xlsx', async (_req, res) => {
   }
 });
 
+function diaryListArgs(req: Request, opts?: { page?: number; pageSize?: number; maxPageSize?: number }) {
+  return {
+    search: req.query.search as string | undefined,
+    department: req.query.department as string | undefined,
+    city: req.query.city as string | undefined,
+    year: req.query.year ? Number(req.query.year) : undefined,
+    rating: req.query.rating as string | undefined,
+    assignedToEmployeeId: req.query.assignedToEmployeeId ? Number(req.query.assignedToEmployeeId) : undefined,
+    officeBranch: req.query.officeBranch as string | undefined,
+    page: opts?.page ?? (req.query.page ? Number(req.query.page) : undefined),
+    pageSize: opts?.pageSize ?? (req.query.pageSize ? Number(req.query.pageSize) : undefined),
+    maxPageSize: opts?.maxPageSize,
+    sort: req.query.sort as string | undefined,
+    order: (req.query.order === 'asc' ? 'asc' : 'desc') as 'asc' | 'desc',
+  };
+}
+
+function visitorListArgs(req: Request, opts?: { page?: number; pageSize?: number; maxPageSize?: number }) {
+  return {
+    search: req.query.search as string | undefined,
+    status: req.query.status as string | undefined,
+    visitorType: req.query.visitorType as string | undefined,
+    buildingId: req.query.buildingId as string | undefined,
+    from: req.query.from as string | undefined,
+    to: req.query.to as string | undefined,
+    page: opts?.page ?? (req.query.page ? Number(req.query.page) : undefined),
+    pageSize: opts?.pageSize ?? (req.query.pageSize ? Number(req.query.pageSize) : undefined),
+    maxPageSize: opts?.maxPageSize,
+  };
+}
+
+function summarizeFilters(pairs: Array<[string, string | number | undefined]>): string | undefined {
+  const parts = pairs
+    .filter(([, v]) => v !== undefined && String(v).trim() !== '')
+    .map(([k, v]) => `${k}: ${String(v).trim()}`);
+  return parts.length ? parts.join(' • ') : undefined;
+}
+
 businessDiaryRouter.get('/export.xlsx', async (req, res) => {
   try {
     const actor = actorFromReq(req);
-    const result = await businessDiaryService.list(
-      {
-        search: req.query.search as string | undefined,
-        department: req.query.department as string | undefined,
-        city: req.query.city as string | undefined,
-        year: req.query.year ? Number(req.query.year) : undefined,
-        rating: req.query.rating as string | undefined,
-        assignedToEmployeeId: req.query.assignedToEmployeeId
-          ? Number(req.query.assignedToEmployeeId)
-          : undefined,
-        officeBranch: req.query.officeBranch as string | undefined,
-        page: 1,
-        pageSize: 5000,
-        sort: req.query.sort as string | undefined,
-        order: req.query.order === 'asc' ? 'asc' : 'desc',
-      },
-      actor,
+    const args = diaryListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 });
+    const result = await businessDiaryService.list(args, actor);
+    const cols = resolveExportColumns(
+      DIARY_EXPORT_COLUMNS,
+      DIARY_DEFAULT_EXCEL_KEYS,
+      req.query.columns as string | string[] | undefined,
     );
-    const buf = await exportEntriesBuffer(result.rows);
+    const buf = await buildExcelTableBuffer('Business Diary', cols, result.rows);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="business-diary-export.xlsx"');
     return res.send(buf);
   } catch (e: any) {
     return res.status(statusOf(e)).json(fail(e.message || 'Export failed'));
+  }
+});
+
+businessDiaryRouter.get('/export.pdf', async (req, res) => {
+  try {
+    const actor = actorFromReq(req);
+    const args = diaryListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 });
+    const result = await businessDiaryService.list(args, actor);
+    const cols = resolveExportColumns(
+      DIARY_EXPORT_COLUMNS,
+      DIARY_DEFAULT_PDF_KEYS,
+      req.query.columns as string | string[] | undefined,
+    );
+    const filterSummary = summarizeFilters([
+      ['Search', args.search],
+      ['Department', args.department],
+      ['City', args.city],
+      ['Year', args.year],
+      ['Rating', args.rating],
+      ['Branch', args.officeBranch],
+    ]);
+    const buf = await buildPdfTableBuffer('NB Business Diary Records', cols, result.rows, { filterSummary });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="business-diary-export.pdf"');
+    return res.send(buf);
+  } catch (e: any) {
+    return res.status(statusOf(e)).json(fail(e.message || 'PDF export failed'));
+  }
+});
+
+businessDiaryRouter.get('/visitors', async (req, res) => {
+  try {
+    const result = await businessDiaryService.listVisitors(visitorListArgs(req), actorFromReq(req));
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(statusOf(e)).json(fail(e.message || 'Failed to load visitor data'));
+  }
+});
+
+businessDiaryRouter.get('/visitors/export.xlsx', async (req, res) => {
+  try {
+    const args = visitorListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 });
+    const result = await businessDiaryService.listVisitors(args, actorFromReq(req));
+    const cols = resolveExportColumns(
+      VISITOR_EXPORT_COLUMNS,
+      VISITOR_DEFAULT_EXPORT_KEYS,
+      req.query.columns as string | string[] | undefined,
+    );
+    const buf = await buildExcelTableBuffer('Visitor Data', cols, result.rows);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="business-diary-visitors.xlsx"');
+    return res.send(buf);
+  } catch (e: any) {
+    return res.status(statusOf(e)).json(fail(e.message || 'Visitor Excel export failed'));
+  }
+});
+
+businessDiaryRouter.get('/visitors/export.pdf', async (req, res) => {
+  try {
+    const args = visitorListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 });
+    const result = await businessDiaryService.listVisitors(args, actorFromReq(req));
+    const cols = resolveExportColumns(
+      VISITOR_EXPORT_COLUMNS,
+      VISITOR_DEFAULT_EXPORT_KEYS,
+      req.query.columns as string | string[] | undefined,
+    );
+    const filterSummary = summarizeFilters([
+      ['Search', args.search],
+      ['Status', args.status],
+      ['Type', args.visitorType],
+      ['From', args.from],
+      ['To', args.to],
+    ]);
+    const buf = await buildPdfTableBuffer('NB Visitor Data Report', cols, result.rows, { filterSummary });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="business-diary-visitors.pdf"');
+    return res.send(buf);
+  } catch (e: any) {
+    return res.status(statusOf(e)).json(fail(e.message || 'Visitor PDF export failed'));
   }
 });
 

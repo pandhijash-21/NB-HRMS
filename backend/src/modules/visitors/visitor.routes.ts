@@ -34,15 +34,47 @@ function paramId(req: Request, key = 'id'): string {
   return Array.isArray(raw) ? raw[0] : raw;
 }
 
-function scanErrorStatus(e: unknown): number {
-  return e instanceof VisitorScanError ? e.status : 400;
+function isScanError(e: unknown): e is VisitorScanError {
+  if (e instanceof VisitorScanError) return true;
+  // Duck-type: protects against rare CJS interop cases where instanceof fails.
+  return (
+    !!e &&
+    typeof e === 'object' &&
+    (e as any).name === 'VisitorScanError' &&
+    typeof (e as any).message === 'string' &&
+    typeof (e as any).status === 'number'
+  );
 }
 
+function scanErrorStatus(e: unknown): number {
+  if (isScanError(e)) {
+    const status = Number((e as VisitorScanError).status);
+    return Number.isFinite(status) && status >= 400 && status < 600 ? status : 400;
+  }
+  return 400;
+}
+
+/** Never attach raw Prisma/enriched graphs — they can break res.json and become opaque 500s. */
 function scanErrorPayload(e: unknown) {
-  if (e instanceof VisitorScanError) {
-    return { success: false as const, error: e.message, visitor: e.visitor ?? undefined };
+  if (isScanError(e)) {
+    return { success: false as const, error: String((e as VisitorScanError).message || 'Request failed') };
   }
   return fail(e instanceof Error ? e.message : 'Request failed');
+}
+
+function sendScanError(res: Response, e: unknown) {
+  const status = scanErrorStatus(e);
+  const payload = scanErrorPayload(e);
+  try {
+    return res.status(status).json(payload);
+  } catch (serErr) {
+    console.error('visitor route failed to serialize error', serErr);
+    try {
+      return res.status(status).type('json').send(JSON.stringify({ success: false, error: payload.error }));
+    } catch {
+      return res.status(500).json(fail('Internal server error'));
+    }
+  }
 }
 
 // ── Public (no auth): visitor pass page + open scanner device ──────────────
@@ -75,7 +107,7 @@ visitorPublicRouter.post('/scanner/:token/unlock', async (req: Request, res: Res
     const session = await visitorService.unlockScannerSession(paramId(req, 'token'), req.body?.pin);
     return res.json(ok(session));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -91,7 +123,7 @@ visitorPublicRouter.post('/scanner/session/scan', async (req: Request, res: Resp
     const result = await visitorService.scanWithSession(sessionToken, code);
     return res.json(ok(result));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -107,7 +139,7 @@ visitorPublicRouter.get('/entry/meta/:buildingId', async (req: Request, res: Res
     const meta = await visitorService.getPublicEntryMeta(paramId(req, 'buildingId'));
     return res.json(ok(meta));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -127,7 +159,7 @@ visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
     });
     return res.json(ok(hosts));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -152,7 +184,7 @@ visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) 
     );
     return res.status(201).json(ok(visitor));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -170,7 +202,7 @@ visitorPublicRouter.post('/entry/redeem-code', async (req: Request, res: Respons
     });
     return res.json(ok(result));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -430,7 +462,7 @@ visitorRouter.post(
     const result = await visitorService.scan(code, { via: 'QR_DESK', buildingId });
     return res.json(ok(result));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -486,7 +518,7 @@ visitorRouter.get(
         'Printable art is title + QR + NB logo only on a charcoal/gold frame. Use presets or custom width/height (mm|cm|inch).',
     }));
   } catch (e: any) {
-    return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+    return sendScanError(res, e);
   }
 });
 
@@ -534,7 +566,7 @@ visitorRouter.get(
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       return res.send(buf);
     } catch (e: any) {
-      return res.status(scanErrorStatus(e)).json(scanErrorPayload(e));
+      return sendScanError(res, e);
     }
   },
 );

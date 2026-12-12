@@ -23,8 +23,15 @@ const SCANNER_SESSION_HOURS = 12;
 export type ScanVia = 'QR_DESK' | 'QR_LINK' | 'PUBLIC_FORM' | 'ENTRY_CODE';
 
 export class VisitorScanError extends Error {
-  constructor(message: string, public readonly visitor?: any, public readonly status = 400) {
+  readonly status: number;
+  readonly visitor?: any;
+  constructor(message: string, visitor?: any, status = 400) {
     super(message);
+    this.name = 'VisitorScanError';
+    this.visitor = visitor;
+    this.status = status;
+    // Ensure `instanceof VisitorScanError` works across CJS/ES interop boundaries.
+    Object.setPrototypeOf(this, VisitorScanError.prototype);
   }
 }
 

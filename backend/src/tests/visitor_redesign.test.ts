@@ -26,6 +26,7 @@ import {
   assertPosterSize,
   posterFilename,
   renderVisitorPosterPng,
+  resolvePosterFontPaths,
   resolvePosterSize,
   unitToMm,
   validatePosterMm,
@@ -95,6 +96,10 @@ console.log('  ✓ building required message is entry-only');
 assert.equal(POSTER_TITLE, 'Self Check-IN');
 assert.equal(POSTER_BRAND.charcoal, '#1A1A1C');
 assert.equal(POSTER_BRAND.gold, '#C4A46A');
+const fonts = resolvePosterFontPaths();
+assert.ok(fonts.bold && fonts.bold.includes('PlayfairDisplay-Bold'), 'bundled Playfair Bold required');
+assert.ok(fonts.semibold, 'bundled Playfair SemiBold required');
+console.log('  ✓ bundled Playfair Display fonts present');
 for (const id of ['A3', 'A4', 'A5', 'A6', 'TENT', 'STICKER'] as const) {
   assert.equal(assertPosterSize(id).id, id);
 }

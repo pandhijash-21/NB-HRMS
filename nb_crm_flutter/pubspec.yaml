@@ -74,6 +74,18 @@ flutter:
     - family: CRMIcons
       fonts:
         - asset: fonts/MaterialIcons-Regular.otf
+    - family: PlayfairDisplay
+      fonts:
+        - asset: assets/fonts/PlayfairDisplay-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/PlayfairDisplay-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlayfairDisplay-Bold.ttf
+          weight: 700
+    - family: CormorantGaramond
+      fonts:
+        - asset: assets/fonts/CormorantGaramond-SemiBold.ttf
+          weight: 600
   assets:
     - assets/images/
     - assets/images/nb-logo.png
@@ -85,6 +97,7 @@ flutter:
     - assets/images/earth/
     - assets/sounds/
     - assets/clips/processed/
+    - assets/fonts/
   shaders:
     - shaders/earth_sphere.frag
 

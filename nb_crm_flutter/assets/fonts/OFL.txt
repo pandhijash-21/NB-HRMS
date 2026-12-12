@@ -1,0 +1,8 @@
+These font files are sourced from Fontsource builds of Google Fonts projects
+released under the SIL Open Font License (OFL), Version 1.1:
+
+- Playfair Display (latin 400 / 600 / 700)
+- Cormorant Garamond (latin 600)
+
+Copyright of the respective font authors. Redistribution follows OFL terms.
+See https://openfontlicense.org/

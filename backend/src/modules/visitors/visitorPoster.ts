@@ -143,22 +143,50 @@ function resolveLogoPath(): string | null {
   return null;
 }
 
+/** Bundled OFL fonts (Playfair Display / Cormorant) — same files for PNG canvas + Flutter preview. */
+export function resolvePosterFontPaths(): { bold?: string; semibold?: string; regular?: string; ornament?: string } {
+  const roots = [
+    path.resolve(process.cwd(), 'assets/fonts'),
+    path.resolve(__dirname, '../../../assets/fonts'),
+    path.resolve(__dirname, '../../assets/fonts'),
+    path.resolve(process.cwd(), '../nb_crm_flutter/assets/fonts'),
+    path.resolve(__dirname, '../../../../nb_crm_flutter/assets/fonts'),
+  ];
+  const pick = (name: string) => {
+    for (const root of roots) {
+      const p = path.join(root, name);
+      try {
+        if (fs.existsSync(p)) return p;
+      } catch {
+        /* ignore */
+      }
+    }
+    return undefined;
+  };
+  return {
+    bold: pick('PlayfairDisplay-Bold.ttf'),
+    semibold: pick('PlayfairDisplay-SemiBold.ttf'),
+    regular: pick('PlayfairDisplay-Regular.ttf'),
+    ornament: pick('CormorantGaramond-SemiBold.ttf'),
+  };
+}
+
 let fontsRegistered = false;
 function ensureFonts() {
   if (fontsRegistered) return;
   fontsRegistered = true;
-  const pairs: Array<[string, string]> = [
-    ['C:/Windows/Fonts/georgia.ttf', 'PosterSerif'],
-    ['C:/Windows/Fonts/GEORGIA.TTF', 'PosterSerif'],
-    ['C:/Windows/Fonts/arialbd.ttf', 'PosterSansBold'],
-    ['C:/Windows/Fonts/ARIALBD.TTF', 'PosterSansBold'],
-    ['/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf', 'PosterSerif'],
-    ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 'PosterSansBold'],
-    ['/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf', 'PosterSerif'],
-    ['/System/Library/Fonts/Supplemental/Georgia.ttf', 'PosterSerif'],
-    ['/System/Library/Fonts/Supplemental/Arial Bold.ttf', 'PosterSansBold'],
+  const bundled = resolvePosterFontPaths();
+  const pairs: Array<[string | undefined, string]> = [
+    [bundled.bold, 'PlayfairBold'],
+    [bundled.semibold, 'PlayfairSemiBold'],
+    [bundled.regular, 'PlayfairRegular'],
+    [bundled.ornament, 'CormorantSemiBold'],
+    // Fallbacks if assets missing on a sparse checkout
+    ['C:/Windows/Fonts/georgia.ttf', 'PlayfairBold'],
+    ['/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf', 'PlayfairBold'],
   ];
   for (const [p, name] of pairs) {
+    if (!p) continue;
     try {
       if (fs.existsSync(p)) GlobalFonts.registerFromPath(p, name);
     } catch {
@@ -173,6 +201,7 @@ type Layout = {
   frame: { x: number; y: number; w: number; h: number };
   titleY: number;
   titleSize: number;
+  titleTracking: number;
   lineY: number;
   qrPanel: { x: number; y: number; size: number; radius: number; pad: number };
   qr: { x: number; y: number; size: number };
@@ -180,20 +209,21 @@ type Layout = {
   cornerLen: number;
   stroke: number;
   accentStroke: number;
+  short: number;
 };
 
 /** Adaptive layout for any aspect ratio — QR maximised inside a white panel. */
 export function computePosterLayout(width: number, height: number): Layout {
   const short = Math.min(width, height);
-  const tall = Math.max(width, height);
   const landscape = width > height * 1.15;
   const square = Math.abs(width - height) / short < 0.08;
+  const tiny = short < 520; // ~ sticker / A6-ish at preview DPI
 
-  const margin = Math.round(short * 0.055);
-  const framePad = Math.round(short * 0.028);
-  const stroke = Math.max(1.5, short * 0.0045);
-  const accentStroke = Math.max(1, short * 0.0028);
-  const cornerLen = Math.round(short * 0.07);
+  const margin = Math.round(short * (tiny ? 0.048 : 0.052));
+  const framePad = Math.round(short * (tiny ? 0.032 : 0.036));
+  const stroke = Math.max(1.25, short * 0.0038);
+  const accentStroke = Math.max(0.85, short * 0.0022);
+  const cornerLen = Math.round(short * (tiny ? 0.055 : 0.062));
 
   const frame = {
     x: margin,
@@ -206,42 +236,45 @@ export function computePosterLayout(width: number, height: number): Layout {
   const innerW = frame.w - framePad * 2;
   const innerH = frame.h - framePad * 2;
 
-  // Band proportions adapt: landscape puts more horizontal room for QR.
-  const titleBand = Math.round(innerH * (landscape ? 0.16 : square ? 0.14 : 0.12));
-  const logoBand = Math.round(innerH * (landscape ? 0.18 : square ? 0.16 : 0.14));
+  // Vertical rhythm: title / mid (QR) / logo — QR stays dominant.
+  const titleBand = Math.round(innerH * (landscape ? 0.15 : square ? 0.135 : tiny ? 0.135 : 0.125));
+  const logoBand = Math.round(innerH * (landscape ? 0.165 : square ? 0.15 : tiny ? 0.15 : 0.135));
   const midH = innerH - titleBand - logoBand;
-  const panelPad = Math.round(short * 0.018);
+  const panelPad = Math.round(short * (tiny ? 0.022 : 0.02));
   const qrMax = Math.min(innerW - panelPad * 2, midH - panelPad * 2);
-  const qrSize = Math.max(48, Math.floor(qrMax * 0.92));
+  const qrSize = Math.max(56, Math.floor(qrMax * (tiny ? 0.9 : 0.93)));
   const panelSize = qrSize + panelPad * 2;
   const panelX = Math.round(innerX + (innerW - panelSize) / 2);
   const panelY = Math.round(innerY + titleBand + (midH - panelSize) / 2);
-  const radius = Math.max(6, Math.round(short * 0.022));
+  const radius = Math.max(5, Math.round(short * 0.018));
 
-  const titleSize = Math.max(
-    12,
-    Math.round(short * (landscape ? 0.065 : square ? 0.072 : 0.055)),
-  );
-  // Cap title so it never exceeds ~85% of inner width.
-  const cappedTitle = Math.min(titleSize, Math.round(innerW / (POSTER_TITLE.length * 0.52)));
+  // Title scales with short side; tracking keeps premium letter-spaced look without overflow.
+  const titleTracking = tiny ? 0.06 : 0.1;
+  let titleSize = Math.round(short * (landscape ? 0.058 : square ? 0.062 : tiny ? 0.058 : 0.052));
+  titleSize = Math.max(tiny ? 13 : 15, titleSize);
+  const avgGlyph = 0.55 + titleTracking;
+  const maxByWidth = Math.floor(innerW * 0.88 / (POSTER_TITLE.length * avgGlyph));
+  titleSize = Math.min(titleSize, Math.max(12, maxByWidth));
 
   return {
     margin,
     framePad,
     frame,
-    titleY: innerY + Math.round(titleBand * 0.52),
-    titleSize: Math.max(11, cappedTitle),
-    lineY: innerY + titleBand - Math.round(titleBand * 0.18),
+    titleY: innerY + Math.round(titleBand * 0.46),
+    titleSize,
+    titleTracking,
+    lineY: innerY + titleBand - Math.round(titleBand * 0.2),
     qrPanel: { x: panelX, y: panelY, size: panelSize, radius, pad: panelPad },
     qr: { x: panelX + panelPad, y: panelY + panelPad, size: qrSize },
     logo: {
-      maxW: Math.round(innerW * (landscape ? 0.22 : 0.26)),
-      maxH: Math.round(logoBand * 0.7),
-      cy: innerY + titleBand + midH + Math.round(logoBand * 0.52),
+      maxW: Math.round(innerW * (landscape ? 0.2 : tiny ? 0.28 : 0.24)),
+      maxH: Math.round(logoBand * (tiny ? 0.62 : 0.58)),
+      cy: innerY + titleBand + midH + Math.round(logoBand * 0.5),
     },
     cornerLen,
     stroke,
     accentStroke,
+    short,
   };
 }
 
@@ -266,8 +299,12 @@ type DrawCtx = {
   strokeRect(x: number, y: number, w: number, h: number): void;
   fillRect(x: number, y: number, w: number, h: number): void;
   fillText(text: string, x: number, y: number): void;
+  measureText(text: string): { width: number };
   createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): any;
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): any;
   drawImage(image: unknown, dx: number, dy: number, dw: number, dh: number): void;
+  save(): void;
+  restore(): void;
   strokeStyle: string;
   fillStyle: any;
   lineWidth: number;
@@ -275,6 +312,11 @@ type DrawCtx = {
   font: string;
   textAlign: string;
   textBaseline: string;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  globalAlpha?: number;
 };
 
 function roundRect(ctx: DrawCtx, x: number, y: number, w: number, h: number, r: number) {
@@ -294,11 +336,10 @@ function drawCornerAccents(
   len: number,
   stroke: number,
 ) {
-  ctx.strokeStyle = POSTER_BRAND.gold;
+  ctx.strokeStyle = POSTER_BRAND.goldSoft;
   ctx.lineWidth = stroke;
   ctx.lineCap = 'square';
   const corners: Array<[number, number, number, number, number, number]> = [
-    // x,y, dx1,dy1, dx2,dy2
     [frame.x, frame.y, len, 0, 0, len],
     [frame.x + frame.w, frame.y, -len, 0, 0, len],
     [frame.x, frame.y + frame.h, len, 0, 0, -len],
@@ -314,68 +355,167 @@ function drawCornerAccents(
   }
 }
 
-function drawBrandChrome(ctx: DrawCtx, width: number, height: number, L: Layout) {
-  // Charcoal field
-  ctx.fillStyle = POSTER_BRAND.charcoal;
-  ctx.fillRect(0, 0, width, height);
-
-  // Soft vignette (elegant depth without clutter)
-  const g = ctx.createRadialGradient(
-    width / 2,
-    height * 0.42,
-    Math.min(width, height) * 0.1,
-    width / 2,
-    height * 0.45,
-    Math.max(width, height) * 0.72,
-  );
-  g.addColorStop(0, 'rgba(255,255,255,0.035)');
-  g.addColorStop(1, 'rgba(0,0,0,0.35)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, width, height);
-
-  // Outer gold frame
-  ctx.strokeStyle = POSTER_BRAND.gold;
-  ctx.lineWidth = L.stroke;
-  ctx.strokeRect(
-    L.frame.x + L.stroke / 2,
-    L.frame.y + L.stroke / 2,
-    L.frame.w - L.stroke,
-    L.frame.h - L.stroke,
-  );
-
-  // Inner hairline
-  const inset = L.framePad * 0.45;
-  ctx.strokeStyle = POSTER_BRAND.goldDim;
-  ctx.lineWidth = L.accentStroke;
-  ctx.strokeRect(
-    L.frame.x + inset,
-    L.frame.y + inset,
-    L.frame.w - inset * 2,
-    L.frame.h - inset * 2,
-  );
-
-  drawCornerAccents(ctx, L.frame, L.cornerLen, L.stroke * 1.35);
-
-  // Title
-  ctx.fillStyle = POSTER_BRAND.goldSoft;
-  ctx.textAlign = 'center';
+/** Letter-spaced title with metallic gold fill (Playfair). */
+function drawPremiumTitle(ctx: DrawCtx, width: number, L: Layout) {
+  const fontSize = L.titleSize;
+  ctx.font = `${fontSize}px PlayfairSemiBold, PlayfairBold, CormorantSemiBold, Georgia, serif`;
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = `bold ${L.titleSize}px PosterSerif, PosterSansBold, Georgia, 'Times New Roman', serif`;
-  ctx.fillText(POSTER_TITLE, width / 2, L.titleY);
 
-  // Decorative gold rules under title
-  const ruleW = Math.min(width * 0.28, L.qrPanel.size * 0.55);
+  const chars = Array.from(POSTER_TITLE);
+  const widths = chars.map((ch) => (ch === ' ' ? fontSize * 0.28 : ctx.measureText(ch).width));
+  const gap = fontSize * L.titleTracking;
+  const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, chars.length - 1);
+  let x = width / 2 - total / 2;
+
+  const grad = ctx.createLinearGradient(0, L.titleY - fontSize * 0.55, 0, L.titleY + fontSize * 0.55);
+  grad.addColorStop(0, '#E8D5A8');
+  grad.addColorStop(0.45, POSTER_BRAND.goldSoft);
+  grad.addColorStop(0.75, POSTER_BRAND.gold);
+  grad.addColorStop(1, POSTER_BRAND.goldDim);
+  ctx.fillStyle = grad;
+
+  // Soft gold glow behind glyphs
+  ctx.save();
+  ctx.shadowColor = 'rgba(196,164,106,0.35)';
+  ctx.shadowBlur = Math.max(2, fontSize * 0.12);
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  for (let i = 0; i < chars.length; i++) {
+    ctx.fillText(chars[i], x, L.titleY);
+    x += widths[i] + gap;
+  }
+  ctx.restore();
+}
+
+function drawOrnamentDivider(ctx: DrawCtx, cx: number, y: number, halfWidth: number, stroke: number) {
+  const diamond = Math.max(2.5, stroke * 2.2);
   ctx.strokeStyle = POSTER_BRAND.gold;
-  ctx.lineWidth = L.accentStroke;
+  ctx.fillStyle = POSTER_BRAND.goldSoft;
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'butt';
+
+  // Twin hairlines with a diamond centre
   ctx.beginPath();
-  ctx.moveTo(width / 2 - ruleW / 2, L.lineY);
-  ctx.lineTo(width / 2 + ruleW / 2, L.lineY);
+  ctx.moveTo(cx - halfWidth, y);
+  ctx.lineTo(cx - diamond * 1.8, y);
+  ctx.moveTo(cx + diamond * 1.8, y);
+  ctx.lineTo(cx + halfWidth, y);
   ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx, y - diamond);
+  ctx.lineTo(cx + diamond, y);
+  ctx.lineTo(cx, y + diamond);
+  ctx.lineTo(cx - diamond, y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Finer secondary rule
   ctx.strokeStyle = POSTER_BRAND.goldDim;
+  ctx.lineWidth = Math.max(0.6, stroke * 0.55);
   ctx.beginPath();
-  ctx.moveTo(width / 2 - ruleW / 3, L.lineY + L.accentStroke * 2.2);
-  ctx.lineTo(width / 2 + ruleW / 3, L.lineY + L.accentStroke * 2.2);
+  ctx.moveTo(cx - halfWidth * 0.62, y + stroke * 2.4);
+  ctx.lineTo(cx + halfWidth * 0.62, y + stroke * 2.4);
   ctx.stroke();
+}
+
+function drawBrandChrome(ctx: DrawCtx, width: number, height: number, L: Layout) {
+  ctx.fillStyle = POSTER_BRAND.charcoalDeep;
+  ctx.fillRect(0, 0, width, height);
+
+  // Layered charcoal + warm centre glow
+  const base = ctx.createRadialGradient(
+    width / 2,
+    height * 0.4,
+    L.short * 0.08,
+    width / 2,
+    height * 0.48,
+    Math.max(width, height) * 0.7,
+  );
+  base.addColorStop(0, POSTER_BRAND.charcoal);
+  base.addColorStop(0.55, '#17171A');
+  base.addColorStop(1, POSTER_BRAND.charcoalDeep);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, width, height);
+
+  const sheen = ctx.createLinearGradient(0, 0, width, height);
+  sheen.addColorStop(0, 'rgba(212,188,136,0.045)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+  sheen.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, width, height);
+
+  // Outer gold frame (slightly metallic: double stroke)
+  ctx.strokeStyle = POSTER_BRAND.goldDim;
+  ctx.lineWidth = L.stroke * 1.15;
+  ctx.strokeRect(
+    L.frame.x + L.stroke * 0.2,
+    L.frame.y + L.stroke * 0.2,
+    L.frame.w - L.stroke * 0.4,
+    L.frame.h - L.stroke * 0.4,
+  );
+  ctx.strokeStyle = POSTER_BRAND.goldSoft;
+  ctx.lineWidth = L.stroke * 0.55;
+  ctx.strokeRect(
+    L.frame.x + L.stroke * 1.15,
+    L.frame.y + L.stroke * 1.15,
+    L.frame.w - L.stroke * 2.3,
+    L.frame.h - L.stroke * 2.3,
+  );
+
+  // Inner hairline frame
+  const inset = L.framePad * 0.55;
+  ctx.strokeStyle = 'rgba(196,164,106,0.55)';
+  ctx.lineWidth = L.accentStroke;
+  ctx.strokeRect(L.frame.x + inset, L.frame.y + inset, L.frame.w - inset * 2, L.frame.h - inset * 2);
+
+  drawCornerAccents(ctx, L.frame, L.cornerLen, L.stroke * 1.15);
+  drawPremiumTitle(ctx, width, L);
+  drawOrnamentDivider(
+    ctx,
+    width / 2,
+    L.lineY,
+    Math.min(width * 0.22, L.qrPanel.size * 0.42),
+    L.accentStroke,
+  );
+}
+
+function drawQrPanel(ctx: DrawCtx, L: Layout, qrImg: unknown) {
+  const panel = L.qrPanel;
+  // Soft drop shadow under the white plate
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = Math.max(6, L.short * 0.035);
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = Math.max(2, L.short * 0.01);
+  roundRect(ctx, panel.x, panel.y, panel.size, panel.size, panel.radius);
+  ctx.fillStyle = POSTER_BRAND.qrPanel;
+  ctx.fill();
+  ctx.restore();
+
+  // Inner border (quiet gold) + crisp white plate
+  roundRect(ctx, panel.x, panel.y, panel.size, panel.size, panel.radius);
+  ctx.fillStyle = POSTER_BRAND.qrPanel;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(196,164,106,0.55)';
+  ctx.lineWidth = L.accentStroke;
+  ctx.stroke();
+
+  const inset = Math.max(1.5, L.accentStroke * 1.6);
+  roundRect(
+    ctx,
+    panel.x + inset,
+    panel.y + inset,
+    panel.size - inset * 2,
+    panel.size - inset * 2,
+    Math.max(3, panel.radius - inset),
+  );
+  ctx.strokeStyle = 'rgba(26,26,28,0.08)';
+  ctx.lineWidth = Math.max(0.8, L.accentStroke * 0.7);
+  ctx.stroke();
+
+  ctx.drawImage(qrImg, L.qr.x, L.qr.y, L.qr.size, L.qr.size);
 }
 
 /** High-resolution print PNG (300 DPI by default) for any physical size / aspect. */
@@ -397,18 +537,9 @@ export async function renderVisitorPosterPng(opts: {
   const ctx = canvas.getContext('2d') as unknown as DrawCtx;
   drawBrandChrome(ctx, width, height, L);
 
-  // White rounded QR panel (quiet zone lives inside QR + panel pad)
-  const panel = L.qrPanel;
-  roundRect(ctx, panel.x, panel.y, panel.size, panel.size, panel.radius);
-  ctx.fillStyle = POSTER_BRAND.qrPanel;
-  ctx.fill();
-  ctx.strokeStyle = POSTER_BRAND.goldDim;
-  ctx.lineWidth = L.accentStroke;
-  ctx.stroke();
-
   const qrBuf = await qrPngBuffer(opts.entryUrl, L.qr.size);
   const qrImg = await loadImage(qrBuf);
-  ctx.drawImage(qrImg, L.qr.x, L.qr.y, L.qr.size, L.qr.size);
+  drawQrPanel(ctx, L, qrImg);
 
   const logoPath = resolveLogoPath();
   if (logoPath) {
@@ -418,20 +549,18 @@ export async function renderVisitorPosterPng(opts: {
     const lh = Math.max(1, Math.round(logo.height * scale));
     const lx = Math.round((width - lw) / 2);
     const ly = Math.round(L.logo.cy - lh / 2);
-    // Never let logo invade the QR panel.
-    const minLy = panel.y + panel.size + Math.round(L.margin * 0.25);
+    const minLy = L.qrPanel.y + L.qrPanel.size + Math.round(L.margin * 0.3);
     ctx.drawImage(logo, lx, Math.max(ly, minLy), lw, lh);
   }
 
   return Buffer.from(canvas.toBuffer('image/png'));
 }
 
-/** Vector PDF at the exact physical size (mm → points). */
+/** PDF at exact physical size — embeds the 300 DPI PNG so fonts/art match the raster exactly. */
 export async function renderVisitorPosterPdf(opts: {
   entryUrl: string;
   size: PosterSizeSpec;
 }): Promise<Buffer> {
-  // Embed 300 DPI branded art into a page sized to exact physical dimensions.
   const art = await renderVisitorPosterPng({
     entryUrl: opts.entryUrl,
     size: opts.size,
@@ -446,9 +575,20 @@ export async function renderVisitorPosterPdf(opts: {
     info: {
       Title: 'NB Visitor Self Check-IN',
       Author: 'NB Infra',
-      Subject: 'Building-specific lifetime entry poster',
+      Subject: 'Building-specific lifetime entry poster (Playfair Display)',
     },
   });
+
+  // Register bundled fonts into the PDF file (available for future vector overlays; art is raster-identical).
+  const fonts = resolvePosterFontPaths();
+  try {
+    if (fonts.bold) doc.registerFont('PlayfairBold', fonts.bold);
+    if (fonts.semibold) doc.registerFont('PlayfairSemiBold', fonts.semibold);
+    if (fonts.regular) doc.registerFont('PlayfairRegular', fonts.regular);
+    if (fonts.ornament) doc.registerFont('CormorantSemiBold', fonts.ornament);
+  } catch {
+    /* ignore register failures — PNG already embeds glyphs */
+  }
 
   const chunks: Buffer[] = [];
   doc.on('data', (c) => chunks.push(c as Buffer));

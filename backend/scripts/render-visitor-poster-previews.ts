@@ -38,7 +38,7 @@ async function main() {
     widthPx: Math.round((a4.widthMm / 25.4) * 150),
     heightPx: Math.round((a4.heightMm / 25.4) * 150),
   });
-  const outPortrait = path.join(media, 'visitor-poster-v2-a4.png');
+  const outPortrait = path.join(media, 'visitor-poster-v3-a4.png');
   fs.writeFileSync(outPortrait, portrait);
   console.log('wrote', outPortrait, portrait.length);
 
@@ -49,7 +49,7 @@ async function main() {
     widthPx: Math.round((297 / 25.4) * 140),
     heightPx: Math.round((210 / 25.4) * 140),
   });
-  const outLandscape = path.join(media, 'visitor-poster-v2-landscape.png');
+  const outLandscape = path.join(media, 'visitor-poster-v3-landscape.png');
   fs.writeFileSync(outLandscape, landscapePng);
   console.log('wrote', outLandscape, landscapePng.length);
 
@@ -60,7 +60,7 @@ async function main() {
     widthPx: Math.round((80 / 25.4) * 200),
     heightPx: Math.round((80 / 25.4) * 200),
   });
-  const outSticker = path.join(media, 'visitor-poster-v2-sticker.png');
+  const outSticker = path.join(media, 'visitor-poster-v3-sticker.png');
   fs.writeFileSync(outSticker, stickerPng);
   console.log('wrote', outSticker, stickerPng.length);
 

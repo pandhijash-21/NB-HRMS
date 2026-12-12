@@ -3349,14 +3349,21 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                                   Text(
                                     'Self Check-IN',
                                     textAlign: TextAlign.center,
-                                    style: GoogleFonts.libreBaskerville(
-                                      fontSize: short * 0.07,
-                                      fontWeight: FontWeight.w700,
+                                    style: TextStyle(
+                                      fontFamily: 'PlayfairDisplay',
+                                      fontSize: short * 0.065,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: short * 0.006,
                                       color: goldSoft,
+                                      height: 1.05,
                                     ),
                                   ),
-                                  SizedBox(height: short * 0.02),
-                                  Container(width: short * 0.22, height: 1, color: gold),
+                                  SizedBox(height: short * 0.018),
+                                  SizedBox(
+                                    width: short * 0.28,
+                                    height: short * 0.028,
+                                    child: CustomPaint(painter: _PosterOrnamentPainter(color: gold)),
+                                  ),
                                   SizedBox(height: short * 0.035),
                                   Expanded(
                                     child: Center(
@@ -4092,4 +4099,34 @@ class _PosterCornerPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PosterCornerPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.tl != tl || oldDelegate.tr != tr || oldDelegate.bl != bl || oldDelegate.br != br;
+}
+
+class _PosterOrnamentPainter extends CustomPainter {
+  _PosterOrnamentPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cy = size.height * 0.35;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = math.max(1.0, size.height * 0.12)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.butt;
+    final diamond = size.height * 0.35;
+    canvas.drawLine(Offset(0, cy), Offset(size.width * 0.5 - diamond * 1.6, cy), paint);
+    canvas.drawLine(Offset(size.width * 0.5 + diamond * 1.6, cy), Offset(size.width, cy), paint);
+    final fill = Paint()..color = color;
+    final path = Path()
+      ..moveTo(size.width * 0.5, cy - diamond)
+      ..lineTo(size.width * 0.5 + diamond, cy)
+      ..lineTo(size.width * 0.5, cy + diamond)
+      ..lineTo(size.width * 0.5 - diamond, cy)
+      ..close();
+    canvas.drawPath(path, fill);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PosterOrnamentPainter oldDelegate) => oldDelegate.color != color;
 }

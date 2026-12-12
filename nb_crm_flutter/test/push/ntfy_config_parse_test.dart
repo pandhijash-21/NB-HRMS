@@ -1,38 +1,37 @@
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('ntfy config map requires baseUrl + token when configured', () {
-    Map<String, dynamic> parse(Map<String, dynamic> cfg) {
+  test('ntfy config uses API SSE proxy (no client token)', () {
+    bool canSubscribe(Map<String, dynamic> cfg) {
       final configured = cfg['configured'] == true;
-      final baseUrl = cfg['baseUrl']?.toString();
-      final token = cfg['token']?.toString();
-      final ok = configured &&
-          baseUrl != null &&
-          baseUrl.isNotEmpty &&
-          token != null &&
-          token.isNotEmpty;
-      return {'ok': ok, 'baseUrl': baseUrl, 'hasToken': token?.isNotEmpty == true};
+      final sseBase = cfg['sseBasePath']?.toString();
+      // Server token must never be required/returned to clients.
+      final leaked = cfg['token'] != null && cfg['token'].toString().isNotEmpty;
+      return configured &&
+          sseBase != null &&
+          sseBase.contains('/api/push/ntfy/sse') &&
+          !leaked;
     }
 
     expect(
-      parse({'configured': false, 'baseUrl': null, 'token': null})['ok'],
+      canSubscribe({'configured': false, 'sseBasePath': null, 'token': null}),
       isFalse,
     );
     expect(
-      parse({
+      canSubscribe({
         'configured': true,
-        'baseUrl': 'https://crm.nbsince1946.com/ntfy',
+        'sseBasePath': '/api/push/ntfy/sse',
         'token': null,
-      })['ok'],
-      isFalse,
+      }),
+      isTrue,
     );
     expect(
-      parse({
+      canSubscribe({
         'configured': true,
-        'baseUrl': 'https://crm.nbsince1946.com/ntfy',
-        'token': 'tk_x',
-      })['ok'],
-      isTrue,
+        'sseBasePath': '/api/push/ntfy/sse',
+        'token': 'tk_leaked',
+      }),
+      isFalse,
     );
   });
 

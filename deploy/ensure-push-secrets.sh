@@ -98,8 +98,29 @@ if [ "${SKIP_VAPID:-0}" != "1" ]; then
 fi
 
 if [ "${SKIP_NTFY_URLS:-0}" != "1" ]; then
+  # Internal docker publish URL (ntfy rejects BASE_URL with a path).
   env_upsert NTFY_BASE_URL "http://ntfy"
-  env_upsert NTFY_PUBLIC_URL "https://crm.nbsince1946.com/ntfy"
+  # Clients use authenticated API SSE proxy — not a public ntfy URL.
+  env_upsert NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy"
+
+  # Repair: earlier deploy may have written a forbidden /ntfy sub-path. Fix in place
+  # without rotating VAPID or NTFY_TOKEN.
+  if grep -qE '^NTFY_PUBLIC_URL=.*/ntfy/?$' "$ENV_FILE"; then
+    tmp=$(mktemp)
+    grep -vE '^NTFY_PUBLIC_URL=' "$ENV_FILE" > "$tmp"
+    cat "$tmp" > "$ENV_FILE"
+    rm -f "$tmp"
+    printf '%s=%s\n' NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy" >> "$ENV_FILE"
+    echo "ensure-push-secrets: repaired NTFY_PUBLIC_URL (removed unsupported /ntfy path)"
+  fi
+  if grep -qE '^NTFY_BASE_URL=.*/ntfy' "$ENV_FILE"; then
+    tmp=$(mktemp)
+    grep -vE '^NTFY_BASE_URL=' "$ENV_FILE" > "$tmp"
+    cat "$tmp" > "$ENV_FILE"
+    rm -f "$tmp"
+    printf '%s=%s\n' NTFY_BASE_URL "http://ntfy" >> "$ENV_FILE"
+    echo "ensure-push-secrets: repaired NTFY_BASE_URL (removed unsupported path)"
+  fi
 fi
 
 echo "ensure-push-secrets: done"

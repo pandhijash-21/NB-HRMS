@@ -103,9 +103,10 @@ if [ "${SKIP_NTFY_URLS:-0}" != "1" ]; then
   # Clients use authenticated API SSE proxy — not a public ntfy URL.
   env_upsert NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy"
 
-  # Repair: earlier deploy may have written a forbidden /ntfy sub-path. Fix in place
-  # without rotating VAPID or NTFY_TOKEN.
-  if grep -qE '^NTFY_PUBLIC_URL=.*/ntfy/?$' "$ENV_FILE"; then
+  # Repair: earlier deploy may have written a forbidden host-root /ntfy path
+  # (https://host/ntfy). Do NOT match the API proxy URL (.../api/push/ntfy).
+  # Never rotate VAPID or NTFY_TOKEN.
+  if grep -qE '^NTFY_PUBLIC_URL=https?://[^/]+/ntfy/?$' "$ENV_FILE"; then
     tmp=$(mktemp)
     grep -vE '^NTFY_PUBLIC_URL=' "$ENV_FILE" > "$tmp"
     cat "$tmp" > "$ENV_FILE"
@@ -113,7 +114,8 @@ if [ "${SKIP_NTFY_URLS:-0}" != "1" ]; then
     printf '%s=%s\n' NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy" >> "$ENV_FILE"
     echo "ensure-push-secrets: repaired NTFY_PUBLIC_URL (removed unsupported /ntfy path)"
   fi
-  if grep -qE '^NTFY_BASE_URL=.*/ntfy' "$ENV_FILE"; then
+  # Forbidden: URL with a path after the host. Allowed hostname-only: http://ntfy
+  if grep -qE '^NTFY_BASE_URL=https?://[^/]+/.+' "$ENV_FILE"; then
     tmp=$(mktemp)
     grep -vE '^NTFY_BASE_URL=' "$ENV_FILE" > "$tmp"
     cat "$tmp" > "$ENV_FILE"

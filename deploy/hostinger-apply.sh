@@ -136,7 +136,8 @@ BACKEND_IMAGE="${BACKEND_IMAGE_REPO}:latest" ROOT="$ROOT" ENV_FILE="$ENV_FILE" \
   sh "$ROOT/deploy/ensure-push-secrets.sh"
 
 compose up -d whisper
-compose up -d ntfy
+# Recreate so compose env (e.g. AUTH_DEFAULT_ACCESS=deny-all) is applied before bootstrap.
+compose up -d --force-recreate ntfy
 echo "==> Bootstrap ntfy auth (idempotent; no anonymous publish/subscribe)"
 ROOT="$ROOT" ENV_FILE="$ENV_FILE" COMPOSE="$COMPOSE" \
   sh "$ROOT/deploy/ntfy-bootstrap.sh"

@@ -92,6 +92,12 @@ rollback() {
 
 echo "==> Deploy SHA: $SHA"
 
+# Push secrets (VAPID + ntfy URL defaults): generate once, never rotate, never log values.
+sed -i 's/\r$//' "$ROOT/deploy/ensure-push-secrets.sh" 2>/dev/null || true
+sed -i 's/\r$//' "$ROOT/deploy/ntfy-bootstrap.sh" 2>/dev/null || true
+sed -i 's/\r$//' "$ROOT/deploy/generate-vapid.js" 2>/dev/null || true
+chmod +x "$ROOT/deploy/ensure-push-secrets.sh" "$ROOT/deploy/ntfy-bootstrap.sh" 2>/dev/null || true
+
 # Ensure logo assets exist in the Docker build context (never fail COPY / image seed).
 mkdir -p "$ROOT/backend/assets" "$ROOT/backend/src/assets"
 if [ ! -f "$ROOT/backend/src/assets/nb-logo.png" ]; then
@@ -123,12 +129,24 @@ compose build backend whisper
 if docker image inspect "${BACKEND_IMAGE_REPO}:latest" >/dev/null 2>&1; then
   docker tag "${BACKEND_IMAGE_REPO}:latest" "${BACKEND_IMAGE_REPO}:${SHA}" || true
 fi
+
+# Provision VAPID after backend image exists (generator can use the image). Never logs secrets.
+echo "==> Ensure push secrets (idempotent)"
+BACKEND_IMAGE="${BACKEND_IMAGE_REPO}:latest" ROOT="$ROOT" ENV_FILE="$ENV_FILE" \
+  sh "$ROOT/deploy/ensure-push-secrets.sh"
+
 compose up -d whisper
-# Force-recreate so Traefik re-reads Host/TLS labels and Let's Encrypt can issue for crm.nbsince1946.com
+compose up -d ntfy
+echo "==> Bootstrap ntfy auth (idempotent; no anonymous publish/subscribe)"
+ROOT="$ROOT" ENV_FILE="$ENV_FILE" COMPOSE="$COMPOSE" \
+  sh "$ROOT/deploy/ntfy-bootstrap.sh"
+
+# Force-recreate so Traefik re-reads Host/TLS labels and backend picks up new env secrets.
 compose up -d --force-recreate backend
 compose up -d --force-recreate frontend
 compose up -d --force-recreate livekit
 compose up -d minio livekit-egress
+compose up -d ntfy
 
 echo "==> Bounce Traefik so ACME picks up new domain labels (data volumes untouched)"
 docker restart traefik-traefik-1 2>/dev/null || docker restart traefik 2>/dev/null || true
@@ -196,6 +214,23 @@ echo "$SHA" > "$ROOT/deploy/frontend/deploy-sha.txt" 2>/dev/null || true
 
 curl -fsS http://127.0.0.1:4000/health
 echo
+
+# Confirm push channels without printing secrets (configured flags only).
+echo "==> Push channel status (no secrets)"
+push_json=$(curl -fsS --max-time 10 http://127.0.0.1:4000/api/push/vapid-public-key || echo '')
+if printf '%s' "$push_json" | grep -q '"configured":true'; then
+  echo "Web Push VAPID: configured"
+else
+  echo "WARNING: Web Push VAPID not configured after provision"
+fi
+if printf '%s' "$push_json" | grep -q '"ntfy":true'; then
+  echo "ntfy sender: configured"
+else
+  echo "WARNING: ntfy sender not configured after provision"
+fi
+# Anonymous ntfy publish must be denied (auth required). Probe via backend container → ntfy.
+anon_code=$(compose exec -T backend node -e "fetch('http://ntfy/nb-anon-probe',{method:'POST',headers:{Title:'x'},body:'x'}).then(r=>{console.log(r.status);process.exit(0)}).catch(()=>{console.log('000');process.exit(0)})" 2>/dev/null || echo 000)
+echo "ntfy anonymous publish HTTP $anon_code (expect 401/403)"
 
 echo "==> Wait for Let's Encrypt cert on crm.nbsince1946.com (not Traefik default)"
 # LETSENCRYPT_WAIT

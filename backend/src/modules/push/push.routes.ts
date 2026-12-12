@@ -4,10 +4,13 @@ import { ok, fail } from '../../utils/response';
 import { pushEndpointsService } from './pushEndpoints.service';
 import { pushPreferencesService } from './pushPreferences.service';
 import { getVapidPublicKey } from './senders/webPush.sender';
+import { getNtfyToken, ntfyPublicBase } from './senders/ntfy.sender';
 import { pushChannelStatus } from './senders/dispatch';
 import { PUSH_MODULES } from './pushKinds';
 import { checkRateLimit } from './rateLimit';
 import { prisma } from '../../config/prisma';
+import { notifyUsers } from './notifyUsers';
+import { shouldSuppressOsPush, DEFAULT_QUIET_HOURS } from './quietHours';
 
 export const pushRouter = Router();
 
@@ -21,6 +24,90 @@ pushRouter.get('/vapid-public-key', (_req: Request, res: Response) => {
       channels: pushChannelStatus(),
     }),
   );
+});
+
+/**
+ * Authenticated ntfy subscribe config for Android / desktop clients.
+ * Returns public base URL + bearer token (required — anonymous ntfy is denied).
+ */
+pushRouter.get('/ntfy-config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const baseUrl = ntfyPublicBase();
+    const token = getNtfyToken();
+    const configured = Boolean(baseUrl && token);
+    return res.json(
+      ok({
+        configured,
+        baseUrl: configured ? baseUrl : null,
+        // Token is required to subscribe; only returned to authenticated sessions.
+        token: configured ? token : null,
+        topicPrefix: 'nb-',
+      }),
+    );
+  } catch (e: unknown) {
+    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+  }
+});
+
+/**
+ * Self-test: enqueue an OS push + inbox/socket for the calling user.
+ * Uses kind `push_test` (bypasses quiet hours). Does not print secrets.
+ */
+pushRouter.post('/test', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const rl = checkRateLimit(`push-test:${req.user!.id}`, 5, 60_000);
+    if (!rl.ok) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      return res.status(429).json(fail('Too many test pushes. Try again shortly.'));
+    }
+    const title = String(req.body?.title || 'NB CRM test notification').slice(0, 120);
+    const body = String(
+      req.body?.body || 'Push pipeline OK — if you see this, delivery works on this device.',
+    ).slice(0, 500);
+    const channels = pushChannelStatus();
+    const endpoints = await pushEndpointsService.listActive(req.user!.id);
+    const prefs = await pushPreferencesService.getOrCreate(req.user!.id);
+    const quiet = shouldSuppressOsPush('announce', {
+      enabled: prefs.quietHoursEnabled,
+      start: prefs.quietHoursStart,
+      end: prefs.quietHoursEnd,
+      timezone: prefs.timezone || DEFAULT_QUIET_HOURS.timezone,
+    });
+
+    const result = await notifyUsers({
+      userIds: [req.user!.id],
+      title,
+      body,
+      kind: 'push_test',
+      path: '/notifications',
+      persist: true,
+      socket: true,
+      push: true,
+      skipPermissionFilter: true,
+      catalogKey: null,
+      id: `push-test:${req.user!.id}:${Date.now()}`,
+    });
+
+    return res.json(
+      ok({
+        recipients: result.recipients,
+        channels,
+        endpointCount: endpoints.length,
+        endpoints: endpoints.map((e) => ({
+          id: e.id,
+          channel: e.channel,
+          platform: e.platform,
+        })),
+        quietHoursWouldSuppressAnnounce: quiet,
+        note:
+          endpoints.length === 0
+            ? 'No device endpoints registered yet — grant notification permission and stay logged in, then retry.'
+            : 'Dispatch enqueued. Web needs an active PushSubscription; Android needs ntfy SSE/socket; desktop uses live socket + local notification.',
+      }),
+    );
+  } catch (e: unknown) {
+    return res.status(400).json(fail(e instanceof Error ? e.message : 'Test failed'));
+  }
 });
 
 pushRouter.get('/endpoints', requireAuth, async (req: Request, res: Response) => {

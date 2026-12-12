@@ -13,10 +13,20 @@ async function main() {
   delete process.env.APNS_TEAM_ID;
   delete process.env.APNS_BUNDLE_ID;
   delete process.env.NTFY_BASE_URL;
+  delete process.env.NTFY_PUBLIC_URL;
+  delete process.env.NTFY_TOKEN;
 
   assert.equal(webPushSender.isConfigured(), false);
   assert.equal(apnsSender.isConfigured(), false);
   assert.equal(ntfySender.isConfigured(), false);
+
+  // Base URL alone is not enough — auth token required.
+  process.env.NTFY_BASE_URL = 'http://ntfy';
+  assert.equal(ntfySender.isConfigured(), false);
+  process.env.NTFY_TOKEN = 'tk_test';
+  assert.equal(ntfySender.isConfigured(), true);
+  delete process.env.NTFY_BASE_URL;
+  delete process.env.NTFY_TOKEN;
 
   const dummy = {
     id: 'ep1',

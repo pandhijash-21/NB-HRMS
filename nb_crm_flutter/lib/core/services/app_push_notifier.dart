@@ -20,14 +20,26 @@ class AppPushNotifier {
     if (_ready || kIsWeb) return;
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const ios = DarwinInitializationSettings(
+    const darwin = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
       requestSoundPermission: true,
     );
+    const linux = LinuxInitializationSettings(defaultActionName: 'Open');
+    const windows = WindowsInitializationSettings(
+      appName: 'NB CRM',
+      appUserModelId: 'com.nbdeveloper.nbCrmFlutter',
+      guid: 'f3c8d2a1-9b4e-4f6c-8a1d-2e7b5c9f0d11',
+    );
 
     await _plugin.initialize(
-      const InitializationSettings(android: android, iOS: ios),
+      const InitializationSettings(
+        android: android,
+        iOS: darwin,
+        macOS: darwin,
+        linux: linux,
+        windows: windows,
+      ),
       onDidReceiveNotificationResponse: (NotificationResponse response) {
         final payload = response.payload;
         AppLogger.app.i('Notification tapped: payload=$payload');

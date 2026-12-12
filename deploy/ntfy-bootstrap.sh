@@ -10,6 +10,8 @@
 # - ntfy has no `user add --password` / `token add --token` flags.
 # - Non-interactive user add: NTFY_PASSWORD=... ntfy user add USER
 # - Tokens: `ntfy token add USER` then parse tk_* from stdout (never logged).
+# - CLI reads NTFY_AUTH_FILE from the container env (same as healthcheck).
+#   Do not pass `--auth-file` after the subcommand — urfave/cli rejects it.
 #
 # Prerequisites: ntfy container running (compose service name: ntfy)
 set -eu
@@ -18,7 +20,6 @@ ROOT="${ROOT:-/opt/nb-crm}"
 ENV_FILE="${ENV_FILE:-$ROOT/backend/.env.production}"
 COMPOSE="${COMPOSE:-$ROOT/docker-compose.prod.yml}"
 NTFY_USER="${NTFY_USER:-nbcrm}"
-AUTH_FILE="${AUTH_FILE:-/var/lib/ntfy/user.db}"
 
 if [ ! -f "$ENV_FILE" ]; then
   echo "ntfy-bootstrap: missing $ENV_FILE" >&2
@@ -52,20 +53,15 @@ env_upsert() {
 }
 
 user_exists() {
-  compose exec -T ntfy ntfy user list --auth-file="$AUTH_FILE" 2>/dev/null \
+  compose exec -T ntfy ntfy user list 2>/dev/null \
     | grep -qE "(^| )${NTFY_USER}( |$|,|:)"
-}
-
-# Run ntfy CLI inside the container; password via env only (never argv, never logged).
-ntfy_cli() {
-  compose exec -T ntfy ntfy "$@"
 }
 
 echo "ntfy-bootstrap: start"
 
-# Wait for ntfy health (container may restart once while config settles).
+# Wait for ntfy health (same command as compose healthcheck).
 i=0
-until ntfy_cli user list --auth-file="$AUTH_FILE" >/dev/null 2>&1; do
+until compose exec -T ntfy ntfy user list >/dev/null 2>&1; do
   i=$((i + 1))
   if [ "$i" -ge 45 ]; then
     echo "ntfy-bootstrap: ERROR ntfy not ready" >&2
@@ -87,38 +83,32 @@ else
   errf=$(mktemp)
   # Preferred: NTFY_PASSWORD (supported since early ntfy 2.x). No --password flag exists.
   if compose exec -T -e NTFY_PASSWORD="$pass" ntfy \
-    ntfy user add --role=admin --auth-file="$AUTH_FILE" "$NTFY_USER" >"$errf" 2>&1; then
+    ntfy user add --role=admin "$NTFY_USER" >"$errf" 2>&1; then
     created=1
   else
     created=0
-    # Show CLI error without the password value
     sed "s/${pass}/*** /g" "$errf" >&2 || true
   fi
   rm -f "$errf"
   unset pass
   if [ "$created" != 1 ] || ! user_exists; then
     echo "ntfy-bootstrap: ERROR failed to create user ${NTFY_USER}" >&2
-    ntfy_cli user list --auth-file="$AUTH_FILE" >/dev/null 2>&1 || true
     exit 1
   fi
   echo "ntfy-bootstrap: user created"
 fi
 
 # Admin already has full access; keep default deny for anonymous.
-# Ensure topic pattern ACL for defense in depth (ignore failures on older ntfy).
-ntfy_cli access --auth-file="$AUTH_FILE" "$NTFY_USER" 'nb-*' read-write >/dev/null 2>&1 || true
-ntfy_cli access --auth-file="$AUTH_FILE" everyone '*' deny >/dev/null 2>&1 || true
+compose exec -T ntfy ntfy access "$NTFY_USER" 'nb-*' read-write >/dev/null 2>&1 || true
+compose exec -T ntfy ntfy access everyone '*' deny >/dev/null 2>&1 || true
 
 if env_has NTFY_TOKEN; then
   echo "ntfy-bootstrap: NTFY_TOKEN already set — keeping"
-  # ntfy CLI cannot re-inject a custom token. If auth DB was wiped, clear
-  # NTFY_TOKEN once on the VPS so the next deploy issues a fresh matching token.
-  if ! ntfy_cli token list --auth-file="$AUTH_FILE" "$NTFY_USER" 2>/dev/null | grep -qE 'tk_'; then
+  if ! compose exec -T ntfy ntfy token list "$NTFY_USER" 2>/dev/null | grep -qE 'tk_'; then
     echo "ntfy-bootstrap: WARNING auth DB has no tokens for ${NTFY_USER}; env token kept (no rotate)"
   fi
 else
-  # Generate via ntfy (correct tk_ length/format). Parse only; never echo raw out.
-  token_out=$(ntfy_cli token add --auth-file="$AUTH_FILE" --label=nbcrm-backend "$NTFY_USER" 2>/dev/null) || {
+  token_out=$(compose exec -T ntfy ntfy token add --label=nbcrm-backend "$NTFY_USER" 2>/dev/null) || {
     echo "ntfy-bootstrap: ERROR failed to create access token" >&2
     exit 1
   }
@@ -132,7 +122,6 @@ else
   unset token
 fi
 
-# Ensure internal + API-proxy URLs exist (never a /ntfy sub-path on ntfy itself).
 env_upsert NTFY_BASE_URL "http://ntfy"
 env_upsert NTFY_PUBLIC_URL "https://crm.nbsince1946.com/api/push/ntfy"
 

@@ -865,6 +865,26 @@ class Permissions {
   static bool canDeskCourier(PermissionMap? perms, [String? role]) =>
       canDeskFeature(perms, 'DESK_COURIER', 'WRITE', role);
 
+  /// Business Diary — signed-in staff may open (backend own-scopes); manage/view-all for reception/admin.
+  static bool canAccessBusinessDiary(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    // Soft client gate: any signed-in HRMS user can open; row scoping is enforced by API.
+    return true;
+  }
+
+  static bool canManageBusinessDiary(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    return hasFeatureOrParent(perms, 'BUSINESS_DIARY_MANAGE', 'BUSINESS_DIARY', 'WRITE') ||
+        hasFeatureOrParent(perms, 'BUSINESS_DIARY_VIEW_ALL', 'BUSINESS_DIARY', 'WRITE') ||
+        canDeskManage(perms, role);
+  }
+
+  static bool canViewAllBusinessDiary(PermissionMap? perms, [String? role]) {
+    if (isAdmin(role)) return true;
+    return hasFeatureOrParent(perms, 'BUSINESS_DIARY_VIEW_ALL', 'BUSINESS_DIARY', 'READ') ||
+        canManageBusinessDiary(perms, role);
+  }
+
   static bool canReadCrmVisitorDesk(PermissionMap? perms, [String? role, String? scope]) {
     // Visitor desk is purely for Real Estate / site visits and completely excluded from Finserve CRM
     if (scope == 'NB_FINSERVE') return false;

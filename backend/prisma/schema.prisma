@@ -4707,3 +4707,67 @@ model HubPartnerAssignment {
   @@index([assignedToEmployeeId])
   @@map("hub_partner_assignments")
 }
+
+model BusinessDiaryEntry {
+  id                   String    @id @default(uuid())
+  serialNo             Int       @map("serial_no")
+  officeBranch         String?   @map("office_branch")
+  departmentCategory   String?   @map("department_category")
+  assignedToEmployeeId Int?      @map("assigned_to_employee_id")
+  assignedToName       String?   @map("assigned_to_name")
+  liaisonName          String?   @map("liaison_name")
+  city                 String?
+  year                 Int?
+  companyName          String?   @map("company_name")
+  contactName          String?   @map("contact_name")
+  mobileNumber         String?   @map("mobile_number")
+  alternateNumber      String?   @map("alternate_number")
+  companyEmail         String?   @map("company_email")
+  remarks              String?
+  frontImageUrl        String?   @map("front_image_url")
+  backImageUrl         String?   @map("back_image_url")
+  rating               String?   // GOOD | BETTER | BEST
+  visitorLogId         String?   @unique @map("visitor_log_id")
+  source               String    @default("MANUAL") // MANUAL | VISITOR | IMPORT
+  status               String    @default("OPEN") // OPEN | SHARED | ARCHIVED
+  createdByUserId      String?   @map("created_by_user_id")
+  createdByEmployeeId  Int?      @map("created_by_employee_id")
+  updatedByUserId      String?   @map("updated_by_user_id")
+  sharedAt             DateTime? @map("shared_at")
+  sharedByUserId       String?   @map("shared_by_user_id")
+  deletedAt            DateTime? @map("deleted_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  audits BusinessDiaryAudit[]
+
+  @@index([assignedToEmployeeId])
+  @@index([mobileNumber])
+  @@index([companyName])
+  @@index([year])
+  @@index([city])
+  @@index([rating])
+  @@index([officeBranch])
+  @@index([departmentCategory])
+  @@index([deletedAt])
+  @@index([serialNo])
+  @@map("business_diary_entries")
+}
+
+model BusinessDiaryAudit {
+  id        String   @id @default(uuid())
+  entryId   String   @map("entry_id")
+  action    String
+  actorId   String?  @map("actor_id")
+  actorName String?  @map("actor_name")
+  before    Json?
+  after     Json?
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  entry BusinessDiaryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
+  @@index([createdAt])
+  @@map("business_diary_audits")
+}

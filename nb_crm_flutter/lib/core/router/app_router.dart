@@ -98,6 +98,7 @@ import '../../features/visitors/presentation/screens/visitor_desk_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_pass_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_scanner_screen.dart';
 import '../../features/visitors/presentation/screens/public_visitor_entry_screen.dart';
+import '../../features/business_diary/presentation/screens/business_diary_screen.dart';
 import '../../features/erp/presentation/screens/erp_home_screen.dart';
 import '../../features/erp/presentation/screens/erp_configurations_screen.dart';
 import '../../features/erp/presentation/screens/payment_terms_config_screen.dart';
@@ -416,6 +417,9 @@ GoRouter createAppRouter(AuthBloc authBloc) {
             } else if (loc.startsWith('/frontdesk') &&
                 !Permissions.canReadVisitorDesk(perms, role)) {
               next = '/access-denied?module=Front%20Desk';
+            } else if (loc.startsWith('/business-diary') &&
+                !Permissions.canAccessBusinessDiary(perms, role)) {
+              next = '/access-denied?module=Business%20Diary';
             } else if (loc.startsWith('/crm/dashboard') && !Permissions.canReadCrmDashboard(perms, role)) {
               next = Permissions.canReadCrmPreSales(perms, role) ? '/crm/pre-sales' : defaultRoute;
             } else if (loc.startsWith('/crm/pre-sales/headers') && !Permissions.canReadCrmHeaders(perms, role)) {
@@ -742,6 +746,13 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/frontdesk/visitors',
             builder: (context, state) => const VisitorDeskScreen(),
+          ),
+          GoRoute(
+            path: '/business-diary',
+            builder: (context, state) {
+              final id = state.uri.queryParameters['id'];
+              return BusinessDiaryScreen(initialEntryId: id);
+            },
           ),
           GoRoute(
             path: '/org-tree',

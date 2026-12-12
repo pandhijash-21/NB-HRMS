@@ -103,6 +103,25 @@ export const MODULES: CatalogModule[] = [
   f('DESK_MEMBERS', 'Desk › Members', 'HRMS', 'VISITOR_DESK', 120, 'Set total members (and names) checking in with a visitor.'),
   f('DESK_MANAGE', 'Desk › Manage Visitors', 'HRMS', 'VISITOR_DESK', 121, 'Edit any visitor field, cancel/reschedule expected visits, and resend entry codes.'),
 
+  // ── HRMS · Business Diary ────────────────────────────────────────────────
+  m('BUSINESS_DIARY', 'Business Diary', 'HRMS', 125, 'Parent access for Business Diary inbox, records, and Excel import/export.'),
+  f(
+    'BUSINESS_DIARY_VIEW_ALL',
+    'Business Diary › View All',
+    'HRMS',
+    'BUSINESS_DIARY',
+    126,
+    'View every Business Diary record (Admin / Reception). Without this, users only see assigned or self-created rows.',
+  ),
+  f(
+    'BUSINESS_DIARY_MANAGE',
+    'Business Diary › Manage',
+    'HRMS',
+    'BUSINESS_DIARY',
+    127,
+    'Create/edit/delete any record, share visitors into the diary, and run Excel import/export.',
+  ),
+
   // ── ERP ──────────────────────────────────────────────────────────────────
   m('PROJECTS', 'Projects & Sites', 'ERP', 10),
   f('PROJECTS_TEAM', 'Projects › Team', 'ERP', 'PROJECTS', 11),

@@ -52,6 +52,7 @@ import { opsRouter } from './modules/ops/ops.routes';
 import { opsRequestLogMiddleware } from './modules/ops/ops-request-log.middleware';
 import { userActivityTrackerMiddleware } from './modules/audit/activity.middleware';
 import { visitorRouter, visitorPublicRouter } from './modules/visitors/visitor.routes';
+import { businessDiaryRouter } from './modules/business-diary/businessDiary.routes';
 
 configureCloudinary();
 
@@ -240,6 +241,7 @@ app.use('/api/chat', chatRouter);
 app.use('/api/meetings', meetingsRouter);
 app.use('/api/visitors/public', visitorPublicRouter);
 app.use('/api/visitors', visitorRouter);
+app.use('/api/business-diary', businessDiaryRouter);
 app.use(
   '/uploads/collab',
   collabUploadAuth,

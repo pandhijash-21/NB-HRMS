@@ -142,7 +142,27 @@ echo "==> Bootstrap ntfy auth (idempotent; no anonymous publish/subscribe)"
 ROOT="$ROOT" ENV_FILE="$ENV_FILE" COMPOSE="$COMPOSE" \
   sh "$ROOT/deploy/ntfy-bootstrap.sh"
 
+# Pre-migrate Postgres dump (best-effort). Kept under /opt/nb-crm/backups; never fails deploy.
+echo "==> Postgres backup before migrate (pg_dump, best-effort)"
+mkdir -p "$ROOT/backups"
+DUMP_FILE="$ROOT/backups/pre-deploy-${SHA}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+if compose exec -T postgres pg_dump -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-nb_crm}" 2>/dev/null \
+  | gzip -c > "$DUMP_FILE"; then
+  if [ -s "$DUMP_FILE" ]; then
+    echo "Postgres dump saved: $DUMP_FILE ($(wc -c < "$DUMP_FILE") bytes)"
+    # Keep last 10 dumps only
+    ls -1t "$ROOT/backups"/pre-deploy-*.sql.gz 2>/dev/null | tail -n +11 | xargs -r rm -f || true
+  else
+    echo "WARNING: pg_dump produced empty file — removing"
+    rm -f "$DUMP_FILE"
+  fi
+else
+  echo "WARNING: pg_dump failed or postgres exec unavailable — continuing without dump"
+  rm -f "$DUMP_FILE"
+fi
+
 # Force-recreate so Traefik re-reads Host/TLS labels and backend picks up new env secrets.
+# Backend entrypoint runs prisma migrate deploy on start.
 compose up -d --force-recreate backend
 compose up -d --force-recreate frontend
 compose up -d --force-recreate livekit

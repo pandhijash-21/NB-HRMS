@@ -718,8 +718,20 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                       : () async {
                           final digits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
                           final phone = digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
-                          if (nameCtrl.text.trim().isEmpty || !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) || purposeCtrl.text.trim().isEmpty) {
-                            setDlg(() => dlgError = 'Name, valid 10-digit Indian mobile, and Purpose are required.');
+                          if (nameCtrl.text.trim().isEmpty) {
+                            setDlg(() => dlgError = 'Visitor name is required.');
+                            return;
+                          }
+                          if (phone.length != 10) {
+                            setDlg(() => dlgError = 'Enter a 10-digit mobile number.');
+                            return;
+                          }
+                          if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+                            setDlg(() => dlgError = 'Enter a valid 10-digit Indian mobile number (starting with 6–9).');
+                            return;
+                          }
+                          if (purposeCtrl.text.trim().isEmpty) {
+                            setDlg(() => dlgError = 'Purpose is required.');
                             return;
                           }
                           if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {

@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nb_crm_flutter/core/realtime/app_event_bus.dart';
 import 'package:nb_crm_flutter/core/utils/open_url.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:nb_crm_flutter/features/admin/data/admin_repository.dart';
@@ -118,6 +119,7 @@ class VisitorDeskScreen extends StatefulWidget {
 class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   late final VisitorRepository _visitorRepo;
   late final AdminRepository _adminRepo;
+  StreamSubscription<ErpRealtimeEvent>? _realtimeSub;
 
   // Data state
   VisitorStats _stats = const VisitorStats();
@@ -208,8 +210,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _startClock();
     _loadInitialData();
 
-    // Auto-refresh ledger every 20 seconds
+    // Auto-refresh ledger every 20 seconds (fallback) + immediate realtime updates.
     _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) _refreshData(silent: true);
+    });
+    _realtimeSub = AppEventBus.instance
+        .on<ErpRealtimeEvent>()
+        .where((e) => e.module == 'visitors')
+        .listen((_) {
       if (mounted) _refreshData(silent: true);
     });
 
@@ -250,6 +258,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _pollTimer?.cancel();
+    _realtimeSub?.cancel();
     _phoneLookupDebounce?.cancel();
     _searchCtrl.dispose();
     _phoneCtrl.dispose();
@@ -1696,7 +1705,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       LengthLimitingTextInputFormatter(10),
                     ],
                     validator: (v) {
-                      if (v == null || v.trim().length < 10) return 'Valid 10-digit phone required';
+                      final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                      final phone = digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
+                      if (phone.length != 10) return '10-digit mobile number required';
+                      if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+                        return 'Enter a valid 10-digit Indian mobile (starts with 6–9)';
+                      }
                       return null;
                     },
                     decoration: _inputDecoration(
@@ -2985,12 +2999,22 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   onPressed: submitting
                       ? null
                       : () async {
-                          final phoneDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-                          if (nameCtrl.text.trim().isEmpty ||
-                              !RegExp(r'^[6-9]\d{9}$').hasMatch(phoneDigits) ||
-                              host == null ||
-                              host!.employeeId == null) {
-                            setDlgState(() => dlgError = 'Name, valid 10-digit Indian mobile, and To meet are required.');
+                          final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                          final phoneDigits = rawDigits.length >= 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+                          if (nameCtrl.text.trim().isEmpty) {
+                            setDlgState(() => dlgError = 'Visitor name is required.');
+                            return;
+                          }
+                          if (phoneDigits.length != 10) {
+                            setDlgState(() => dlgError = 'Enter a 10-digit mobile number.');
+                            return;
+                          }
+                          if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phoneDigits)) {
+                            setDlgState(() => dlgError = 'Enter a valid 10-digit Indian mobile number (starting with 6–9).');
+                            return;
+                          }
+                          if (host == null || host!.employeeId == null) {
+                            setDlgState(() => dlgError = 'Please select who the visitor is meeting (To meet).');
                             return;
                           }
                           if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {
@@ -3731,11 +3755,22 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   onPressed: saving
                       ? null
                       : () async {
-                          final phoneDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-                          if (nameCtrl.text.trim().isEmpty ||
-                              !RegExp(r'^[6-9]\d{9}$').hasMatch(phoneDigits) ||
-                              purposeCtrl.text.trim().isEmpty) {
-                            setDlgState(() => dlgError = 'Name, valid 10-digit Indian mobile, and Purpose are required.');
+                          final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                          final phoneDigits = rawDigits.length >= 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+                          if (nameCtrl.text.trim().isEmpty) {
+                            setDlgState(() => dlgError = 'Visitor name is required.');
+                            return;
+                          }
+                          if (phoneDigits.length != 10) {
+                            setDlgState(() => dlgError = 'Enter a 10-digit mobile number.');
+                            return;
+                          }
+                          if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phoneDigits)) {
+                            setDlgState(() => dlgError = 'Enter a valid 10-digit Indian mobile number (starting with 6–9).');
+                            return;
+                          }
+                          if (purposeCtrl.text.trim().isEmpty) {
+                            setDlgState(() => dlgError = 'Purpose is required.');
                             return;
                           }
                           if (needsCc && (companyCtrl.text.trim().isEmpty || clientCtrl.text.trim().isEmpty)) {

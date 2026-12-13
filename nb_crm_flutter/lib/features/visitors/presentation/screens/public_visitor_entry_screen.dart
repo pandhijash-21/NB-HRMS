@@ -92,10 +92,9 @@ class _PublicEntryPalette {
   }
 }
 
-class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
+class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> with WidgetsBindingObserver {
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _purposeCtrl = TextEditingController();
   final _companyCtrl = TextEditingController();
   final _clientCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
@@ -116,8 +115,18 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     {'code': 'CHANNEL_PARTNER', 'label': 'Channel Partner (Hub)'},
     {'code': 'DSA', 'label': 'DSA'},
   ];
+  List<Map<String, String>> _purposes = const [
+    {'code': 'BUSINESS_MEETING', 'label': 'Business Meeting'},
+    {'code': 'JOB_INTERVIEW', 'label': 'Job Interview'},
+    {'code': 'VENDOR_MEET', 'label': 'Vendor Discussion'},
+    {'code': 'MAINTENANCE_SERVICE', 'label': 'Maintenance / Service'},
+    {'code': 'SITE_INSPECTION', 'label': 'Site Inspection / Audit'},
+    {'code': 'DELIVERY_PICKUP', 'label': 'Delivery / Pickup'},
+    {'code': 'OTHER', 'label': 'Other'},
+  ];
   Map<String, dynamic>? _selectedHost;
   String _visitorType = 'CLIENT';
+  String _purpose = 'BUSINESS_MEETING';
   Timer? _hostDebounce;
 
   VisitorRepository get _repo => context.read<VisitorRepository>();
@@ -132,16 +141,24 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _buildingId = widget.buildingId.trim();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMeta());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _hasBuildingId && !_loadingMeta) {
+      _loadMeta(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hostDebounce?.cancel();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
-    _purposeCtrl.dispose();
     _companyCtrl.dispose();
     _clientCtrl.dispose();
     _codeCtrl.dispose();
@@ -149,33 +166,44 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     super.dispose();
   }
 
-  Future<void> _loadMeta() async {
-    if (!_hasBuildingId) {
-      setState(() {
-        _loadingMeta = false;
-        _error =
-            'This entry link is invalid. Please scan the visitor poster for this building (building-specific QR).';
-      });
-      return;
-    }
-    setState(() {
-      _loadingMeta = true;
-      _error = null;
-    });
-    try {
-      final data = await _repo.getPublicEntryMeta(buildingId: _buildingId);
-      if (!mounted) return;
-      final rawTypes = data['visitorTypes'];
-      final types = <Map<String, String>>[];
-      if (rawTypes is List) {
-        for (final item in rawTypes) {
-          if (item is Map) {
-            final code = item['code']?.toString().trim() ?? '';
-            final label = item['label']?.toString().trim() ?? code;
-            if (code.isNotEmpty) types.add({'code': code, 'label': label.isEmpty ? code : label});
+  List<Map<String, String>> _parseLookupList(dynamic raw) {
+    final out = <Map<String, String>>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final code = item['code']?.toString().trim() ?? '';
+          final label = item['label']?.toString().trim() ?? code;
+          if (code.isNotEmpty) {
+            out.add({'code': code, 'label': label.isEmpty ? code : label});
           }
         }
       }
+    }
+    return out;
+  }
+
+  Future<void> _loadMeta({bool silent = false}) async {
+    if (!_hasBuildingId) {
+      if (!silent) {
+        setState(() {
+          _loadingMeta = false;
+          _error =
+              'This entry link is invalid. Please scan the visitor poster for this building (building-specific QR).';
+        });
+      }
+      return;
+    }
+    if (!silent) {
+      setState(() {
+        _loadingMeta = true;
+        _error = null;
+      });
+    }
+    try {
+      final data = await _repo.getPublicEntryMeta(buildingId: _buildingId);
+      if (!mounted) return;
+      final types = _parseLookupList(data['visitorTypes']);
+      final purposes = _parseLookupList(data['purposes']);
       setState(() {
         _buildingName = data['buildingName']?.toString();
         if (types.isNotEmpty) {
@@ -184,11 +212,19 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
             _visitorType = _visitorTypes.first['code']!;
           }
         }
-        _hosts = const [];
-        _loadingMeta = false;
+        if (purposes.isNotEmpty) {
+          _purposes = purposes;
+          if (!_purposes.any((p) => p['code'] == _purpose)) {
+            _purpose = _purposes.first['code']!;
+          }
+        }
+        if (!silent) {
+          _hosts = const [];
+          _loadingMeta = false;
+        }
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _loadingMeta = false;
         _error = _friendlyError(
@@ -260,15 +296,36 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
     final name = _nameCtrl.text.trim();
     final phoneDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
     final phone = phoneDigits.length >= 10 ? phoneDigits.substring(phoneDigits.length - 10) : phoneDigits;
-    final purpose = _purposeCtrl.text.trim();
-    if (name.isEmpty || !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) || purpose.isEmpty || _selectedHost == null) {
-      setState(() => _error = 'Name, valid 10-digit Indian mobile, To meet, and Purpose are required.');
+    final purpose = _purpose.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Please enter your full name.');
       return;
     }
-    if (_needsCompanyClient &&
-        (_companyCtrl.text.trim().isEmpty || _clientCtrl.text.trim().isEmpty)) {
-      setState(() => _error = 'Company name and Client name are required for CP / DSA.');
+    if (phone.length != 10) {
+      setState(() => _error = 'Please enter a 10-digit mobile number.');
       return;
+    }
+    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+      setState(() => _error = 'Enter a valid 10-digit Indian mobile number (starting with 6–9).');
+      return;
+    }
+    if (_selectedHost == null) {
+      setState(() => _error = 'Please search and select who you are here to meet.');
+      return;
+    }
+    if (purpose.isEmpty) {
+      setState(() => _error = 'Please select a purpose for your visit.');
+      return;
+    }
+    if (_needsCompanyClient) {
+      if (_companyCtrl.text.trim().isEmpty) {
+        setState(() => _error = 'Company name is required for CP / DSA.');
+        return;
+      }
+      if (_clientCtrl.text.trim().isEmpty) {
+        setState(() => _error = 'Client name is required for CP / DSA.');
+        return;
+      }
     }
     final hostId = _selectedHost!['employeeId'];
     final hostEmployeeId = hostId is int ? hostId : int.tryParse('$hostId');
@@ -300,7 +357,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
             'Welcome ${pass.visitorName}! Checked in at $when${_buildingName != null ? " · $_buildingName" : ""}.';
         _nameCtrl.clear();
         _phoneCtrl.clear();
-        _purposeCtrl.clear();
+        _purpose = _purposes.any((p) => p['code'] == 'BUSINESS_MEETING')
+            ? 'BUSINESS_MEETING'
+            : (_purposes.isNotEmpty ? _purposes.first['code']! : '');
         _companyCtrl.clear();
         _clientCtrl.clear();
         _hostSearchCtrl.clear();
@@ -460,6 +519,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         controller: _nameCtrl,
         textCapitalization: TextCapitalization.words,
         style: TextStyle(color: p.text),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
         decoration: _decoration(p, 'Your full name'),
       ),
       const SizedBox(height: 12),
@@ -469,11 +531,11 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         controller: _phoneCtrl,
         keyboardType: TextInputType.phone,
         style: TextStyle(color: p.text),
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(10),
-        ],
-        decoration: _decoration(p, '10-digit mobile'),
+        inputFormatters: [_IndianMobileInputFormatter()],
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        decoration: _decoration(p, '10-digit mobile (starts with 6–9)'),
       ),
       const SizedBox(height: 12),
       Text('Visitor type *', style: _labelStyle(p)),
@@ -488,7 +550,10 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
               child: Text(t['label'] ?? t['code']!, style: TextStyle(color: p.text)),
             ),
         ],
-        onChanged: (v) => setState(() => _visitorType = v ?? _visitorTypes.first['code']!),
+        onChanged: (v) => setState(() {
+          _visitorType = v ?? _visitorTypes.first['code']!;
+          _error = null;
+        }),
         decoration: _decoration(p, 'Visitor type'),
         dropdownColor: p.card,
       ),
@@ -499,6 +564,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         TextField(
           controller: _companyCtrl,
           style: TextStyle(color: p.text),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
           decoration: _decoration(p, 'Company / firm'),
         ),
         const SizedBox(height: 12),
@@ -507,6 +575,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         TextField(
           controller: _clientCtrl,
           style: TextStyle(color: p.text),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
           decoration: _decoration(p, 'Client name'),
         ),
       ],
@@ -598,6 +669,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
               onTap: () => setState(() {
                 _selectedHost = h;
                 _hostSearchError = null;
+                _error = null;
               }),
               contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               minVerticalPadding: 8,
@@ -607,13 +679,22 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
       const SizedBox(height: 12),
       Text('Purpose *', style: _labelStyle(p)),
       const SizedBox(height: 6),
-      TextField(
-        controller: _purposeCtrl,
-        style: TextStyle(color: p.text),
-        decoration: _decoration(p, 'e.g. Meeting, Delivery'),
-        onSubmitted: (_) {
-          if (!_submitting) _submitWalkIn();
-        },
+      NbDropdownButtonFormField<String>(
+        // ignore: deprecated_member_use — controlled field; value tracks purpose
+        value: _purposes.any((item) => item['code'] == _purpose) ? _purpose : null,
+        items: [
+          for (final item in _purposes)
+            DropdownMenuItem(
+              value: item['code'],
+              child: Text(item['label'] ?? item['code']!, style: TextStyle(color: p.text)),
+            ),
+        ],
+        onChanged: (v) => setState(() {
+          _purpose = v ?? _purposes.first['code']!;
+          _error = null;
+        }),
+        decoration: _decoration(p, 'Select purpose'),
+        dropdownColor: p.card,
       ),
       const SizedBox(height: 20),
       SizedBox(
@@ -720,4 +801,17 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> {
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: p.accent, width: 1.5)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       );
+}
+
+/// Strips non-digits and keeps the trailing 10 digits when pasting `+91...` or `0...`.
+class _IndianMobileInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final clipped = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+    return TextEditingValue(
+      text: clipped,
+      selection: TextSelection.collapsed(offset: clipped.length),
+    );
+  }
 }

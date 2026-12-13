@@ -1053,6 +1053,30 @@ export const visitorService = {
       ];
     }
 
+    // Dynamic visitor purposes from reception-managed system_lookups (same source as desk).
+    let purposes: Array<{ code: string; label: string }> = [];
+    try {
+      const rows = await prisma.systemLookup.findMany({
+        where: { category: 'VISITOR_PURPOSE', isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+        select: { code: true, label: true },
+      });
+      purposes = rows.map((r) => ({ code: r.code, label: r.label }));
+    } catch {
+      purposes = [];
+    }
+    if (!purposes.length) {
+      purposes = [
+        { code: 'BUSINESS_MEETING', label: 'Business Meeting' },
+        { code: 'JOB_INTERVIEW', label: 'Job Interview' },
+        { code: 'VENDOR_MEET', label: 'Vendor Discussion' },
+        { code: 'MAINTENANCE_SERVICE', label: 'Maintenance / Service' },
+        { code: 'SITE_INSPECTION', label: 'Site Inspection / Audit' },
+        { code: 'DELIVERY_PICKUP', label: 'Delivery / Pickup' },
+        { code: 'OTHER', label: 'Other' },
+      ];
+    }
+
     return {
       buildingId: building.id,
       buildingName: building.name,
@@ -1061,6 +1085,7 @@ export const visitorService = {
       neverExpires: true,
       buildingScoped: true,
       visitorTypes,
+      purposes,
       timezone: 'Asia/Kolkata',
     };
   },

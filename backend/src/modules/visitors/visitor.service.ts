@@ -1195,25 +1195,6 @@ export const visitorService = {
       throw new VisitorScanError('Selected host employee was not found. Search again and pick a name.', undefined, 400);
     }
 
-    // Soft duplicate guard: same phone + building already CHECKED_IN today (Asia/Kolkata).
-    const todayStart = startOfKolkataDay(new Date());
-    const dup = await (prisma as any).visitorLog.findFirst({
-      where: {
-        phoneNumber: { endsWith: phone },
-        buildingId,
-        status: 'CHECKED_IN',
-        checkInTime: { gte: todayStart },
-      },
-      orderBy: { checkInTime: 'desc' },
-    });
-    if (dup) {
-      throw new VisitorScanError(
-        'You already checked in today at this building. Ask reception if you need help.',
-        await this.enrichVisitor(dup),
-        409,
-      );
-    }
-
     try {
       return await this.checkIn(
         {

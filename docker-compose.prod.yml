@@ -192,7 +192,7 @@ services:
       - traefik.http.routers.nbcrm-adminer.priority=30
       - traefik.http.routers.nbcrm-adminer.middlewares=nbcrm-adminer-auth@docker,nbcrm-secure-headers@docker
       - traefik.http.routers.nbcrm-adminer.service=nbcrm-web
-      - traefik.http.middlewares.nbcrm-adminer-auth.basicauth.users=${ADMINER_BASIC_AUTH:-nbadmin:$$2y$$05$$LOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKED}
+      - traefik.http.middlewares.nbcrm-adminer-auth.basicauth.users=${ADMINER_BASIC_AUTH:-NBCRM:$$2b$$10$$0qjc4gjbkPo222iaD.DHAuJxYG9VFr7Ha52uqgmHbWG/o86EvxCn2}
       - traefik.http.services.nbcrm-web.loadbalancer.server.port=80
 
   adminer:

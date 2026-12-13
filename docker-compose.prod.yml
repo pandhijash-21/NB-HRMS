@@ -178,7 +178,33 @@ services:
       - traefik.http.routers.nbcrm-web.priority=10
       - traefik.http.routers.nbcrm-web.middlewares=nbcrm-secure-headers@docker
       - traefik.http.routers.nbcrm-web.service=nbcrm-web
+      - traefik.http.routers.nbcrm-adminer.rule=Host(`crm.nbsince1946.com`) && PathPrefix(`/adminer`)
+      - traefik.http.routers.nbcrm-adminer-legacy.rule=Host(`crm.nbdeveloper.co.in`) && PathPrefix(`/adminer`)
+      - traefik.http.routers.nbcrm-adminer-legacy.entrypoints=websecure
+      - traefik.http.routers.nbcrm-adminer-legacy.tls=true
+      - traefik.http.routers.nbcrm-adminer-legacy.priority=30
+      - traefik.http.routers.nbcrm-adminer-legacy.middlewares=nbcrm-adminer-auth@docker,nbcrm-secure-headers@docker
+      - traefik.http.routers.nbcrm-adminer-legacy.service=nbcrm-web
+      - traefik.http.routers.nbcrm-adminer.entrypoints=websecure
+      - traefik.http.routers.nbcrm-adminer.tls.certresolver=letsencrypt
+      - traefik.http.routers.nbcrm-adminer.tls.domains[0].main=crm.nbsince1946.com
+      - traefik.http.routers.nbcrm-adminer.tls=true
+      - traefik.http.routers.nbcrm-adminer.priority=30
+      - traefik.http.routers.nbcrm-adminer.middlewares=nbcrm-adminer-auth@docker,nbcrm-secure-headers@docker
+      - traefik.http.routers.nbcrm-adminer.service=nbcrm-web
+      - traefik.http.middlewares.nbcrm-adminer-auth.basicauth.users=${ADMINER_BASIC_AUTH:-nbadmin:$$2y$$05$$LOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKEDLOCKED}
       - traefik.http.services.nbcrm-web.loadbalancer.server.port=80
+
+  adminer:
+    image: adminer:latest
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    expose:
+      - "8080"
 
   osrm:
     image: osrm/osrm-backend:latest

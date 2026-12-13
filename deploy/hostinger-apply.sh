@@ -194,6 +194,7 @@ compose up -d --force-recreate frontend
 compose up -d --force-recreate livekit
 compose up -d minio livekit-egress
 compose up -d ntfy
+compose up -d adminer
 
 echo "==> Bounce Traefik so ACME picks up new domain labels (data volumes untouched)"
 docker restart traefik-traefik-1 2>/dev/null || docker restart traefik 2>/dev/null || true

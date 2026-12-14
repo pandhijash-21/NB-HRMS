@@ -326,6 +326,11 @@ visitorRouter.post(
     if (!leadId) return res.status(400).json(fail('leadId is required'));
     if (!toCpId) return res.status(400).json(fail('toCpId is required'));
     const user = (req as any).user;
+    const { hubAdminsService } = await import('../hub/hub-admins.service');
+    const allowed = await hubAdminsService.isCpAdmin(user);
+    if (!allowed) {
+      return res.status(403).json(fail('Only CP Admin can transfer CP leads.'));
+    }
     const result = await visitorService.transferCustomerToCp(
       leadId,
       {

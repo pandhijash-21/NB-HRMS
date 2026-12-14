@@ -322,4 +322,47 @@ export const hubAdminsService = {
 
     return this.list();
   },
+
+  /**
+   * True if the authenticated user is a System/Company Admin OR an active
+   * NB Hub Admin with the 'CP' profile granted in app2_hub_admins.
+   */
+  async isCpAdmin(authUser: any): Promise<boolean> {
+    if (!authUser) return false;
+    const role = String(
+      authUser?.roleName ||
+        authUser?.role?.name ||
+        (typeof authUser?.role === 'string' ? authUser.role : ''),
+    ).toUpperCase();
+    const compact = role.replace(/[\s_-]+/g, '');
+    if (
+      compact === 'SUPERADMIN' ||
+      compact === 'ADMIN' ||
+      compact === 'SYSTEMADMIN' ||
+      compact === 'ITADMIN' ||
+      compact === 'COMPANYADMIN'
+    ) {
+      return true;
+    }
+
+    const orClauses: any[] = [];
+    if (authUser?.id) orClauses.push({ userId: String(authUser.id) });
+    if (authUser?.employeeCode) orClauses.push({ employeeCode: String(authUser.employeeCode).trim() });
+    if (authUser?.email) orClauses.push({ email: String(authUser.email).trim().toLowerCase() });
+    if (authUser?.employeeId != null && Number.isFinite(Number(authUser.employeeId))) {
+      const emp = await prisma.employeeGeneralInfo.findUnique({
+        where: { employeeId: Number(authUser.employeeId) },
+        select: { employeeCode: true },
+      });
+      if (emp?.employeeCode) orClauses.push({ employeeCode: emp.employeeCode });
+    }
+    if (orClauses.length === 0) return false;
+
+    const row = await prisma.app2HubAdmin.findFirst({
+      where: { isActive: true, OR: orClauses },
+    });
+    if (!row) return false;
+    const profiles = normalizeProfiles(row.profiles);
+    return profiles.includes('CP');
+  },
 };

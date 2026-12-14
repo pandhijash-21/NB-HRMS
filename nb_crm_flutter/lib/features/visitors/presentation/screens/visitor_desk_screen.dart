@@ -775,10 +775,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         _assignedToEmployee = assignedEmp;
         _currentlyHandledByEmployee = assignedEmp;
         _selectedHost = assignedEmp;
-      } else if (p.lastHostId != null) {
-        final match = _employees.where((e) => e.employeeId == p.lastHostId);
-        if (match.isNotEmpty) {
-          _selectedHost = match.first;
+      } else {
+        final toMeetEmp = _findEmployeeById(p.assignedToEmployeeId ?? p.lastHostId);
+        if (toMeetEmp != null) {
+          _selectedHost = toMeetEmp;
+          _assignedToEmployee = toMeetEmp;
+          _currentlyHandledByEmployee = toMeetEmp;
         }
       }
       if (p.crmLeadHubPartnerId != null) {
@@ -812,16 +814,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       return;
     }
     if (!_formKey.currentState!.validate()) return;
-    EmployeeNameOption? effectiveHost = _selectedHost;
-    if (_isChannelPartner) {
-      effectiveHost = _currentlyHandledByEmployee ?? _assignedToEmployee;
-      if (_assignedToEmployee?.employeeId == null || _currentlyHandledByEmployee?.employeeId == null) {
-        _showToast('Please select both Assigned To and Currently Handled By staff', isError: true);
-        return;
-      }
-    } else if (effectiveHost == null || effectiveHost.employeeId == null) {
+    EmployeeNameOption? toMeetEmp = _assignedToEmployee ?? _selectedHost;
+    EmployeeNameOption? availableEmp = _currentlyHandledByEmployee ?? toMeetEmp;
+    if (toMeetEmp == null || toMeetEmp.employeeId == null) {
       _showToast('Please select a Host Employee (To meet)', isError: true);
       return;
+    }
+    if (availableEmp == null || availableEmp.employeeId == null) {
+      availableEmp = toMeetEmp;
     }
 
     if (_needsCompanyClient) {
@@ -845,16 +845,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         if (_clientPhoneCtrl.text.trim().isNotEmpty) 'clientPhone': _clientPhoneCtrl.text.trim(),
         'visitorType': _selectedVisitorType,
         'purpose': _selectedPurpose,
-        'hostEmployeeId': effectiveHost!.employeeId,
+        'hostEmployeeId': toMeetEmp.employeeId,
+        'assignedToEmployeeId': toMeetEmp.employeeId,
+        'assignedToName': toMeetEmp.fullName,
+        'currentlyHandledById': availableEmp.employeeId,
+        'currentlyHandledByName': availableEmp.fullName,
         'buildingId': _selectedBuilding?.id,
         'buildingName': _selectedBuilding?.name,
         'checkInNow': true,
         'membersCount': 1,
         if (_isChannelPartner) ...{
-          'assignedToEmployeeId': _assignedToEmployee?.employeeId,
-          'assignedToName': _assignedToEmployee?.fullName,
-          'currentlyHandledById': _currentlyHandledByEmployee?.employeeId,
-          'currentlyHandledByName': _currentlyHandledByEmployee?.fullName,
           'hubPartnerId': _selectedChannelPartner?.id ?? _returningProfile?.hubPartnerId,
           'isNewCp': _isNewCp || isNewCpWalkIn || _selectedVisitorType.toUpperCase() == 'VISITOR_CP',
         },
@@ -2097,85 +2097,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    Text(
-                      'ASSIGNED TO *',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
-                    ),
-                    const SizedBox(height: 6),
-                    NbSearchableDropdown<EmployeeNameOption>(
-                      key: ValueKey('cp-assigned-${_assignedToEmployee?.employeeId ?? "none"}'),
-                      items: _employees,
-                      value: _assignedToEmployee,
-                      hint: 'Assigned staff member...',
-                      prefixIcon: Icons.assignment_ind_outlined,
-                      dropdownColor: p.card,
-                      itemLabel: (e) => e.fullName,
-                      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
-                      onChanged: (val) {
-                        setState(() {
-                          final prevAssignedId = _assignedToEmployee?.employeeId;
-                          _assignedToEmployee = val;
-                          if (_currentlyHandledByEmployee == null ||
-                              _currentlyHandledByEmployee?.employeeId == prevAssignedId) {
-                            _currentlyHandledByEmployee = val;
-                          }
-                          _selectedHost = _currentlyHandledByEmployee ?? val;
-                        });
-                      },
-                      decoration: _inputDecoration(
-                        p,
-                        hint: 'Assigned staff member...',
-                        prefixIcon: Icons.assignment_ind_outlined,
-                      ).copyWith(
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: _assignedToEmployee != null ? p.gold : p.border),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'CURRENTLY HANDLED BY *',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
-                    ),
-                    const SizedBox(height: 6),
-                    NbSearchableDropdown<EmployeeNameOption>(
-                      key: ValueKey('cp-handled-${_currentlyHandledByEmployee?.employeeId ?? "none"}'),
-                      items: _employees,
-                      value: _currentlyHandledByEmployee,
-                      hint: 'Currently handled by available staff...',
-                      prefixIcon: Icons.support_agent_rounded,
-                      dropdownColor: p.card,
-                      itemLabel: (e) => e.fullName,
-                      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
-                      onChanged: (val) {
-                        setState(() {
-                          _currentlyHandledByEmployee = val;
-                          _selectedHost = val ?? _assignedToEmployee;
-                        });
-                      },
-                      decoration: _inputDecoration(
-                        p,
-                        hint: 'Currently handled by available staff...',
-                        prefixIcon: Icons.support_agent_rounded,
-                      ).copyWith(
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: _currentlyHandledByEmployee != null ? p.gold : p.border),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ] else ...[
-                    // Host Employee Picker
-                    Text(
-                      'TO MEET (HOST EMPLOYEE) *',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
-                    ),
-                    const SizedBox(height: 6),
-                    _buildHostEmployeeSelector(p),
-                    const SizedBox(height: 8),
                   ],
+                  _buildToMeetAndAvailableSelectors(p),
+                  const SizedBox(height: 8),
 
                   if (_needsCompanyClient) ...[
                     Text('COMPANY NAME *', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
@@ -2284,28 +2208,132 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     );
   }
 
-  Widget _buildHostEmployeeSelector(_VmsPalette p) {
-    return NbSearchableDropdown<EmployeeNameOption>(
-      items: _employees,
-      value: _selectedHost,
-      hint: 'Tap to choose Host Employee...',
-      prefixIcon: Icons.badge_outlined,
-      dropdownColor: p.card,
-      itemLabel: (e) => e.fullName,
-      itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
-      onChanged: (val) {
-        setState(() => _selectedHost = val);
-      },
-      decoration: _inputDecoration(
-        p,
-        hint: 'Tap to choose Host Employee...',
-        prefixIcon: Icons.badge_outlined,
-      ).copyWith(
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: _selectedHost != null ? p.gold : p.border),
+  Widget _buildToMeetAndAvailableSelectors(_VmsPalette p) {
+    final toMeetEmp = _assignedToEmployee ?? _selectedHost;
+    final bool isRevisitLocked = _returningProfile != null &&
+        (_returningProfile!.totalVisits > 0 || _returningProfile!.crmLeadId != null) &&
+        toMeetEmp != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'TO MEET (PRIMARY SALES) *',
+              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+            ),
+            if (isRevisitLocked) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.lock_outline_rounded, size: 13, color: p.gold),
+              const SizedBox(width: 4),
+              Text(
+                'Locked on revisit',
+                style: GoogleFonts.inter(fontSize: 10.5, color: p.textMuted),
+              ),
+            ],
+          ],
         ),
-      ),
+        const SizedBox(height: 6),
+        if (isRevisitLocked)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.gold.withValues(alpha: 0.6)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.badge_outlined, size: 18, color: p.gold),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        toMeetEmp.fullName,
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${toMeetEmp.designationName ?? "Employee"} • #${toMeetEmp.employeeCode ?? toMeetEmp.employeeId} (Only CP Admin can transfer)',
+                        style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.lock_rounded, size: 16, color: p.textMuted),
+              ],
+            ),
+          )
+        else
+          NbSearchableDropdown<EmployeeNameOption>(
+            key: ValueKey('to-meet-${toMeetEmp?.employeeId ?? "none"}'),
+            items: _employees,
+            value: toMeetEmp,
+            hint: 'Tap to choose To Meet...',
+            prefixIcon: Icons.badge_outlined,
+            dropdownColor: p.card,
+            itemLabel: (e) => e.fullName,
+            itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+            onChanged: (val) {
+              setState(() {
+                final prevId = (_assignedToEmployee ?? _selectedHost)?.employeeId;
+                _selectedHost = val;
+                _assignedToEmployee = val;
+                if (_currentlyHandledByEmployee == null ||
+                    _currentlyHandledByEmployee?.employeeId == prevId) {
+                  _currentlyHandledByEmployee = val;
+                }
+              });
+            },
+            decoration: _inputDecoration(
+              p,
+              hint: 'Tap to choose To Meet...',
+              prefixIcon: Icons.badge_outlined,
+            ).copyWith(
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: toMeetEmp != null ? p.gold : p.border),
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Text(
+          'AVAILABLE SALES PERSON (HANDLED BY) *',
+          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+        ),
+        const SizedBox(height: 6),
+        NbSearchableDropdown<EmployeeNameOption>(
+          key: ValueKey('available-sales-${_currentlyHandledByEmployee?.employeeId ?? "none"}'),
+          items: _employees,
+          value: _currentlyHandledByEmployee ?? toMeetEmp,
+          hint: 'Auto-filled from To Meet (change if unavailable)...',
+          prefixIcon: Icons.support_agent_rounded,
+          dropdownColor: p.card,
+          itemLabel: (e) => e.fullName,
+          itemSubtitle: (e) => '${e.designationName ?? "Employee"} • #${e.employeeCode ?? e.employeeId}',
+          onChanged: (val) {
+            setState(() => _currentlyHandledByEmployee = val);
+          },
+          decoration: _inputDecoration(
+            p,
+            hint: 'Auto-filled from To Meet (change if unavailable)...',
+            prefixIcon: Icons.support_agent_rounded,
+          ).copyWith(
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(
+                color: (_currentlyHandledByEmployee ?? toMeetEmp) != null ? p.gold : p.border,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

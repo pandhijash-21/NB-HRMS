@@ -698,6 +698,11 @@ export const crmController = {
     try {
       const id = String(req.params.id);
       const authUser = (req as any).user;
+      const { hubAdminsService } = await import('../hub/hub-admins.service');
+      const allowed = await hubAdminsService.isCpAdmin(authUser);
+      if (!allowed) {
+        return res.status(403).json(fail('Only CP Admin can transfer CP leads.'));
+      }
       const result = await crmService.transferLeadToCp(id, req.body, {
         userId: authUser?.id,
         employeeId: authUser?.employeeId,

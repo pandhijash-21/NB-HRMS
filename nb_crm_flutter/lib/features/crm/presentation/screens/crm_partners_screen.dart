@@ -3130,8 +3130,11 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
                 // 3. Role & Status Badges
                 Expanded(
-                  flex: 2,
-                  child: Row(
+                  flex: 3,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -3148,8 +3151,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      if (partner.isNewCp) ...[
+                      if (partner.isNewCp)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
@@ -3168,8 +3170,6 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                      ],
                       InkWell(
                         onTap: () => _openCommissionDialog(partner),
                         borderRadius: BorderRadius.circular(6),
@@ -3192,7 +3192,6 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(

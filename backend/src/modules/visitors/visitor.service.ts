@@ -238,6 +238,7 @@ export const visitorService = {
     email?: string | null;
     companyName?: string | null;
     assignedToId: number;
+    handledById?: number | null;
     hubPartnerId?: string | null;
     channelPartnerName?: string | null;
     crmLeadId?: string | null;
@@ -254,6 +255,20 @@ export const visitorService = {
     });
     if (!emp) return null;
     const salesRepName = emp.generalInfo?.fullName || `Employee #${emp.id}`;
+
+    const effectiveHandledId = params.handledById ?? emp.id;
+    const handledEmp =
+      effectiveHandledId !== emp.id
+        ? await prisma.employee.findUnique({
+            where: { id: effectiveHandledId },
+            include: { generalInfo: { select: { fullName: true } } },
+          })
+        : emp;
+    const handledById = handledEmp?.id ?? emp.id;
+    const handledByName = handledEmp?.generalInfo?.fullName || salesRepName;
+    const handledRemark = `Handled by ${handledByName}`;
+    const userRemark = params.remarks?.trim() || '';
+    const checkInRemark = userRemark ? `${userRemark} | ${handledRemark}` : handledRemark;
 
     let existing = params.crmLeadId
       ? await prisma.crmLead.findUnique({ where: { id: params.crmLeadId } })
@@ -278,9 +293,9 @@ export const visitorService = {
       previousVisits.push({
         visitNumber: visitNum,
         visitedAt: now.toISOString(),
-        salesRepId: emp.id,
-        salesRepName,
-        remarks: params.remarks?.trim() || null,
+        salesRepId: handledById,
+        salesRepName: handledByName,
+        remarks: checkInRemark,
       });
 
       const shouldAssignCpDirectly = Boolean(cpId && !existing.hubPartnerId);
@@ -291,13 +306,18 @@ export const visitorService = {
           existing.hubPartnerId !== cpId,
       );
 
+      const prevRemark = typeof custom.remarks === 'string' ? custom.remarks.trim() : '';
+      const mergedLeadRemarks = prevRemark
+        ? (prevRemark.toLowerCase().includes(handledRemark.toLowerCase()) ? prevRemark : `${prevRemark} | ${checkInRemark}`)
+        : checkInRemark;
+
       await prisma.crmLead.update({
         where: { id: existing.id },
         data: {
           status: 'SITE_VISIT_DONE',
           visitedAt: now,
           scheduledVisitAt: existing.scheduledVisitAt || now,
-          assignedToId: emp.id,
+          assignedToId: existing.assignedToId ?? emp.id,
           ...(shouldAssignCpDirectly
             ? {
                 hubPartnerId: cpId,
@@ -309,6 +329,9 @@ export const visitorService = {
             ...custom,
             siteVisitCount: visitNum,
             siteVisits: previousVisits,
+            currentlyHandledById: handledById,
+            currentlyHandledByName: handledByName,
+            remarks: mergedLeadRemarks,
             ...(params.email && !custom.email ? { email: params.email } : {}),
             ...(params.companyName && !custom.companyName ? { companyName: params.companyName } : {}),
             ...(shouldAssignCpDirectly ? { hub_partner_id: cpId, channel_partner: cpName } : {}),
@@ -322,8 +345,8 @@ export const visitorService = {
           scheduledDate: now,
           scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
           status: 'COMPLETED',
-          remarks: `Visitor Desk check-in (#${visitNum}). Assigned to ${salesRepName}.${params.remarks ? ` Notes: ${params.remarks}` : ''}`,
-          assignedToId: emp.id,
+          remarks: `Visitor Desk check-in (#${visitNum}). ${handledRemark}. Assigned to ${salesRepName}.${userRemark ? ` Notes: ${userRemark}` : ''}`,
+          assignedToId: handledById,
           createdById: params.receptionistId || null,
         },
       });
@@ -370,15 +393,18 @@ export const visitorService = {
           siteVisitCount: 1,
           lastVisitWording: 'once',
           lastVisitOrdinal: '1st',
+          currentlyHandledById: handledById,
+          currentlyHandledByName: handledByName,
+          remarks: checkInRemark,
           siteVisits: [
             {
               visitNumber: 1,
               wording: 'once',
               ordinal: '1st',
               visitedAt: now.toISOString(),
-              salesRepId: emp.id,
-              salesRepName,
-              remarks: params.remarks?.trim() || null,
+              salesRepId: handledById,
+              salesRepName: handledByName,
+              remarks: checkInRemark,
             },
           ],
           ...(params.email ? { email: params.email } : {}),
@@ -394,8 +420,8 @@ export const visitorService = {
         scheduledDate: now,
         scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
         status: 'COMPLETED',
-        remarks: `Visitor Desk check-in (1st visit)${cpName ? ` via CP ${cpName}` : ''}. Assigned to ${salesRepName}.${params.remarks ? ` Notes: ${params.remarks}` : ''}`,
-        assignedToId: emp.id,
+        remarks: `Visitor Desk check-in (1st visit)${cpName ? ` via CP ${cpName}` : ''}. ${handledRemark}. Assigned to ${salesRepName}.${userRemark ? ` Notes: ${userRemark}` : ''}`,
+        assignedToId: handledById,
         createdById: params.receptionistId || null,
       },
     });
@@ -419,6 +445,7 @@ export const visitorService = {
     companyName?: string | null;
     cpName: string;
     assignedToId: number;
+    handledById?: number | null;
     remarks?: string | null;
     receptionistId?: string | null;
   }): Promise<string | null> {
@@ -431,6 +458,19 @@ export const visitorService = {
     });
     if (!emp) return null;
     const salesRepName = emp.generalInfo?.fullName || `Employee #${emp.id}`;
+    const effectiveHandledId = params.handledById ?? emp.id;
+    const handledEmp =
+      effectiveHandledId !== emp.id
+        ? await prisma.employee.findUnique({
+            where: { id: effectiveHandledId },
+            include: { generalInfo: { select: { fullName: true } } },
+          })
+        : emp;
+    const handledById = handledEmp?.id ?? emp.id;
+    const handledByName = handledEmp?.generalInfo?.fullName || salesRepName;
+    const handledRemark = `Handled by ${handledByName}`;
+    const userRemark = params.remarks?.trim() || '';
+    const checkInRemark = userRemark ? `${userRemark} | ${handledRemark}` : handledRemark;
 
     let duplicateOf: { id: string; name: string | null; phone: string } | null = null;
     if (phone10.length >= 10) {
@@ -481,15 +521,18 @@ export const visitorService = {
           siteVisitCount: 1,
           lastVisitWording: 'once',
           lastVisitOrdinal: '1st',
+          currentlyHandledById: handledById,
+          currentlyHandledByName: handledByName,
+          remarks: checkInRemark,
           siteVisits: [
             {
               visitNumber: 1,
               wording: 'once',
               ordinal: '1st',
               visitedAt: now.toISOString(),
-              salesRepId: emp.id,
-              salesRepName,
-              remarks: params.remarks?.trim() || null,
+              salesRepId: handledById,
+              salesRepName: handledByName,
+              remarks: checkInRemark,
             },
           ],
           ...(params.email ? { email: params.email } : {}),
@@ -504,8 +547,8 @@ export const visitorService = {
         scheduledDate: now,
         scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
         status: 'COMPLETED',
-        remarks: `Visitor CP check-in (${params.cpName})${isDuplicate ? ' [DUPLICATE DETECTED]' : ''}. Assigned to ${salesRepName}.${params.remarks ? ` Notes: ${params.remarks}` : ''}`,
-        assignedToId: emp.id,
+        remarks: `Visitor CP check-in (${params.cpName})${isDuplicate ? ' [DUPLICATE DETECTED]' : ''}. ${handledRemark}. Assigned to ${salesRepName}.${userRemark ? ` Notes: ${userRemark}` : ''}`,
+        assignedToId: handledById,
         createdById: params.receptionistId || null,
       },
     });
@@ -625,6 +668,7 @@ export const visitorService = {
           email: input.email,
           companyName: input.companyName,
           assignedToId: leadAssigneeId,
+          handledById: handledById ?? leadAssigneeId,
           hubPartnerId: wf.syncsLeadToHub ? effectiveCustomerCpId : null,
           channelPartnerName: wf.syncsLeadToHub ? effectiveCustomerCpName : null,
           crmLeadId: linkedCrmLeadId,
@@ -643,6 +687,7 @@ export const visitorService = {
         companyName: input.companyName,
         cpName: resolvedCpName,
         assignedToId: leadAssigneeId,
+        handledById: handledById ?? leadAssigneeId,
         remarks: input.remarks,
         receptionistId,
       });
@@ -1249,11 +1294,11 @@ export const visitorService = {
       visitorType: recent?.visitorType || 'CLIENT',
       totalVisits,
       lastVisitDate: recent?.checkInTime ?? crmLead?.visitedAt ?? null,
-      lastHostId: recent?.hostEmployeeId ?? crmLead?.assignedToId ?? null,
+      lastHostId: crmLead?.assignedToId ?? recent?.hostEmployeeId ?? null,
       isChannelPartner: recent?.visitorType === 'CHANNEL_PARTNER',
       isVisitorCp: recent?.visitorType === 'VISITOR_CP',
       hubPartnerId: recent?.hubPartnerId ?? null,
-      assignedToEmployeeId: recent?.assignedToEmployeeId ?? null,
+      assignedToEmployeeId: crmLead?.assignedToId ?? recent?.assignedToEmployeeId ?? null,
       assignedToName: recent?.assignedToName ?? null,
       isNewCp: recent?.isNewCp === true,
       referredByCpId: recent?.referredByCpId ?? null,

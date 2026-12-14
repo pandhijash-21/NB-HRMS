@@ -1322,6 +1322,10 @@ export const visitorService = {
     if (subOrganization) whereBase.subOrganization = subOrganization;
     if (buildingId) whereBase.buildingId = buildingId;
 
+    const courierWhere: any = { status: 'PENDING' };
+    if (subOrganization) courierWhere.subOrganization = subOrganization;
+    if (buildingId) courierWhere.buildingId = buildingId;
+
     const [inBuilding, expectedToday, checkedOutToday, totalToday, couriersPending] = await Promise.all([
       (prisma as any).visitorLog.count({
         where: { ...whereBase, status: 'CHECKED_IN' },
@@ -1348,7 +1352,7 @@ export const visitorService = {
         },
       }),
       (prisma as any).courierLog.count({
-        where: { ...whereBase, status: 'PENDING' },
+        where: courierWhere,
       }),
     ]);
 

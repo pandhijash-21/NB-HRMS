@@ -70,7 +70,7 @@ async function resolveEmployee(ref: { employeeId?: number | null; name?: string 
 }
 
 function scopeWhere(actor: DiaryActor) {
-  if (actor.viewAll || actor.manage) return {};
+  if (actor.viewAll || actor.manage) return { isSubmitted: true };
   const empId = actor.employeeId != null ? Number(actor.employeeId) : null;
   const ors: any[] = [];
   if (empId != null && Number.isFinite(empId)) {
@@ -79,7 +79,7 @@ function scopeWhere(actor: DiaryActor) {
   }
   if (actor.userId) ors.push({ createdByUserId: actor.userId });
   if (!ors.length) return { id: '__none__' };
-  return { OR: ors };
+  return { AND: [{ deletedByOwnerAt: null }, { OR: ors }] };
 }
 
 async function writeAudit(opts: {
@@ -354,12 +354,18 @@ export const businessDiaryService = {
     const serialNo = await nextSerialNo();
     const sourceRaw = String(input.source || 'MANUAL').toUpperCase();
     const source = sourceRaw === 'IMPORT' || sourceRaw === 'VISITOR' ? sourceRaw : 'MANUAL';
+    const isSubmitted =
+      actor.manage || actor.viewAll
+        ? input.isSubmitted !== false
+        : input.isSubmitted === true;
     const entry = await asPrisma().businessDiaryEntry.create({
       data: {
         ...data,
         serialNo,
         source,
-        status: 'OPEN',
+        status: isSubmitted ? 'SUBMITTED' : 'SAVED',
+        isSubmitted,
+        submittedAt: isSubmitted ? new Date() : null,
         createdByUserId: actor.userId || null,
         createdByEmployeeId: actor.employeeId != null ? Number(actor.employeeId) : null,
         year: data.year ?? new Date().getFullYear(),
@@ -392,6 +398,11 @@ export const businessDiaryService = {
       data.assignedToEmployeeId = emp.employeeId;
       data.assignedToName = emp.name;
     }
+    if (input.isSubmitted === true && !existing.isSubmitted) {
+      data.isSubmitted = true;
+      data.submittedAt = new Date();
+      data.status = 'SUBMITTED';
+    }
     data.updatedByUserId = actor.userId || null;
     const updated = await asPrisma().businessDiaryEntry.update({ where: { id }, data });
     await writeAudit({ entryId: id, action: 'UPDATE', actor, before: existing, after: updated });
@@ -401,12 +412,22 @@ export const businessDiaryService = {
   async remove(id: string, actor: DiaryActor) {
     const existing = await asPrisma().businessDiaryEntry.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw Object.assign(new Error('Business Diary entry not found'), { status: 404 });
+    const isAdminOrHr = Boolean(actor.manage || actor.viewAll);
     const isOwner =
       actor.employeeId != null &&
       (existing.assignedToEmployeeId === Number(actor.employeeId) ||
         existing.createdByEmployeeId === Number(actor.employeeId));
-    if (!actor.manage && !actor.viewAll && !isOwner) {
+    if (!isAdminOrHr && !isOwner) {
       throw Object.assign(new Error('Only HR, Admin, or the contact owner can delete Business Diary records'), { status: 403 });
+    }
+    // If owner deletes a submitted contact, remove from owner's account only; keep saved in Admin.
+    if (!isAdminOrHr && existing.isSubmitted) {
+      const updated = await asPrisma().businessDiaryEntry.update({
+        where: { id },
+        data: { deletedByOwnerAt: new Date(), updatedByUserId: actor.userId || null },
+      });
+      await writeAudit({ entryId: id, action: 'OWNER_DELETE', actor, before: existing, after: updated });
+      return { ok: true, preservedForAdmin: true };
     }
     const updated = await asPrisma().businessDiaryEntry.update({
       where: { id },

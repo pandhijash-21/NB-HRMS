@@ -21,6 +21,7 @@ class BusinessDiaryEntry {
     this.visitorLogId,
     this.source,
     this.status,
+    this.isSubmitted = false,
   });
 
   final String id;
@@ -44,6 +45,7 @@ class BusinessDiaryEntry {
   final String? visitorLogId;
   final String? source;
   final String? status;
+  final bool isSubmitted;
 
   factory BusinessDiaryEntry.fromJson(Map<String, dynamic> json) {
     int? asInt(dynamic v) {
@@ -75,6 +77,7 @@ class BusinessDiaryEntry {
       visitorLogId: json['visitorLogId']?.toString() ?? json['visitor_log_id']?.toString(),
       source: json['source']?.toString(),
       status: json['status']?.toString(),
+      isSubmitted: json['isSubmitted'] == true || json['is_submitted'] == true,
     );
   }
 
@@ -161,6 +164,7 @@ class BusinessDiaryVisitorRow {
     this.vehicleNumber,
     this.remarks,
     this.sharedEntryId,
+    this.isTest = false,
   });
 
   final String id;
@@ -187,6 +191,7 @@ class BusinessDiaryVisitorRow {
   final String? vehicleNumber;
   final String? remarks;
   final String? sharedEntryId;
+  final bool isTest;
 
   bool get isCheckedIn => status == 'CHECKED_IN';
   bool get isExpected => status == 'EXPECTED';
@@ -230,6 +235,7 @@ class BusinessDiaryVisitorRow {
       vehicleNumber: json['vehicleNumber']?.toString() ?? json['vehicle_number']?.toString(),
       remarks: json['remarks']?.toString(),
       sharedEntryId: json['sharedEntryId']?.toString(),
+      isTest: json['isTest'] == true || json['is_test'] == true,
     );
   }
 }

@@ -72,6 +72,7 @@ class BusinessDiaryScreen extends StatefulWidget {
 
 class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs;
+  String _activeSection = 'DIARY'; // 'DIARY' | 'VISITORS'
   late final BusinessDiaryRepository _repo;
   late final VisitorRepository _visitorRepo;
 
@@ -109,9 +110,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   @override
   void initState() {
     super.initState();
-    final auth = context.read<AuthBloc>().state;
-    final canManage = Permissions.canManageBusinessDiary(auth.permissions, auth.user?.role);
-    _tabs = TabController(length: canManage ? 3 : 2, vsync: this);
+    _tabs = TabController(length: 2, vsync: this);
     _tabs.addListener(() {
       if (mounted) setState(() {});
     });
@@ -799,15 +798,34 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   @override
   Widget build(BuildContext context) {
     final wide = AppBreakpoints.isDesktop(context);
-    final onVisitorsTab = _canManage && _tabs.index == 2;
+    final onVisitorsTab = _canManage && _activeSection == 'VISITORS';
 
     return Scaffold(
       body: NestedScrollView(
         headerSliverBuilder: (context, _) => [
           SliverAppBar(
             pinned: true,
-            title: Text('Business Diary', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+            title: Text(
+              onVisitorsTab ? 'Visitor Data' : 'Business Diary',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+            ),
             actions: [
+              if (_canManage)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                  child: SegmentedButton<String>(
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: [
+                      const ButtonSegment(value: 'DIARY', label: Text('Business Diary', style: TextStyle(fontSize: 12))),
+                      ButtonSegment(
+                        value: 'VISITORS',
+                        label: Text('Visitor Data ($_vTotal)', style: const TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                    selected: {_activeSection},
+                    onSelectionChanged: (s) => setState(() => _activeSection = s.first),
+                  ),
+                ),
               if (!onVisitorsTab)
                 IconButton(
                   tooltip: 'Download template',
@@ -835,124 +853,157 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                 icon: const Icon(Icons.refresh),
               ),
             ],
-            bottom: TabBar(
-              controller: _tabs,
-              isScrollable: !wide,
-              tabs: [
-                Tab(text: _canManage ? 'Inbox (${_inbox.length})' : 'Inbox'),
-                Tab(text: 'Records ($_total)'),
-                if (_canManage) Tab(text: 'Visitor Data ($_vTotal)'),
-              ],
-            ),
+            bottom: onVisitorsTab
+                ? null
+                : TabBar(
+                    controller: _tabs,
+                    isScrollable: !wide,
+                    tabs: [
+                      Tab(text: _canManage ? 'Inbox (${_inbox.length})' : 'Inbox'),
+                      Tab(text: 'Records ($_total)'),
+                    ],
+                  ),
           ),
         ],
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? Center(child: Text(_error!))
-                : TabBarView(
-                    controller: _tabs,
-                    children: [
-                      _InboxPane(items: _inbox, canManage: _canManage, onShare: _shareVisitor),
-                      _RecordsPane(
+                : onVisitorsTab
+                    ? _VisitorDataPane(
                         wide: wide,
-                        rows: _rows,
-                        searchCtrl: _searchCtrl,
-                        department: _department,
-                        city: _city,
-                        year: _year,
-                        rating: _rating,
-                        officeBranch: _officeBranch,
-                        page: _page,
-                        total: _total,
-                        canManage: _canManage,
-                        onFilter: (d, c, y, r, b) {
+                        loading: _vLoading,
+                        rows: _visitors,
+                        buildings: _buildings,
+                        searchCtrl: _vSearchCtrl,
+                        status: _vStatus,
+                        visitorType: _vType,
+                        buildingId: _vBuildingId,
+                        from: _vFrom,
+                        to: _vTo,
+                        page: _vPage,
+                        total: _vTotal,
+                        onApply: (st, type, bId, from, to) {
                           setState(() {
-                            _department = d;
-                            _city = c;
-                            _year = y;
-                            _rating = r;
-                            _officeBranch = b;
-                            _page = 1;
+                            _vStatus = st;
+                            _vType = type;
+                            _vBuildingId = bId;
+                            _vFrom = from;
+                            _vTo = to;
+                            _vPage = 1;
                           });
-                          _reload();
+                          _reloadVisitors();
                         },
-                        onSearch: () {
-                          setState(() => _page = 1);
-                          _reload();
+                        onReset: () {
+                          _vSearchCtrl.clear();
+                          setState(() {
+                            _vStatus = null;
+                            _vType = null;
+                            _vBuildingId = null;
+                            _vFrom = null;
+                            _vTo = null;
+                            _vPage = 1;
+                          });
+                          _reloadVisitors();
                         },
                         onPage: (p) {
-                          setState(() => _page = p);
-                          _reload();
+                          setState(() => _vPage = p);
+                          _reloadVisitors();
                         },
-                        onOpen: (e) => _openEditor(id: e.id),
-                        onCreate: () => _openEditor(),
-                        onDelete: (e) async {
-                          final ok = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Delete record?'),
-                              content: Text('Delete SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""}?'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-                              ],
+                        onExport: () => _openExportDialog(visitorsMode: true),
+                        onEdit: _editVisitorRow,
+                        onCheckIn: _checkInVisitorRow,
+                        onShare: (v) => _shareVisitor(v.toInboxItem()),
+                        onToggleTest: (v) async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          await context.read<VisitorRepository>().updateVisitor(v.id, {'isTest': !v.isTest});
+                          if (!mounted) return;
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                v.isTest
+                                    ? 'Unmarked "${v.visitorName}" as test entry'
+                                    : 'Marked "${v.visitorName}" as test (excluded from exports)',
+                              ),
                             ),
                           );
-                          if (ok != true) return;
-                          await _repo.delete(e.id);
-                          await _reload();
+                          await _reloadVisitors();
                         },
+                        onOpenDiaryEntry: (entryId) {
+                          setState(() => _activeSection = 'DIARY');
+                          _openEditor(id: entryId);
+                        },
+                      )
+                    : TabBarView(
+                        controller: _tabs,
+                        children: [
+                          _InboxPane(items: _inbox, canManage: _canManage, onShare: _shareVisitor),
+                          _RecordsPane(
+                            wide: wide,
+                            rows: _rows,
+                            searchCtrl: _searchCtrl,
+                            department: _department,
+                            city: _city,
+                            year: _year,
+                            rating: _rating,
+                            officeBranch: _officeBranch,
+                            page: _page,
+                            total: _total,
+                            canManage: _canManage,
+                            onFilter: (d, c, y, r, b) {
+                              setState(() {
+                                _department = d;
+                                _city = c;
+                                _year = y;
+                                _rating = r;
+                                _officeBranch = b;
+                                _page = 1;
+                              });
+                              _reload();
+                            },
+                            onSearch: () {
+                              setState(() => _page = 1);
+                              _reload();
+                            },
+                            onPage: (p) {
+                              setState(() => _page = p);
+                              _reload();
+                            },
+                            onOpen: (e) => _openEditor(id: e.id),
+                            onCreate: () => _openEditor(),
+                            onSubmitToAdmin: (e) async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              await _repo.update(e.id, {'isSubmitted': true});
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                const SnackBar(content: Text('Submitted to Admin!')),
+                              );
+                              await _reload();
+                            },
+                            onDelete: (e) async {
+                              final isEmployeeSubmitted = !_canManage && e.isSubmitted;
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Delete contact?'),
+                                  content: Text(
+                                    isEmployeeSubmitted
+                                        ? 'Remove SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""} from your diary?\n\nSince it was submitted, it will remain saved in Admin.'
+                                        : 'Delete SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""}?',
+                                  ),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                                  ],
+                                ),
+                              );
+                              if (ok != true) return;
+                              await _repo.delete(e.id);
+                              await _reload();
+                            },
+                          ),
+                        ],
                       ),
-                      if (_canManage)
-                        _VisitorDataPane(
-                          wide: wide,
-                          loading: _vLoading,
-                          rows: _visitors,
-                          buildings: _buildings,
-                          searchCtrl: _vSearchCtrl,
-                          status: _vStatus,
-                          visitorType: _vType,
-                          buildingId: _vBuildingId,
-                          from: _vFrom,
-                          to: _vTo,
-                          page: _vPage,
-                          total: _vTotal,
-                          onApply: (st, type, bId, from, to) {
-                            setState(() {
-                              _vStatus = st;
-                              _vType = type;
-                              _vBuildingId = bId;
-                              _vFrom = from;
-                              _vTo = to;
-                              _vPage = 1;
-                            });
-                            _reloadVisitors();
-                          },
-                          onReset: () {
-                            _vSearchCtrl.clear();
-                            setState(() {
-                              _vStatus = null;
-                              _vType = null;
-                              _vBuildingId = null;
-                              _vFrom = null;
-                              _vTo = null;
-                              _vPage = 1;
-                            });
-                            _reloadVisitors();
-                          },
-                          onPage: (p) {
-                            setState(() => _vPage = p);
-                            _reloadVisitors();
-                          },
-                          onExport: () => _openExportDialog(visitorsMode: true),
-                          onEdit: _editVisitorRow,
-                          onCheckIn: _checkInVisitorRow,
-                          onShare: (v) => _shareVisitor(v.toInboxItem()),
-                          onOpenDiaryEntry: (entryId) => _openEditor(id: entryId),
-                        ),
-                    ],
-                  ),
       ),
       floatingActionButton: onVisitorsTab
           ? null
@@ -1026,6 +1077,7 @@ class _RecordsPane extends StatelessWidget {
     required this.onPage,
     required this.onOpen,
     required this.onCreate,
+    this.onSubmitToAdmin,
     this.onDelete,
   });
 
@@ -1045,6 +1097,7 @@ class _RecordsPane extends StatelessWidget {
   final void Function(int page) onPage;
   final void Function(BusinessDiaryEntry) onOpen;
   final VoidCallback onCreate;
+  final Future<void> Function(BusinessDiaryEntry)? onSubmitToAdmin;
   final void Function(BusinessDiaryEntry)? onDelete;
 
   @override
@@ -1143,7 +1196,8 @@ class _RecordsPane extends StatelessWidget {
                             DataColumn(label: Text('Year')),
                             DataColumn(label: Text('Assign')),
                             DataColumn(label: Text('Rating')),
-                            DataColumn(label: Text('')),
+                            DataColumn(label: Text('State')),
+                            DataColumn(label: Text('Actions')),
                           ],
                           rows: [
                             for (final e in rows)
@@ -1158,11 +1212,42 @@ class _RecordsPane extends StatelessWidget {
                                   DataCell(Text(e.assignedToName ?? '—')),
                                   DataCell(Text(e.rating ?? '—')),
                                   DataCell(
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: (e.isSubmitted ? Colors.green : Colors.amber).withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        e.isSubmitted ? 'Submitted' : 'Saved',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: e.isSubmitted ? Colors.green.shade700 : Colors.amber.shade800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
                                     Row(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => onOpen(e)),
+                                        IconButton(
+                                          tooltip: 'Edit contact',
+                                          icon: const Icon(Icons.edit_outlined),
+                                          onPressed: () => onOpen(e),
+                                        ),
+                                        if (!e.isSubmitted && onSubmitToAdmin != null)
+                                          TextButton(
+                                            onPressed: () => onSubmitToAdmin!(e),
+                                            child: const Text('Submit'),
+                                          ),
                                         if (onDelete != null)
-                                          IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete!(e)),
+                                          IconButton(
+                                            tooltip: 'Delete contact',
+                                            icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                                            onPressed: () => onDelete!(e),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -1180,7 +1265,26 @@ class _RecordsPane extends StatelessWidget {
                         final e = rows[i];
                         return Card(
                           child: ListTile(
-                            title: Text('SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? "Entry"}'),
+                            title: Row(
+                              children: [
+                                Expanded(child: Text('SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? "Entry"}')),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: (e.isSubmitted ? Colors.green : Colors.amber).withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    e.isSubmitted ? 'Submitted' : 'Saved',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: e.isSubmitted ? Colors.green.shade700 : Colors.amber.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                             subtitle: Text(
                               [
                                 e.companyName,
@@ -1192,9 +1296,23 @@ class _RecordsPane extends StatelessWidget {
                               ].where((x) => x != null && x.toString().isNotEmpty).join(' · '),
                             ),
                             onTap: () => onOpen(e),
-                            trailing: onDelete == null
-                                ? const Icon(Icons.chevron_right)
-                                : IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete!(e)),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!e.isSubmitted && onSubmitToAdmin != null)
+                                  TextButton(
+                                    onPressed: () => onSubmitToAdmin!(e),
+                                    child: const Text('Submit'),
+                                  ),
+                                if (onDelete != null)
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                                    onPressed: () => onDelete!(e),
+                                  )
+                                else
+                                  const Icon(Icons.chevron_right),
+                              ],
+                            ),
                           ),
                         );
                       },
@@ -1331,7 +1449,7 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
     });
   }
 
-  Future<void> _save() async {
+  Future<void> _save({required bool submitToAdmin}) async {
     setState(() => _saving = true);
     try {
       final payload = {
@@ -1351,6 +1469,7 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
         'rating': _rating,
         'frontImageUrl': _frontUrl,
         'backImageUrl': _backUrl,
+        'isSubmitted': submitToAdmin,
       };
       if (widget.entryId == null) {
         await _repo.create(payload);
@@ -1376,7 +1495,17 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
         appBar: AppBar(
           title: Text(widget.entryId == null ? 'New Business Diary entry' : 'Edit entry'),
           actions: [
-            TextButton(onPressed: _saving ? null : _save, child: _saving ? const Text('Saving…') : const Text('Save')),
+            TextButton(
+              onPressed: _saving ? null : () => _save(submitToAdmin: false),
+              child: _saving ? const Text('Saving…') : const Text('Save'),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton(
+                onPressed: _saving ? null : () => _save(submitToAdmin: true),
+                child: const Text('Submit to Admin'),
+              ),
+            ),
           ],
         ),
         body: _loading
@@ -1511,6 +1640,7 @@ class _VisitorDataPane extends StatefulWidget {
     required this.onEdit,
     required this.onCheckIn,
     required this.onShare,
+    required this.onToggleTest,
     required this.onOpenDiaryEntry,
   });
 
@@ -1533,7 +1663,8 @@ class _VisitorDataPane extends StatefulWidget {
   final Future<void> Function(BusinessDiaryVisitorRow) onEdit;
   final Future<void> Function(BusinessDiaryVisitorRow) onCheckIn;
   final Future<void> Function(BusinessDiaryVisitorRow) onShare;
-  final Future<void> Function(String entryId) onOpenDiaryEntry;
+  final Future<void> Function(BusinessDiaryVisitorRow) onToggleTest;
+  final void Function(String entryId) onOpenDiaryEntry;
 
   @override
   State<_VisitorDataPane> createState() => _VisitorDataPaneState();
@@ -1754,16 +1885,35 @@ class _VisitorDataPaneState extends State<_VisitorDataPane> {
                                       DataCell(Text(v.buildingName ?? '—')),
                                       DataCell(Text(v.hostName ?? '#${v.hostEmployeeId}')),
                                       DataCell(
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: _statusColor(v.status).withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            v.status,
-                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _statusColor(v.status)),
-                                          ),
+                                        Wrap(
+                                          spacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: _statusColor(v.status).withValues(alpha: 0.14),
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                v.status,
+                                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _statusColor(v.status)),
+                                              ),
+                                            ),
+                                            if (v.isTest)
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.redAccent.withValues(alpha: 0.14),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(color: Colors.redAccent.withValues(alpha: 0.45)),
+                                                ),
+                                                child: const Text(
+                                                  'TEST',
+                                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.redAccent),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ),
                                       DataCell(Text(_fmtDateTime(v))),
@@ -1792,6 +1942,13 @@ class _VisitorDataPaneState extends State<_VisitorDataPane> {
                                                 onPressed: () => widget.onOpenDiaryEntry(v.sharedEntryId!),
                                                 child: const Text('In Diary'),
                                               ),
+                                            TextButton(
+                                              onPressed: () => widget.onToggleTest(v),
+                                              style: TextButton.styleFrom(
+                                                foregroundColor: v.isTest ? Colors.green : Colors.redAccent,
+                                              ),
+                                              child: Text(v.isTest ? 'Unmark Test' : 'Mark Test'),
+                                            ),
                                           ],
                                         ),
                                       ),
@@ -1876,6 +2033,13 @@ class _VisitorDataPaneState extends State<_VisitorDataPane> {
                                             onPressed: () => widget.onOpenDiaryEntry(v.sharedEntryId!),
                                             child: const Text('Open in Diary'),
                                           ),
+                                        OutlinedButton(
+                                          onPressed: () => widget.onToggleTest(v),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: v.isTest ? Colors.green : Colors.redAccent,
+                                          ),
+                                          child: Text(v.isTest ? 'Unmark Test' : 'Mark as Test'),
+                                        ),
                                       ],
                                     ),
                                   ],

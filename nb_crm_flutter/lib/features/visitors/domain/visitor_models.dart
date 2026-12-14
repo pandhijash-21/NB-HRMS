@@ -55,6 +55,7 @@ class VisitorLog {
   final String? currentlyHandledByName;
   final String? hubPartnerId;
   final bool isNewCp;
+  final bool isTest;
   final int membersCount;
   final String? memberNames;
   final String? referredByCpId;
@@ -100,6 +101,7 @@ class VisitorLog {
     this.currentlyHandledByName,
     this.hubPartnerId,
     this.isNewCp = false,
+    this.isTest = false,
     this.membersCount = 1,
     this.memberNames,
     this.referredByCpId,
@@ -154,6 +156,7 @@ class VisitorLog {
       currentlyHandledByName: json['currentlyHandledByName']?.toString() ?? json['currently_handled_by_name']?.toString(),
       hubPartnerId: json['hubPartnerId']?.toString() ?? json['hub_partner_id']?.toString(),
       isNewCp: json['isNewCp'] == true || json['is_new_cp'] == true,
+      isTest: json['isTest'] == true || json['is_test'] == true,
       membersCount: (json['membersCount'] ?? json['members_count'] as num?)?.toInt() ?? 1,
       memberNames: json['memberNames']?.toString() ?? json['member_names']?.toString(),
       referredByCpId: json['referredByCpId']?.toString() ?? json['referred_by_cp_id']?.toString(),
@@ -349,6 +352,7 @@ class ReturningVisitorProfile {
   final int? assignedToEmployeeId;
   final String? assignedToName;
   final bool isNewCp;
+  final bool isTest;
   final String? crmLeadId;
   final String? crmLeadName;
   final String? crmLeadStatus;
@@ -377,6 +381,7 @@ class ReturningVisitorProfile {
     this.assignedToEmployeeId,
     this.assignedToName,
     this.isNewCp = false,
+    this.isTest = false,
     this.crmLeadId,
     this.crmLeadName,
     this.crmLeadStatus,

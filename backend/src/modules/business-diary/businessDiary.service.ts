@@ -399,11 +399,15 @@ export const businessDiaryService = {
   },
 
   async remove(id: string, actor: DiaryActor) {
-    if (!actor.manage) {
-      throw Object.assign(new Error('Only reception/admin can delete Business Diary records'), { status: 403 });
-    }
     const existing = await asPrisma().businessDiaryEntry.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw Object.assign(new Error('Business Diary entry not found'), { status: 404 });
+    const isOwner =
+      actor.employeeId != null &&
+      (existing.assignedToEmployeeId === Number(actor.employeeId) ||
+        existing.createdByEmployeeId === Number(actor.employeeId));
+    if (!actor.manage && !actor.viewAll && !isOwner) {
+      throw Object.assign(new Error('Only HR, Admin, or the contact owner can delete Business Diary records'), { status: 403 });
+    }
     const updated = await asPrisma().businessDiaryEntry.update({
       where: { id },
       data: { deletedAt: new Date(), updatedByUserId: actor.userId || null },
@@ -423,6 +427,7 @@ export const businessDiaryService = {
       page?: number;
       pageSize?: number;
       maxPageSize?: number;
+      excludeTest?: boolean;
     },
     actor: DiaryActor,
   ) {
@@ -435,6 +440,9 @@ export const businessDiaryService = {
     const pageSize = Math.min(cap, Math.max(1, Number(query.pageSize) || 25));
 
     const where: any = {};
+    if (query.excludeTest) {
+      where.isTest = false;
+    }
     if (query.status?.trim()) {
       where.status = query.status.trim().toUpperCase();
     }

@@ -391,6 +391,9 @@ export class HubApiService {
       // Self-onboarded CP (no internal staff assigned or onboarded) => marked as New CP
       const isSelfOnboarded = assignedId == null && onboardedId == null;
       const isNewCp = meta ? Boolean(meta.isNewCp || isSelfOnboarded) : isSelfOnboarded;
+      const rawRate = meta?.commissionRate ?? (p as any).commission_rate ?? (p as any).commissionRate ?? null;
+      const commissionRate = rawRate != null && Number.isFinite(Number(rawRate)) ? Number(rawRate) : null;
+      const commissionNotes = meta?.commissionNotes ?? (p as any).commission_notes ?? (p as any).commissionNotes ?? null;
 
       return {
         ...p,
@@ -404,6 +407,10 @@ export class HubApiService {
         onboardedByName: onboardedName,
         is_new_cp: isNewCp,
         isNewCp,
+        commission_rate: commissionRate,
+        commissionRate,
+        commission_notes: commissionNotes,
+        commissionNotes,
       };
     });
   }
@@ -419,6 +426,8 @@ export class HubApiService {
     onboardedByEmployeeId?: number | null;
     onboardedByName?: string | null;
     isNewCp?: boolean;
+    commissionRate?: number | null;
+    commissionNotes?: string | null;
   }) {
     const cleanPhone = last10Digits(input.phone);
     const cleanEmail = input.email?.trim().toLowerCase() || null;
@@ -452,6 +461,15 @@ export class HubApiService {
     if (input.onboardedByEmployeeId !== undefined) data.onboardedByEmployeeId = input.onboardedByEmployeeId;
     if (input.onboardedByName !== undefined) data.onboardedByName = input.onboardedByName;
     if (input.isNewCp !== undefined) data.isNewCp = input.isNewCp;
+    if (input.commissionRate !== undefined) {
+      data.commissionRate =
+        input.commissionRate != null && Number.isFinite(Number(input.commissionRate))
+          ? Number(input.commissionRate)
+          : null;
+    }
+    if (input.commissionNotes !== undefined) {
+      data.commissionNotes = input.commissionNotes?.trim() || null;
+    }
 
     if (existing) {
       return (prisma as any).hubPartnerAssignment.update({
@@ -670,6 +688,16 @@ export class HubApiService {
           remarks: t.remarks,
           transferredAt: new Date(t.transferredAt).toISOString(),
         })),
+        isTransferred:
+          (lead.cpTransfers || []).length > 0 ||
+          (Array.isArray(cf.cpHistory) && cf.cpHistory.length > 0),
+        transferCount: (lead.cpTransfers || []).length,
+        lastTransferredAt: lead.cpTransfers?.[0]?.transferredAt
+          ? new Date(lead.cpTransfers[0].transferredAt).toISOString()
+          : null,
+        transferredFromCpName: lead.cpTransfers?.[0]?.fromCpName || null,
+        isDuplicate: cf.isDuplicate === true,
+        duplicateOfLeadId: cf.duplicateOfLeadId || null,
       };
     };
 

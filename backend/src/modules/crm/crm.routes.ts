@@ -307,6 +307,21 @@ crmRouter.post(
   requireFeatureOrParent(['CRM_LEAD_TRANSFER', 'CRM_PARTNERS'], 'CRM', 'WRITE'),
   crmController.transferLeadToCp,
 );
+crmRouter.post('/leads/:id/mark-unique', generalCrmGuard, async (req, res) => {
+  try {
+    const { crmService } = await import('./crm.service');
+    const user = (req as any).user;
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const updated = await crmService.markLeadUnique(id, {
+      userId: user?.id,
+      employeeId: user?.employeeId != null ? Number(user.employeeId) : undefined,
+      role: user?.roleName || user?.role,
+    });
+    return res.json({ success: true, data: updated });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to mark lead as unique' });
+  }
+});
 crmRouter.patch('/leads/:id/status', generalCrmGuard, crmController.updateLeadStatus);
 crmRouter.patch('/leads/:id', generalCrmGuard, crmController.updateLead);
 crmRouter.get('/leads/:id', generalCrmGuard, crmController.getLeadById);
@@ -333,6 +348,102 @@ crmRouter.patch('/follow-ups/:id/complete', generalCrmGuard, crmController.compl
 // Visitor Check-In Desk
 crmRouter.get('/visitor-lookup', visitorDeskGuard, crmController.visitorLookup);
 crmRouter.post('/visitor-checkin', visitorDeskGuard, crmController.visitorCheckin);
+
+// ── Sales & Deal Commissions ─────────────────────────────────────────────────
+function buildCommissionActor(req: any) {
+  const user = req.user || {};
+  return {
+    userId: user.id,
+    employeeId: user.employeeId != null ? Number(user.employeeId) : undefined,
+    role: user.roleName || user.role,
+    email: user.email,
+    name: user.name || user.fullName,
+    companyAdminGranted: user.companyAdminGranted === true,
+    permissions: user.permissions || {},
+  };
+}
+
+crmRouter.get('/commissions/my', async (req: any, res) => {
+  try {
+    const empId = req.user?.employeeId != null ? Number(req.user.employeeId) : null;
+    if (!empId) return res.status(400).json({ success: false, message: 'No employee profile linked to this account' });
+    const { commissionService } = await import('./commission.service');
+    const data = await commissionService.getMySalesCommissionSummary(empId);
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to load my commissions' });
+  }
+});
+
+crmRouter.get('/commissions/employees', async (req: any, res) => {
+  try {
+    const { commissionService } = await import('./commission.service');
+    const data = await commissionService.listEmployeeSalesCommissions(buildCommissionActor(req));
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return res.status(403).json({ success: false, message: err.message || 'Forbidden' });
+  }
+});
+
+crmRouter.put('/commissions/employees/:employeeId', async (req: any, res) => {
+  try {
+    const empId = Number(req.params.employeeId);
+    if (!Number.isFinite(empId) || empId <= 0) {
+      return res.status(400).json({ success: false, message: 'Valid employeeId is required' });
+    }
+    const { commissionService } = await import('./commission.service');
+    const data = await commissionService.upsertEmployeeSalesCommission(
+      empId,
+      {
+        commissionRate: Number(req.body?.commissionRate ?? req.body?.commission_rate),
+        notes: req.body?.notes,
+      },
+      buildCommissionActor(req),
+    );
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return res.status(403).json({ success: false, message: err.message || 'Failed to update employee commission' });
+  }
+});
+
+crmRouter.get('/commissions/deals', async (req: any, res) => {
+  try {
+    const { commissionService } = await import('./commission.service');
+    const data = await commissionService.listDealCommissions(buildCommissionActor(req), {
+      beneficiaryType: req.query.beneficiaryType as string | undefined,
+      status: req.query.status as string | undefined,
+    });
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, message: err.message || 'Failed to list deal commissions' });
+  }
+});
+
+crmRouter.post('/commissions/deals/:id/decision', async (req: any, res) => {
+  try {
+    const { commissionService } = await import('./commission.service');
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const action = String(req.body?.action || '').toUpperCase();
+    if (action !== 'APPROVE' && action !== 'REJECT') {
+      return res.status(400).json({ success: false, message: 'action must be APPROVE or REJECT' });
+    }
+    const data = await commissionService.approveOrRejectDealCommission(
+      id,
+      {
+        action,
+        dealAmount: req.body?.dealAmount != null ? Number(req.body.dealAmount) : undefined,
+        commissionRate: req.body?.commissionRate != null ? Number(req.body.commissionRate) : undefined,
+        commissionAmount: req.body?.commissionAmount != null ? Number(req.body.commissionAmount) : undefined,
+        rejectionReason: req.body?.rejectionReason,
+        remarks: req.body?.remarks,
+      },
+      buildCommissionActor(req),
+    );
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return res.status(403).json({ success: false, message: err.message || 'Failed to process commission decision' });
+  }
+});
 
 // HRMS Sales Users
 crmRouter.get('/sales-users', generalCrmGuard, crmController.getSalesUsers);

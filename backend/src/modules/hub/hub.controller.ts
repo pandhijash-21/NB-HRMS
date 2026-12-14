@@ -152,6 +152,18 @@ export const hubController = {
 
       const created = await hubApiService.createPartner(req.body);
 
+      const rawCommRate = req.body?.commissionRate ?? req.body?.commission_rate;
+      const commissionRate =
+        rawCommRate != null && String(rawCommRate).trim() !== '' && Number.isFinite(Number(rawCommRate))
+          ? Number(rawCommRate)
+          : undefined;
+      const commissionNotes =
+        req.body?.commissionNotes !== undefined
+          ? String(req.body.commissionNotes || '')
+          : req.body?.commission_notes !== undefined
+            ? String(req.body.commission_notes || '')
+            : undefined;
+
       await hubApiService.upsertPartnerAssignment({
         hubPartnerId: created.id,
         email: created.email,
@@ -164,6 +176,8 @@ export const hubController = {
         onboardedByName: actor.name,
         // Self-onboarded without internal staff => New CP; onboarded by staff => assigned to them
         isNewCp: assignedToEmployeeId == null && actor.employeeId == null,
+        ...(commissionRate !== undefined ? { commissionRate } : {}),
+        ...(commissionNotes !== undefined ? { commissionNotes } : {}),
       });
 
       const [enriched] = await hubApiService.enrichPartnersWithAssignments([created]);
@@ -188,24 +202,46 @@ export const hubController = {
 
       const updated = await hubApiService.updatePartner(id, req.body);
 
-      const rawAssignedId = req.body?.assigned_to_employee_id ?? req.body?.assignedToEmployeeId;
-      if (rawAssignedId !== undefined || req.body?.is_new_cp !== undefined || req.body?.isNewCp !== undefined) {
+      const rawAssignedId = req.body?.assigned_to_employee_id ?? req.body?.assignedToId ?? req.body?.assignedToEmployeeId;
+      const rawCommRate = req.body?.commissionRate ?? req.body?.commission_rate;
+      const hasCommRate = req.body?.commissionRate !== undefined || req.body?.commission_rate !== undefined;
+      const hasCommNotes = req.body?.commissionNotes !== undefined || req.body?.commission_notes !== undefined;
+      if (
+        rawAssignedId !== undefined ||
+        req.body?.is_new_cp !== undefined ||
+        req.body?.isNewCp !== undefined ||
+        hasCommRate ||
+        hasCommNotes
+      ) {
         const assignedToEmployeeId =
-          rawAssignedId != null && Number.isFinite(Number(rawAssignedId)) ? Number(rawAssignedId) : null;
+          rawAssignedId != null && Number.isFinite(Number(rawAssignedId)) ? Number(rawAssignedId) : undefined;
         const assignedToName =
-          assignedToEmployeeId != null
+          assignedToEmployeeId !== undefined
             ? (req.body?.assigned_to_name ?? req.body?.assignedToName ?? (await resolveEmployeeName(assignedToEmployeeId)))
-            : null;
+            : undefined;
         const explicitNewCp = req.body?.is_new_cp ?? req.body?.isNewCp;
+        const commissionRate = hasCommRate
+          ? (rawCommRate != null && String(rawCommRate).trim() !== '' && Number.isFinite(Number(rawCommRate))
+              ? Number(rawCommRate)
+              : null)
+          : undefined;
+        const commissionNotes = hasCommNotes
+          ? String(req.body?.commissionNotes ?? req.body?.commission_notes ?? '')
+          : undefined;
         await hubApiService.upsertPartnerAssignment({
           hubPartnerId: updated.id || id,
           email: updated.email,
           phone: updated.phone,
           companyOrFirmName: updated.company_or_firm_name,
           contactPersonName: updated.contact_person_name,
-          assignedToEmployeeId,
-          assignedToName,
-          isNewCp: typeof explicitNewCp === 'boolean' ? explicitNewCp : assignedToEmployeeId == null,
+          ...(assignedToEmployeeId !== undefined ? { assignedToEmployeeId, assignedToName } : {}),
+          ...(typeof explicitNewCp === 'boolean'
+            ? { isNewCp: explicitNewCp }
+            : assignedToEmployeeId !== undefined
+              ? { isNewCp: assignedToEmployeeId == null }
+              : {}),
+          ...(commissionRate !== undefined ? { commissionRate } : {}),
+          ...(commissionNotes !== undefined ? { commissionNotes } : {}),
         });
       }
 
@@ -214,6 +250,50 @@ export const hubController = {
     } catch (err: any) {
       console.error('[HubController.updatePartner]', err);
       res.status(500).json(fail(err.message || 'Failed to update partner in NB Hub'));
+    }
+  },
+
+  async updatePartnerCommission(req: Request, res: Response) {
+    try {
+      const rawId = req.params.id;
+      const id = (Array.isArray(rawId) ? rawId[0] : rawId || '').toString().trim();
+      if (!id) {
+        return res.status(400).json(fail('Partner ID is required'));
+      }
+      const rawRate = req.body?.commissionRate ?? req.body?.commission_rate;
+      const commissionRate =
+        rawRate != null && String(rawRate).trim() !== '' && Number.isFinite(Number(rawRate))
+          ? Number(rawRate)
+          : null;
+      if (commissionRate != null && (commissionRate < 0 || commissionRate > 100)) {
+        return res.status(400).json(fail('Commission rate must be between 0 and 100'));
+      }
+      const commissionNotes =
+        req.body?.commissionNotes !== undefined
+          ? String(req.body.commissionNotes || '')
+          : req.body?.commission_notes !== undefined
+            ? String(req.body.commission_notes || '')
+            : undefined;
+
+      const saved = await hubApiService.upsertPartnerAssignment({
+        hubPartnerId: id,
+        email: req.body?.email ?? undefined,
+        phone: req.body?.phone ?? undefined,
+        companyOrFirmName: req.body?.companyOrFirmName ?? req.body?.company_or_firm_name ?? undefined,
+        contactPersonName: req.body?.contactPersonName ?? req.body?.contact_person_name ?? undefined,
+        commissionRate,
+        ...(commissionNotes !== undefined ? { commissionNotes } : {}),
+      });
+      res.json(
+        ok({
+          hubPartnerId: saved.hubPartnerId || id,
+          commissionRate: saved.commissionRate != null ? Number(saved.commissionRate) : null,
+          commissionNotes: saved.commissionNotes ?? null,
+        }),
+      );
+    } catch (err: any) {
+      console.error('[HubController.updatePartnerCommission]', err);
+      res.status(500).json(fail(err.message || 'Failed to update partner commission'));
     }
   },
 

@@ -397,6 +397,19 @@ class CrmLead {
 
   bool get isWaitingList => (telecallerId == null && assignedToId == null) || (status == CrmStatus.notStarted && telecallerId == null);
 
+  bool get isDuplicateLead => customFields['isDuplicate'] == true;
+
+  bool get isTransferredLead {
+    final cpHist = customFields['cpHistory'];
+    if (cpHist is List && cpHist.isNotEmpty) return true;
+    final events = customFields['events'];
+    if (events is List) {
+      return events.any((e) =>
+          e is Map && (e['type'] == 'CP_TRANSFERRED' || e['type'] == 'LEAD_TRANSFERRED'));
+    }
+    return false;
+  }
+
   bool get isManual {
     final src = leadSource?.toUpperCase().trim();
     // Ads / Excel / webhook are never "manual" — even if an admin uploaded them

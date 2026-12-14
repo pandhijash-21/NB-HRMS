@@ -15,6 +15,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
 import '../../domain/hub_partner_model.dart';
+import '../widgets/crm_commissions_sheet.dart';
 
 class CrmPartnersScreen extends StatefulWidget {
   const CrmPartnersScreen({super.key});
@@ -452,12 +453,46 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     return 0;
   }
 
+  Set<String> get _allowedHubProfiles {
+    final user = context.read<AuthBloc>().state.user;
+    final empId = user?.employeeId;
+    String empCode = '';
+    if (empId != null) {
+      for (final e in _employees) {
+        if (e.employeeId == empId) {
+          empCode = (e.employeeCode ?? '').trim();
+          break;
+        }
+      }
+    }
+    if (empCode.isNotEmpty) {
+      for (final admin in _hubAdmins) {
+        final code = (admin['employeeCode'] ?? admin['employee_code'] ?? '').toString().trim();
+        if (code == empCode) {
+          final raw = admin['profiles'];
+          if (raw is List && raw.isNotEmpty) {
+            return raw.map((e) => e.toString().toUpperCase()).toSet();
+          }
+        }
+      }
+    }
+    return const {'CP', 'CA', 'MEMBER'};
+  }
+
   List<HubPartner> get _filteredPartners {
+    final allowed = _allowedHubProfiles;
     return _partners.where((p) {
+      final roleUpper = p.role.toUpperCase();
+      final mappedProfile = roleUpper == 'AP' ? 'CA' : roleUpper;
+      if (allowed.isNotEmpty &&
+          (mappedProfile == 'CP' || mappedProfile == 'CA' || mappedProfile == 'MEMBER') &&
+          !allowed.contains(mappedProfile)) {
+        return false;
+      }
       final matchesRole = _selectedRoleFilter == 'ALL' ||
           (_selectedRoleFilter == 'NEW_CP' && p.isNewCp) ||
           (_selectedRoleFilter == 'CP' && p.role == 'CP') ||
-          (_selectedRoleFilter == 'AP' && p.role == 'AP') ||
+          (_selectedRoleFilter == 'AP' && (p.role == 'AP' || p.role == 'CA')) ||
           (_selectedRoleFilter == 'ACTIVE' && p.isActive) ||
           (_selectedRoleFilter == 'INACTIVE' && !p.isActive);
 
@@ -552,6 +587,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final pincodeCtrl = TextEditingController(text: seed?.pincode ?? '');
     final websiteCtrl = TextEditingController(text: seed?.website ?? '');
     final logoUrlCtrl = TextEditingController(text: seed?.companyLogo ?? '');
+    final commissionRateCtrl = TextEditingController(
+      text: seed?.commissionRate != null ? seed!.commissionRate!.toString() : '',
+    );
+    final commissionNotesCtrl = TextEditingController(text: seed?.commissionNotes ?? '');
     final natureChipCtrl = TextEditingController();
     final areasChipCtrl = TextEditingController();
 
@@ -896,6 +935,27 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           ),
                         ],
                         const Divider(height: 28),
+                        sectionTitle('Fixed Commission Terms (CP / DSA / Partner)'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: commissionRateCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                decoration: dense('Commission Rate (%)', hint: 'e.g. 2.0'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: TextFormField(
+                                controller: commissionNotesCtrl,
+                                decoration: dense('Commission Notes / Terms', hint: 'e.g. 2% on net agreement value'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 28),
                         sectionTitle('Statutory & Registration'),
                         Row(
                           children: [
@@ -1075,6 +1135,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             'assignedToName': assignedEmployee?.fullName,
                             'is_new_cp': assignedEmployee == null,
                             'isNewCp': assignedEmployee == null,
+                            'commissionRate': double.tryParse(commissionRateCtrl.text.trim()),
+                            'commission_rate': double.tryParse(commissionRateCtrl.text.trim()),
+                            'commissionNotes': commissionNotesCtrl.text.trim(),
+                            'commission_notes': commissionNotesCtrl.text.trim(),
                             if (logo.isNotEmpty) ...{
                               'company_logo': logo,
                               'companyLogo': logo,
@@ -1125,6 +1189,96 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           },
         );
       },
+    );
+  }
+
+  Future<void> _openCommissionDialog(HubPartner partner) async {
+    final rateCtrl = TextEditingController(
+      text: partner.commissionRate != null ? partner.commissionRate!.toString() : '',
+    );
+    final notesCtrl = TextEditingController(text: partner.commissionNotes ?? '');
+    bool saving = false;
+    String? errorMsg;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Fixed Commission — ${partner.displayName}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: rateCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Commission Rate (%)',
+                    hintText: 'e.g. 2.0',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Commission Terms / Notes',
+                    hintText: 'e.g. 2% on net agreement value',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                if (errorMsg != null) ...[
+                  const SizedBox(height: 8),
+                  Text(errorMsg!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final raw = rateCtrl.text.trim();
+                      final parsed = raw.isEmpty ? null : double.tryParse(raw);
+                      if (raw.isNotEmpty && (parsed == null || parsed < 0 || parsed > 100)) {
+                        setDlg(() => errorMsg = 'Enter a valid rate between 0 and 100.');
+                        return;
+                      }
+                      setDlg(() {
+                        saving = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        await context.read<CrmRepository>().updatePartnerCommission(
+                              partner.id,
+                              commissionRate: parsed,
+                              commissionNotes: notesCtrl.text.trim(),
+                              email: partner.email,
+                              phone: partner.phone,
+                              companyOrFirmName: partner.companyOrFirmName,
+                              contactPersonName: partner.contactPersonName,
+                            );
+                        if (!mounted) return;
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        _loadPartners();
+                      } catch (e) {
+                        setDlg(() {
+                          saving = false;
+                          errorMsg = 'Failed: $e';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Save Commission'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1590,6 +1744,13 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                   _loadHierarchyOnly();
                 }
               },
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.percent_rounded, size: 16),
+              label: Text(isCompact ? 'Comm.' : 'Commissions'),
+              onPressed: () => CrmCommissionsSheet.show(context, initialTab: 1),
+              style: quietOutline(),
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
@@ -2327,12 +2488,31 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (partner.phone != null && partner.phone!.isNotEmpty)
                     Text('Tel: ${partner.phone}', style: const TextStyle(fontSize: 12)),
                   Text(partner.email, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                   if (partner.city != null && partner.city!.isNotEmpty)
                     Text('• ${partner.city}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  InkWell(
+                    onTap: () => _openCommissionDialog(partner),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF0D9488).withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        partner.commissionRate != null
+                            ? 'Comm: ${partner.commissionRate!.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}%'
+                            : '+ Set Commission',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF0D9488)),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -2603,6 +2783,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final isExpanded = _expandedClientIds.contains(clientId);
     final ownership = (client['ownership'] ?? 'CURRENT').toString();
     final isTransferredOut = ownership == 'TRANSFERRED_OUT';
+    final isTransferred = client['isTransferred'] == true ||
+        (client['cpTransferHistory'] is List && (client['cpTransferHistory'] as List).isNotEmpty);
+    final isDuplicate = client['isDuplicate'] == true;
 
     final followUps = (client['followUps'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final updates = (client['updates'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -2621,9 +2804,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         color: isDark ? const Color(0xFF25221E) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isTransferredOut
-              ? const Color(0xFF7C3AED).withValues(alpha: 0.45)
-              : (isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
+          color: isDuplicate
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.65)
+              : (isTransferredOut || isTransferred
+                  ? const Color(0xFF7C3AED).withValues(alpha: 0.55)
+                  : (isDark ? const Color(0xFF3E3830) : Colors.grey.shade200)),
+          width: (isDuplicate || isTransferred || isTransferredOut) ? 1.4 : 1,
         ),
       ),
       child: Column(
@@ -2664,8 +2850,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                             ),
                             _miniMetricPill((client['status'] ?? 'NEW').toString(), const Color(0xFF2563EB)),
+                            if (isDuplicate)
+                              _miniMetricPill('DUPLICATE', const Color(0xFFD97706)),
                             if (isTransferredOut)
-                              _miniMetricPill('TRANSFERRED OUT', const Color(0xFF7C3AED)),
+                              _miniMetricPill('TRANSFERRED OUT', const Color(0xFF7C3AED))
+                            else if (isTransferred)
+                              _miniMetricPill('TRANSFERRED', const Color(0xFF7C3AED)),
                           ],
                         ),
                         const SizedBox(height: 3),
@@ -2874,6 +3064,29 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         ),
                         const SizedBox(width: 6),
                       ],
+                      InkWell(
+                        onTap: () => _openCommissionDialog(partner),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF0D9488).withValues(alpha: 0.35)),
+                          ),
+                          child: Text(
+                            partner.commissionRate != null
+                                ? '${partner.commissionRate!.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}% Comm.'
+                                : '+ Comm.',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0D9488),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(

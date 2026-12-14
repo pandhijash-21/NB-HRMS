@@ -2188,9 +2188,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           _needsCompanyClient && (v == null || v.trim().isEmpty) ? 'Client name required' : null,
                       decoration: _inputDecoration(p, hint: 'Client name', prefixIcon: Icons.handshake_outlined),
                     ),
-                    if (_activeWorkflow.createsLeadOnCheckIn && _activeWorkflow.workflowMode == 'REGISTERED_CP') ...[
+                    if (_isChannelPartner && _needsCompanyClient) ...[
                       const SizedBox(height: 8),
-                      Text('CLIENT PHONE (FOR LEAD & NB HUB SYNC)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      Text(
+                        _activeWorkflow.createsLeadOnCheckIn
+                            ? 'CLIENT PHONE (FOR LEAD & NB HUB SYNC)'
+                            : 'CLIENT PHONE (FOR DUPLICATE CHECK)',
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                      ),
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: _clientPhoneCtrl,
@@ -2553,6 +2558,45 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                               style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: p.amber),
                             ),
                           ),
+                        if (visitor.isTest)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.redAccent.withValues(alpha: 0.5)),
+                            ),
+                            child: Text(
+                              'TEST (EXCLUDED FROM EXPORT)',
+                              style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.redAccent),
+                            ),
+                          ),
+                        InkWell(
+                          onTap: () async {
+                            try {
+                              await _visitorRepo.updateVisitor(visitor.id, {'isTest': !visitor.isTest});
+                              if (!mounted) return;
+                              _showToast(visitor.isTest ? 'Unmarked as test entry' : 'Marked as test entry (excluded from exports)');
+                              await _refreshData(silent: true);
+                            } catch (e) {
+                              if (!mounted) return;
+                              _showToast('Failed: $e', isError: true);
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Text(
+                              visitor.isTest ? 'Unmark Test' : 'Mark Test',
+                              style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w600, color: p.textMuted),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),

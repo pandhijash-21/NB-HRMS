@@ -406,6 +406,116 @@ export const visitorService = {
     return newLead.id;
   },
 
+  /**
+   * For Visitor CP (unregistered CP) check-ins with a customer:
+   * Always creates a new CRM lead, and if an existing lead matches the customer's
+   * phone/name, flags the new lead as a duplicate so it is highlighted in CRM
+   * with an option to mark it unique.
+   */
+  async createVisitorCpLeadWithDuplicateCheck(params: {
+    customerName: string;
+    customerPhone: string;
+    email?: string | null;
+    companyName?: string | null;
+    cpName: string;
+    assignedToId: number;
+    remarks?: string | null;
+    receptionistId?: string | null;
+  }): Promise<string | null> {
+    const cleanDigits = params.customerPhone.replace(/\D/g, '');
+    const phone10 = last10(cleanDigits);
+    const now = new Date();
+    const emp = await prisma.employee.findUnique({
+      where: { id: params.assignedToId },
+      include: { generalInfo: { select: { fullName: true } } },
+    });
+    if (!emp) return null;
+    const salesRepName = emp.generalInfo?.fullName || `Employee #${emp.id}`;
+
+    let duplicateOf: { id: string; name: string | null; phone: string } | null = null;
+    if (phone10.length >= 10) {
+      duplicateOf = await prisma.crmLead.findFirst({
+        where: { isDeleted: false, phone: { contains: phone10 } },
+        select: { id: true, name: true, phone: true },
+        orderBy: { updatedAt: 'desc' },
+      });
+    }
+    if (!duplicateOf && params.customerName.trim().length >= 3) {
+      duplicateOf = await prisma.crmLead.findFirst({
+        where: { isDeleted: false, name: { equals: params.customerName.trim(), mode: 'insensitive' } },
+        select: { id: true, name: true, phone: true },
+        orderBy: { updatedAt: 'desc' },
+      });
+    }
+
+    const defaultCamp = await crmService.ensureDefaultCampaign('PRE_SALES');
+    const isDuplicate = Boolean(duplicateOf);
+    const newLead = await prisma.crmLead.create({
+      data: {
+        campaignId: defaultCamp.id,
+        phone: cleanDigits || params.customerPhone,
+        name: params.customerName.trim(),
+        status: 'SITE_VISIT_DONE',
+        scheduledVisitAt: now,
+        visitedAt: now,
+        assignedToId: emp.id,
+        leadSource: 'Visitor CP',
+        hubPartnerId: null,
+        channelPartnerName: params.cpName,
+        referenceType: 'VISITOR_CP',
+        referenceName: params.cpName,
+        createdById: params.receptionistId || null,
+        customFields: {
+          source: 'Visitor CP',
+          isVisitorCpLead: true,
+          isDuplicate,
+          ...(duplicateOf
+            ? {
+                duplicateOfLeadId: duplicateOf.id,
+                duplicateOfLeadName: duplicateOf.name,
+                duplicateOfPhone: duplicateOf.phone,
+                duplicateReason: `Visitor CP check-in matched existing lead (${duplicateOf.name})`,
+                duplicateMarkedAt: now.toISOString(),
+              }
+            : {}),
+          siteVisitCount: 1,
+          lastVisitWording: 'once',
+          lastVisitOrdinal: '1st',
+          siteVisits: [
+            {
+              visitNumber: 1,
+              wording: 'once',
+              ordinal: '1st',
+              visitedAt: now.toISOString(),
+              salesRepId: emp.id,
+              salesRepName,
+              remarks: params.remarks?.trim() || null,
+            },
+          ],
+          ...(params.email ? { email: params.email } : {}),
+          ...(params.companyName ? { companyName: params.companyName } : {}),
+        },
+      },
+    });
+
+    await prisma.crmFollowUp.create({
+      data: {
+        leadId: newLead.id,
+        scheduledDate: now,
+        scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        status: 'COMPLETED',
+        remarks: `Visitor CP check-in (${params.cpName})${isDuplicate ? ' [DUPLICATE DETECTED]' : ''}. Assigned to ${salesRepName}.${params.remarks ? ` Notes: ${params.remarks}` : ''}`,
+        assignedToId: emp.id,
+        createdById: params.receptionistId || null,
+      },
+    });
+
+    try {
+      emitErpUpdate('crm', 'leads', 'visitor-checkin');
+    } catch (_) {}
+    return newLead.id;
+  },
+
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
     if (!String(input.visitorName || '').trim()) {
       throw new Error('Visitor name is required');
@@ -523,6 +633,19 @@ export const visitorService = {
           allowsCpTransfer: wf.allowsCpTransfer,
         });
       }
+    } else if (checkInNow && isCp && isNewCp && Boolean(input.clientName?.trim())) {
+      const leadAssigneeId = assignedToId ?? handledById ?? effectiveHostId;
+      const customerPhone = normalizeIndianMobile(input.clientPhone) || phone;
+      linkedCrmLeadId = await this.createVisitorCpLeadWithDuplicateCheck({
+        customerName: String(input.clientName || '').trim(),
+        customerPhone,
+        email: input.email,
+        companyName: input.companyName,
+        cpName: resolvedCpName,
+        assignedToId: leadAssigneeId,
+        remarks: input.remarks,
+        receptionistId,
+      });
     }
 
     const membersCount = Math.max(1, Math.min(500, Math.floor(Number(input.membersCount) || 1)));
@@ -1195,7 +1318,7 @@ export const visitorService = {
     const todayStart = startOfKolkataDay(new Date());
     const tomorrowStart = new Date(endOfKolkataDay(todayStart).getTime() + 1);
 
-    const whereBase: any = {};
+    const whereBase: any = { isTest: false };
     if (subOrganization) whereBase.subOrganization = subOrganization;
     if (buildingId) whereBase.buildingId = buildingId;
 
@@ -1829,6 +1952,7 @@ export const visitorService = {
     str('currentlyHandledByName');
     str('hubPartnerId');
     if (patch.isNewCp !== undefined) data.isNewCp = Boolean(patch.isNewCp);
+    if (patch.isTest !== undefined) data.isTest = Boolean(patch.isTest);
     if (patch.membersCount !== undefined) {
       data.membersCount = Math.max(1, Math.min(500, Math.floor(Number(patch.membersCount) || 1)));
     }

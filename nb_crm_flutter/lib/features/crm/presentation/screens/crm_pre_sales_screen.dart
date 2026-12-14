@@ -23,6 +23,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../data/crm_repository.dart';
 import '../../domain/crm_models.dart';
+import '../widgets/crm_commissions_sheet.dart';
 import '../bloc/crm_leads_bloc.dart';
 import '../utils/crm_lead_flow_campaigns.dart';
 import '../widgets/crm_audio_player_dialog.dart';
@@ -393,6 +394,12 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     },
                   ),
                   const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'My Commissions & Approvals',
+                    icon: const Icon(Icons.percent_rounded),
+                    onPressed: () => CrmCommissionsSheet.show(context),
+                  ),
+                  const SizedBox(width: 4),
                   IconButton(
                     tooltip: 'Focus Mode (Full Screen)',
                     icon: const Icon(Icons.fullscreen_rounded),
@@ -2114,21 +2121,42 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                                       lead.customFields['lead_source']?.toString();
 
                                   if (cpName != null && cpName.trim().isNotEmpty) {
-                                    return Tooltip(
-                                      message: 'Channel Partner: $cpName',
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(6),
+                                    return Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        Tooltip(
+                                          message: 'Channel Partner: $cpName',
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              '🤝 CP: $cpName',
+                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFD97706)),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
                                         ),
-                                        child: Text(
-                                          '🤝 CP: $cpName',
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFD97706)),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
+                                        if (lead.isDuplicateLead)
+                                          _buildDuplicateBadgeWithAction(context, lead),
+                                        if (lead.isTransferredLead)
+                                          _buildTransferredBadge(),
+                                      ],
+                                    );
+                                  }
+                                  if (lead.isDuplicateLead || lead.isTransferredLead) {
+                                    return Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        if (lead.isDuplicateLead) _buildDuplicateBadgeWithAction(context, lead),
+                                        if (lead.isTransferredLead) _buildTransferredBadge(),
+                                      ],
                                     );
                                   }
                                   if (refName != null && refName.trim().isNotEmpty) {
@@ -2894,6 +2922,17 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         ],
                       ),
                       const SizedBox(height: 8),
+                      if (lead.isDuplicateLead || lead.isTransferredLead) ...[
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (lead.isDuplicateLead) _buildDuplicateBadgeWithAction(context, lead),
+                            if (lead.isTransferredLead) _buildTransferredBadge(),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                      ],
 
                       // Row 2: Phone number container with 1-Tap Call & WhatsApp
                       Container(
@@ -8336,6 +8375,81 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         ],
       ),
     );
+  }
+
+  Widget _buildTransferredBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF7C3AED).withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF7C3AED).withValues(alpha: 0.45)),
+      ),
+      child: const Text(
+        '⇄ TRANSFERRED',
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF7C3AED)),
+      ),
+    );
+  }
+
+  Widget _buildDuplicateBadgeWithAction(BuildContext context, CrmLead lead) {
+    final dupOf = lead.customFields['duplicateOfLeadName']?.toString();
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Tooltip(
+          message: dupOf != null && dupOf.isNotEmpty
+              ? 'Duplicate of $dupOf (Visitor CP)'
+              : 'Flagged as Duplicate Lead',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.45)),
+            ),
+            child: const Text(
+              '⚠ DUPLICATE',
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFDC2626)),
+            ),
+          ),
+        ),
+        InkWell(
+          onTap: () => _markLeadUnique(context, lead),
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.45)),
+            ),
+            child: const Text(
+              '✓ Mark Unique',
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF059669)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _markLeadUnique(BuildContext context, CrmLead lead) async {
+    try {
+      await context.read<CrmRepository>().markLeadUnique(lead.id);
+      if (!context.mounted) return;
+      context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshRequested());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Marked "${lead.name}" as unique (not duplicate)')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to mark unique: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   void _showDuplicateLeadHistoryModal(

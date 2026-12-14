@@ -30,6 +30,8 @@ class HubPartner {
   final int? onboardedByEmployeeId;
   final String? onboardedByName;
   final bool isNewCp;
+  final double? commissionRate;
+  final String? commissionNotes;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -64,6 +66,8 @@ class HubPartner {
     this.onboardedByEmployeeId,
     this.onboardedByName,
     this.isNewCp = false,
+    this.commissionRate,
+    this.commissionNotes,
     this.createdAt,
     this.updatedAt,
   });
@@ -122,6 +126,10 @@ class HubPartner {
       onboardedByEmployeeId: (json['onboarded_by_employee_id'] ?? json['onboardedByEmployeeId'] as num?)?.toInt(),
       onboardedByName: (json['onboarded_by_name'] ?? json['onboardedByName'])?.toString(),
       isNewCp: json['is_new_cp'] == true || json['isNewCp'] == true,
+      commissionRate: (json['commission_rate'] ?? json['commissionRate']) != null
+          ? double.tryParse((json['commission_rate'] ?? json['commissionRate']).toString())
+          : null,
+      commissionNotes: (json['commission_notes'] ?? json['commissionNotes'])?.toString(),
       createdAt: parseDateTime(json['created_at'] ?? json['createdAt']),
       updatedAt: parseDateTime(json['updated_at'] ?? json['updatedAt']),
     );

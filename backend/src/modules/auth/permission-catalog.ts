@@ -185,6 +185,7 @@ export const MODULES: CatalogModule[] = [
   f('CRM_LEAD_TRANSFER', 'Allow Transfer Leads', 'CRM', 'CRM', 19),
   f('CRM_VIEW_PHONE_NUMBERS', 'Allow See Full Phone Numbers', 'CRM', 'CRM', 20),
   f('CRM_PARTNERS', 'NB Hub Partners', 'CRM', 'CRM', 21),
+  f('CRM_COMMISSION_APPROVE', 'Approve Sales Commissions', 'CRM', 'CRM', 22, 'Optional override allowing non-HR/non-SystemAdmin roles to approve assigned salesperson deal commissions (disabled by default).'),
 
   // FIN CRM (NB Capital) — top-level suite siblings under CRM category
   m('FIN_CRM_PRE_SALES', 'NB Capital · Pre-Sales', 'CRM', 30),

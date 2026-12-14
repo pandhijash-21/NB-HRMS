@@ -47,6 +47,7 @@ hubRouter.post('/', hubController.createPartner);
 // Item operations (fetch by email or username, update by ID, delete by ID)
 hubRouter.get('/:identifier', hubController.getPartnerByIdentifier);
 hubRouter.put('/:id', hubController.updatePartner);
+hubRouter.patch('/:id/commission', hubController.updatePartnerCommission);
 hubRouter.delete('/:id', hubController.deletePartner);
 
 // =============================================================================
@@ -119,6 +120,7 @@ hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
     const profiles = (row.profiles || [])
       .map((p) => String(p || '').trim().toUpperCase())
       .filter((p) => allowed.has(p));
+    const effectiveProfiles = profiles.length ? profiles : ['CP', 'CA', 'MEMBER'];
     res.json({
       success: true,
       data: {
@@ -126,7 +128,13 @@ hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
         employeeCode: row.employeeCode,
         fullName: row.fullName,
         email: row.email,
-        profiles: profiles.length ? profiles : ['CP', 'CA', 'MEMBER'],
+        profiles: effectiveProfiles,
+        uiSections: {
+          showCpSection: effectiveProfiles.includes('CP'),
+          showCaSection: effectiveProfiles.includes('CA'),
+          showMemberSection: effectiveProfiles.includes('MEMBER'),
+          allowedSections: effectiveProfiles,
+        },
       },
     });
   } catch (err: any) {

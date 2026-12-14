@@ -37,9 +37,15 @@ function action(req: Request): PermissionAction {
  * - Any authenticated employee (employeeId) → own-scope only (hard-enforced in service)
  * Inbox / share / import / delete require manage|viewAll (Admin/Reception).
  */
+const HR_DIARY_ROLES = new Set(['HR', 'HR_HEAD', 'HR_ADMIN', 'HR_MANAGER']);
+
 function hasDiaryAdmin(user: any): boolean {
-  const role = String(user?.roleName || user?.role || '');
-  return isAdminRole(role) || hasCompanyAdminPrivileges(user?.roleName || user?.role, user?.companyAdminGranted);
+  const role = String(user?.roleName || user?.role || '').trim().toUpperCase();
+  return (
+    isAdminRole(role) ||
+    HR_DIARY_ROLES.has(role) ||
+    hasCompanyAdminPrivileges(user?.roleName || user?.role, user?.companyAdminGranted)
+  );
 }
 
 function requireDiaryAccess(req: Request, res: Response, next: NextFunction) {
@@ -271,7 +277,10 @@ businessDiaryRouter.get('/visitors', async (req, res) => {
 
 businessDiaryRouter.get('/visitors/export.xlsx', async (req, res) => {
   try {
-    const args = visitorListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 });
+    const args = {
+      ...visitorListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 }),
+      excludeTest: true,
+    };
     const result = await businessDiaryService.listVisitors(args, actorFromReq(req));
     const cols = resolveExportColumns(
       VISITOR_EXPORT_COLUMNS,
@@ -289,7 +298,10 @@ businessDiaryRouter.get('/visitors/export.xlsx', async (req, res) => {
 
 businessDiaryRouter.get('/visitors/export.pdf', async (req, res) => {
   try {
-    const args = visitorListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 });
+    const args = {
+      ...visitorListArgs(req, { page: 1, pageSize: 5000, maxPageSize: 5000 }),
+      excludeTest: true,
+    };
     const result = await businessDiaryService.listVisitors(args, actorFromReq(req));
     const cols = resolveExportColumns(
       VISITOR_EXPORT_COLUMNS,

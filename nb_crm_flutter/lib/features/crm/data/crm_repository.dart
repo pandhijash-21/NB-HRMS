@@ -1539,6 +1539,101 @@ class CrmRepository {
     );
   }
 
+  Future<Map<String, dynamic>> updatePartnerCommission(
+    String partnerId, {
+    double? commissionRate,
+    String? commissionNotes,
+    String? email,
+    String? phone,
+    String? companyOrFirmName,
+    String? contactPersonName,
+  }) async {
+    return _dio.patchEnvelope<Map<String, dynamic>>(
+      'crm/partners/$partnerId/commission',
+      data: {
+        'commissionRate': commissionRate,
+        if (commissionNotes != null) 'commissionNotes': commissionNotes,
+        if (email != null) 'email': email,
+        if (phone != null) 'phone': phone,
+        if (companyOrFirmName != null) 'companyOrFirmName': companyOrFirmName,
+        if (contactPersonName != null) 'contactPersonName': contactPersonName,
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
+  Future<Map<String, dynamic>> getMySalesCommissions() async {
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'crm/commissions/my',
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listEmployeeSalesCommissions() async {
+    return _dio.getEnvelope<List<Map<String, dynamic>>>(
+      'crm/commissions/employees',
+      parse: (raw) {
+        if (raw is! List) return [];
+        return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> updateEmployeeSalesCommission(
+    int employeeId, {
+    required double commissionRate,
+    String? notes,
+  }) async {
+    return _dio.putEnvelope<Map<String, dynamic>>(
+      'crm/commissions/employees/$employeeId',
+      data: {
+        'commissionRate': commissionRate,
+        if (notes != null) 'notes': notes,
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listDealCommissions({
+    String? beneficiaryType,
+    String? status,
+  }) async {
+    return _dio.getEnvelope<List<Map<String, dynamic>>>(
+      'crm/commissions/deals',
+      queryParameters: {
+        if (beneficiaryType != null && beneficiaryType != 'ALL') 'beneficiaryType': beneficiaryType,
+        if (status != null && status != 'ALL') 'status': status,
+      },
+      parse: (raw) {
+        if (raw is! List) return [];
+        return raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> decideDealCommission(
+    String id, {
+    required String action,
+    double? dealAmount,
+    double? commissionRate,
+    double? commissionAmount,
+    String? rejectionReason,
+    String? remarks,
+  }) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'crm/commissions/deals/$id/decision',
+      data: {
+        'action': action,
+        if (dealAmount != null) 'dealAmount': dealAmount,
+        if (commissionRate != null) 'commissionRate': commissionRate,
+        if (commissionAmount != null) 'commissionAmount': commissionAmount,
+        if (rejectionReason != null) 'rejectionReason': rejectionReason,
+        if (remarks != null) 'remarks': remarks,
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+  }
+
   Future<bool> deleteHubPartner(String id) async {
     return _dio.deleteEnvelope<bool>(
       'crm/partners/${Uri.encodeComponent(id)}',
@@ -1546,6 +1641,14 @@ class CrmRepository {
         if (raw is Map && raw['success'] == true) return true;
         return true;
       },
+    );
+  }
+
+  Future<CrmLead> markLeadUnique(String leadId) async {
+    return _dio.postEnvelope<CrmLead>(
+      'crm/leads/$leadId/mark-unique',
+      data: const {},
+      parse: (raw) => CrmLead.fromJson(Map<String, dynamic>.from(raw as Map)),
     );
   }
 

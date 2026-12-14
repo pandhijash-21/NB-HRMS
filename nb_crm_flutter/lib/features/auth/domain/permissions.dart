@@ -871,6 +871,8 @@ class Permissions {
 
   static bool canManageBusinessDiary(PermissionMap? perms, [String? role]) {
     if (isAdmin(role)) return true;
+    final r = (role ?? '').trim().toUpperCase();
+    if (r == 'HR' || r == 'HR_HEAD' || r == 'HR_ADMIN' || r == 'HR_MANAGER') return true;
     return hasFeatureOrParent(perms, 'BUSINESS_DIARY_MANAGE', 'BUSINESS_DIARY', 'WRITE') ||
         hasFeatureOrParent(perms, 'BUSINESS_DIARY_VIEW_ALL', 'BUSINESS_DIARY', 'WRITE') ||
         hasFeatureOrParent(perms, 'DESK_MANAGE', 'VISITOR_DESK', 'WRITE');

@@ -808,7 +808,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
             pinned: true,
             title: Text('Business Diary', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
             actions: [
-              if (_canManage && !onVisitorsTab)
+              if (!onVisitorsTab)
                 IconButton(
                   tooltip: 'Download template',
                   onPressed: () async {
@@ -818,7 +818,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                   },
                   icon: const Icon(Icons.table_view_outlined),
                 ),
-              if (_canManage && !onVisitorsTab)
+              if (!onVisitorsTab)
                 IconButton(
                   tooltip: 'Import Excel',
                   onPressed: _importExcel,
@@ -887,24 +887,22 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                         },
                         onOpen: (e) => _openEditor(id: e.id),
                         onCreate: () => _openEditor(),
-                        onDelete: _canManage
-                            ? (e) async {
-                                final ok = await showDialog<bool>(
-                                  context: context,
-                                  builder: (ctx) => AlertDialog(
-                                    title: const Text('Delete record?'),
-                                    content: Text('Delete SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""}?'),
-                                    actions: [
-                                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-                                    ],
-                                  ),
-                                );
-                                if (ok != true) return;
-                                await _repo.delete(e.id);
-                                await _reload();
-                              }
-                            : null,
+                        onDelete: (e) async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Delete record?'),
+                              content: Text('Delete SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""}?'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (ok != true) return;
+                          await _repo.delete(e.id);
+                          await _reload();
+                        },
                       ),
                       if (_canManage)
                         _VisitorDataPane(

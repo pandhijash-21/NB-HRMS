@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { CrmLeadStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { emitErpUpdate } from '../collaboration/socket';
 import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -1563,7 +1564,18 @@ export const crmService = {
       if (opts.userEmployeeId === cpViewerId) {
         where.AND = [{ OR: [visibilityBlock, cpCond] }];
       } else {
-        where.AND = [visibilityBlock, { NOT: cpCond }];
+        // Always allow leads directly assigned or transferred to this employee,
+        // even if the lead is a CP lead.
+        where.AND = [
+          visibilityBlock,
+          {
+            OR: [
+              { NOT: cpCond },
+              { assignedToId: opts.userEmployeeId },
+              { telecallerId: opts.userEmployeeId },
+            ],
+          },
+        ];
       }
       return;
     }
@@ -4547,6 +4559,9 @@ export const crmService = {
       const agentPhone = '';
 
       if (dto.status === 'BOOKING_CONFIRMED') {
+        import('./commission.service')
+          .then(({ commissionService }) => commissionService.createDealCommissionsForBooking(updated.id))
+          .catch((err) => console.error('[CRM Commission Hook Error - Booking Confirmed]:', err));
         whatsappService
           .triggerEvent('BOOKING_CONFIRMED', updated, { projectName, agentName, agentPhone })
           .catch((err) => console.error('[CRM WhatsApp Hook Error - Booking Confirmed]:', err));
@@ -5854,6 +5869,60 @@ export const crmService = {
       lead: updatedLead,
       transfer: historyEntry,
     };
+  },
+
+  /**
+   * Clear duplicate flag on a lead ("Mark as Unique / Not Duplicate") when
+   * an operator confirms a Visitor CP / duplicate-flagged lead is actually unique.
+   */
+  async markLeadUnique(
+    leadId: string,
+    userContext?: { userId?: string; employeeId?: number; role?: string },
+  ) {
+    const lead = await prisma.crmLead.findUnique({ where: { id: leadId } });
+    if (!lead) throw new Error('Lead not found');
+
+    let actorName = 'Admin / Staff';
+    if (userContext?.employeeId) {
+      const actor = await prisma.employee.findUnique({
+        where: { id: userContext.employeeId },
+        include: { generalInfo: { select: { fullName: true } } },
+      });
+      if (actor?.generalInfo?.fullName) actorName = actor.generalInfo.fullName;
+    }
+
+    const now = new Date();
+    const custom = (lead.customFields as Record<string, any>) || {};
+    const events: any[] = Array.isArray(custom.events) ? [...custom.events] : [];
+    events.push({
+      type: 'MARKED_UNIQUE',
+      by: actorName,
+      timestamp: now.toISOString(),
+    });
+
+    const updated = await prisma.crmLead.update({
+      where: { id: leadId },
+      data: {
+        customFields: {
+          ...custom,
+          isDuplicate: false,
+          markedUniqueAt: now.toISOString(),
+          markedUniqueBy: actorName,
+          events,
+        },
+      },
+      include: {
+        assignedTo: {
+          include: { generalInfo: { select: { fullName: true, designation: true } } },
+        },
+      },
+    });
+
+    try {
+      emitErpUpdate('crm', 'leads', 'mark-unique');
+    } catch (_) {}
+
+    return updated;
   },
 
   // ---------------------------------------------------------------------------

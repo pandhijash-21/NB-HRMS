@@ -4585,6 +4585,7 @@ model VisitorLog {
   cpMatchScore           Int?      @map("cp_match_score")
   checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK, PUBLIC_FORM, ENTRY_CODE
   checkOutVia            String?   @map("check_out_via") // retained for historical rows; checkout recording removed
+  isTest                 Boolean   @default(false) @map("is_test")
   createdAt              DateTime  @default(now()) @map("created_at")
   updatedAt              DateTime  @updatedAt @map("updated_at")
 
@@ -4703,6 +4704,8 @@ model HubPartnerAssignment {
   onboardedByEmployeeId Int?     @map("onboarded_by_employee_id")
   onboardedByName       String?  @map("onboarded_by_name")
   isNewCp               Boolean  @default(false) @map("is_new_cp")
+  commissionRate        Decimal? @db.Decimal(6, 2) @map("commission_rate")
+  commissionNotes       String?  @map("commission_notes")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
@@ -4710,6 +4713,48 @@ model HubPartnerAssignment {
   @@index([email])
   @@index([assignedToEmployeeId])
   @@map("hub_partner_assignments")
+}
+
+model EmployeeSalesCommission {
+  id             String   @id @default(uuid())
+  employeeId     Int      @unique @map("employee_id")
+  commissionRate Decimal  @db.Decimal(6, 2) @map("commission_rate")
+  notes          String?
+  updatedById    String?  @map("updated_by_id")
+  updatedByName  String?  @map("updated_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("employee_sales_commissions")
+}
+
+model DealCommission {
+  id               String    @id @default(uuid())
+  leadId           String    @map("lead_id")
+  leadName         String?   @map("lead_name")
+  leadPhone        String?   @map("lead_phone")
+  beneficiaryType  String    @map("beneficiary_type") // PARTNER | SALESPERSON
+  hubPartnerId     String?   @map("hub_partner_id")
+  partnerName      String?   @map("partner_name")
+  employeeId       Int?      @map("employee_id")
+  employeeName     String?   @map("employee_name")
+  dealAmount       Decimal   @default(0) @db.Decimal(14, 2) @map("deal_amount")
+  commissionRate   Decimal   @default(0) @db.Decimal(6, 2) @map("commission_rate")
+  commissionAmount Decimal   @default(0) @db.Decimal(14, 2) @map("commission_amount")
+  status           String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  approvedById     String?   @map("approved_by_id")
+  approvedByName   String?   @map("approved_by_name")
+  approvedAt       DateTime? @map("approved_at")
+  rejectionReason  String?   @map("rejection_reason")
+  remarks          String?
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@unique([leadId, beneficiaryType])
+  @@index([beneficiaryType, status])
+  @@index([employeeId])
+  @@index([hubPartnerId])
+  @@map("deal_commissions")
 }
 
 model BusinessDiaryEntry {

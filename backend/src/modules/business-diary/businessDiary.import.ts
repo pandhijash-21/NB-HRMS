@@ -77,8 +77,8 @@ export async function previewImport(opts: {
   unmatchedAssignees: string[];
   stats: { total: number; valid: number; invalid: number; duplicates: number };
 }> {
-  if (!opts.actor.manage && !opts.actor.viewAll) {
-    throw Object.assign(new Error('Only reception/admin can import Business Diary rows'), { status: 403 });
+  if (!opts.actor.manage && !opts.actor.viewAll && !opts.actor.employeeId) {
+    throw Object.assign(new Error('Only authenticated employees, HR, or Admin can import Business Diary rows'), { status: 403 });
   }
   const matrix = parseWorkbookBuffer(opts.buffer, opts.filename);
   if (!matrix.length) throw new Error('File is empty');
@@ -196,8 +196,8 @@ export async function commitImport(opts: {
   actor: DiaryActor;
   onDuplicate?: 'skip' | 'update';
 }) {
-  if (!opts.actor.manage && !opts.actor.viewAll) {
-    throw Object.assign(new Error('Only reception/admin can import Business Diary rows'), { status: 403 });
+  if (!opts.actor.manage && !opts.actor.viewAll && !opts.actor.employeeId) {
+    throw Object.assign(new Error('Only authenticated employees, HR, or Admin can import Business Diary rows'), { status: 403 });
   }
   const onDuplicate = opts.onDuplicate === 'update' ? 'update' : 'skip';
   let created = 0;

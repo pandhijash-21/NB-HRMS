@@ -1691,8 +1691,8 @@ export const visitorService = {
     if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
 
     const allWorkflows = await this.getVisitorWorkflows(building.subOrganization ?? undefined);
-    const publicWorkflows = allWorkflows.filter((w) => w.isActive && w.showInPublicForm);
-    const visitorTypes = publicWorkflows.map((w) => ({
+    const activeWorkflows = allWorkflows.filter((w) => w.isActive);
+    const visitorTypes = activeWorkflows.map((w) => ({
       code: w.code,
       label: w.label,
       requiresCompanyClient: w.requiresCompanyClient,

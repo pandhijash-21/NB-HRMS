@@ -97,6 +97,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   final _phoneCtrl = TextEditingController();
   final _companyCtrl = TextEditingController();
   final _clientCtrl = TextEditingController();
+  final _clientPhoneCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
   final _hostSearchCtrl = TextEditingController();
 
@@ -111,9 +112,15 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   String? _buildingName;
   List<Map<String, dynamic>> _hosts = const [];
   List<Map<String, String>> _visitorTypes = const [
-    {'code': 'CLIENT', 'label': 'Client / Customer'},
-    {'code': 'CHANNEL_PARTNER', 'label': 'Channel Partner (Hub)'},
-    {'code': 'DSA', 'label': 'DSA'},
+    {'code': 'CHANNEL_PARTNER', 'label': 'Channel Partner', 'requiresCompanyClient': 'true'},
+    {'code': 'VISITOR', 'label': 'Visitor', 'requiresCompanyClient': 'false'},
+    {'code': 'CLIENT', 'label': 'Client / Customer', 'requiresCompanyClient': 'false'},
+    {'code': 'CP_CUSTOMER', 'label': 'CP Customer', 'requiresCompanyClient': 'false'},
+    {'code': 'DSA', 'label': 'DSA', 'requiresCompanyClient': 'true'},
+    {'code': 'VISITOR_CP', 'label': 'Visitor CP (Unregistered)', 'requiresCompanyClient': 'true'},
+    {'code': 'VENDOR', 'label': 'Vendor / Partner', 'requiresCompanyClient': 'false'},
+    {'code': 'PERSONAL_GUEST', 'label': 'Personal Guest', 'requiresCompanyClient': 'false'},
+    {'code': 'OTHER', 'label': 'Other', 'requiresCompanyClient': 'false'},
   ];
   List<Map<String, String>> _purposes = const [
     {'code': 'BUSINESS_MEETING', 'label': 'Business Meeting'},
@@ -166,6 +173,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     _phoneCtrl.dispose();
     _companyCtrl.dispose();
     _clientCtrl.dispose();
+    _clientPhoneCtrl.dispose();
     _codeCtrl.dispose();
     _hostSearchCtrl.dispose();
     super.dispose();
@@ -179,7 +187,14 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
           final code = item['code']?.toString().trim() ?? '';
           final label = item['label']?.toString().trim() ?? code;
           if (code.isNotEmpty) {
-            out.add({'code': code, 'label': label.isEmpty ? code : label});
+            out.add({
+              'code': code,
+              'label': label.isEmpty ? code : label,
+              if (item.containsKey('requiresCompanyClient'))
+                'requiresCompanyClient': item['requiresCompanyClient'].toString(),
+              if (item.containsKey('workflowMode') && item['workflowMode'] != null)
+                'workflowMode': item['workflowMode'].toString(),
+            });
           }
         }
       }
@@ -354,6 +369,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         'buildingId': _buildingId,
         if (_needsCompanyClient) 'companyName': _companyCtrl.text.trim(),
         if (_needsCompanyClient) 'clientName': _clientCtrl.text.trim(),
+        if (_needsCompanyClient && _clientPhoneCtrl.text.trim().isNotEmpty)
+          'clientPhone': _clientPhoneCtrl.text.trim(),
       });
       final when = DateFormat(kVisitorFacingTimePattern).format(pass.checkInTime.toLocal());
       if (!mounted) return;
@@ -367,6 +384,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
             : (_purposes.isNotEmpty ? _purposes.first['code']! : '');
         _companyCtrl.clear();
         _clientCtrl.clear();
+        _clientPhoneCtrl.clear();
         _hostSearchCtrl.clear();
         _selectedHost = null;
         _hosts = const [];
@@ -584,6 +602,19 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
             if (_error != null) setState(() => _error = null);
           },
           decoration: _decoration(p, 'Client name'),
+        ),
+        const SizedBox(height: 12),
+        Text('Client phone (optional)', style: _labelStyle(p)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _clientPhoneCtrl,
+          keyboardType: TextInputType.phone,
+          style: TextStyle(color: p.text),
+          inputFormatters: [_IndianMobileInputFormatter()],
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          decoration: _decoration(p, 'Optional 10-digit client mobile'),
         ),
       ],
       const SizedBox(height: 12),

@@ -345,6 +345,31 @@ visitorRouter.post(
   }
 });
 
+visitorRouter.get('/workflows', async (req: Request, res: Response) => {
+  try {
+    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
+    const workflows = await visitorService.getVisitorWorkflows(subOrg);
+    return res.json(ok(workflows));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to load visitor workflows'));
+  }
+});
+
+visitorRouter.post('/lookup', async (req: Request, res: Response) => {
+  try {
+    const profile = await visitorService.lookupVisitorOrCp({
+      phoneNumber: req.body?.phoneNumber || req.body?.phone,
+      visitorName: req.body?.visitorName || req.body?.name,
+      email: req.body?.email,
+      companyName: req.body?.companyName || req.body?.company,
+      clientName: req.body?.clientName,
+    });
+    return res.json(ok(profile));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to lookup visitor'));
+  }
+});
+
 visitorRouter.get('/lookup/:phone', async (req: Request, res: Response) => {
   try {
     const phone = paramId(req, 'phone');

@@ -136,6 +136,54 @@ class VisitorRepository {
     );
   }
 
+  Future<List<VisitorTypeWorkflowConfig>> getWorkflows({String? subOrganization}) async {
+    try {
+      return await _dio.getEnvelope<List<VisitorTypeWorkflowConfig>>(
+        'visitors/workflows',
+        queryParameters: {
+          if (subOrganization != null && subOrganization.isNotEmpty) 'subOrganization': subOrganization,
+        },
+        parse: (raw) {
+          if (raw is! List) return const <VisitorTypeWorkflowConfig>[];
+          return raw
+              .map((e) => VisitorTypeWorkflowConfig.fromJson(Map<String, dynamic>.from(e as Map)))
+              .toList();
+        },
+      );
+    } catch (e) {
+      debugPrint('Visitor workflows fetch error: $e');
+      return const <VisitorTypeWorkflowConfig>[];
+    }
+  }
+
+  Future<ReturningVisitorProfile?> lookupVisitorOrCp({
+    String? phoneNumber,
+    String? visitorName,
+    String? email,
+    String? companyName,
+    String? clientName,
+  }) async {
+    try {
+      return await _dio.postEnvelope<ReturningVisitorProfile?>(
+        'visitors/lookup',
+        data: {
+          if (phoneNumber != null && phoneNumber.isNotEmpty) 'phoneNumber': phoneNumber,
+          if (visitorName != null && visitorName.isNotEmpty) 'visitorName': visitorName,
+          if (email != null && email.isNotEmpty) 'email': email,
+          if (companyName != null && companyName.isNotEmpty) 'companyName': companyName,
+          if (clientName != null && clientName.isNotEmpty) 'clientName': clientName,
+        },
+        parse: (raw) {
+          if (raw == null || raw is! Map) return null;
+          return ReturningVisitorProfile.fromJson(Map<String, dynamic>.from(raw));
+        },
+      );
+    } catch (e) {
+      debugPrint('Visitor multi-field lookup error: $e');
+      return null;
+    }
+  }
+
   Future<ReturningVisitorProfile?> lookupPhone(String phone) async {
     final cleanPhone = phone.replaceAll(RegExp(r'\D'), '');
     if (cleanPhone.length < 10) return null;

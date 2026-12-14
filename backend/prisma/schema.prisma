@@ -4537,6 +4537,8 @@ model VisitorLog {
   companyName     String?   @map("company_name")
   /// Client name for CP / DSA walk-ins (additive; optional)
   clientName      String?   @map("client_name")
+  /// Optional customer phone when a CP checks in with a customer
+  clientPhone     String?   @map("client_phone")
   photoUrl        String?   @map("photo_url")
   govIdType       String?   @map("gov_id_type")
   govIdNumber     String?   @map("gov_id_number")
@@ -4658,6 +4660,8 @@ model VisitorDeskConfig {
   overstayThresholdHours Int      @default(4) @map("overstay_threshold_hours")
   passNumberPrefix       String   @default("NB-VIS-") @map("pass_number_prefix")
   autoNotifyHost         Boolean  @default(true) @map("auto_notify_host")
+  /// Dynamic per-visitor-type workflow definitions & dropdown options
+  visitorWorkflows       Json?    @map("visitor_workflows")
   createdAt              DateTime @default(now()) @map("created_at")
   updatedAt              DateTime @updatedAt @map("updated_at")
 

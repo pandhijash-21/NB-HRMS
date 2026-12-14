@@ -21,6 +21,7 @@ import 'package:nb_crm_flutter/features/visitors/data/visitor_repository.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_lookup_keys.dart';
 import 'package:nb_crm_flutter/features/visitors/domain/visitor_models.dart';
 import 'package:nb_crm_flutter/features/visitors/presentation/widgets/manage_buildings_sheet.dart';
+import 'package:nb_crm_flutter/features/visitors/presentation/widgets/visitor_workflows_sheet.dart';
 
 /// Adaptive gold/bronze + dark/light palette matching NB-HRMS standard design language.
 class _VmsPalette {
@@ -149,6 +150,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   final _nameCtrl = TextEditingController();
   final _companyCtrl = TextEditingController();
   final _clientCtrl = TextEditingController();
+  final _clientPhoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _idNumberCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
@@ -167,6 +169,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   EmployeeNameOption? _selectedHost;
   List<ChannelPartnerOption> _channelPartners = [];
   List<VisitorCpOption> _visitorCps = [];
+  List<VisitorTypeWorkflowConfig> _workflows = [];
   ChannelPartnerOption? _selectedChannelPartner;
   ChannelPartnerOption? _referredByCp;
   CpCustomerMatch? _cpCustomerMatch;
@@ -185,17 +188,49 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   static const _prefsKpiKey = 'visitor_desk_show_kpis';
   static const _prefsLeftWidthKey = 'visitor_desk_left_pane_width';
 
+  VisitorTypeWorkflowConfig get _activeWorkflow {
+    final code = _selectedVisitorType.toUpperCase();
+    for (final w in _workflows) {
+      if (w.code.toUpperCase() == code) return w;
+    }
+    return VisitorTypeWorkflowConfig(
+      code: code,
+      label: code,
+      workflowMode: code == 'CHANNEL_PARTNER'
+          ? 'REGISTERED_CP'
+          : code == 'VISITOR_CP'
+              ? 'UNREGISTERED_CP'
+              : code == 'CP_CUSTOMER'
+                  ? 'CP_CUSTOMER'
+                  : code == 'CLIENT'
+                      ? 'DIRECT_CLIENT'
+                      : 'VENDOR_OTHER',
+      requiresCompanyClient: code == 'CHANNEL_PARTNER' || code == 'VISITOR_CP' || code == 'DSA' || code == 'CP',
+      requiresAssignedStaff: code == 'CHANNEL_PARTNER' || code == 'VISITOR_CP',
+      showHubCpPicker: code == 'CHANNEL_PARTNER',
+      showReferringCpPicker: code == 'CP_CUSTOMER',
+      isUnregisteredCp: code == 'VISITOR_CP',
+      createsLeadOnCheckIn: code == 'CHANNEL_PARTNER' || code == 'CP_CUSTOMER',
+      syncsLeadToHub: code == 'CHANNEL_PARTNER' || code == 'CP_CUSTOMER',
+      allowsCpTransfer: code == 'CHANNEL_PARTNER' || code == 'CP_CUSTOMER',
+    );
+  }
+
   bool get _isChannelPartner {
-    final t = _selectedVisitorType.toUpperCase();
-    return t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
+    final wf = _activeWorkflow;
+    return wf.workflowMode == 'REGISTERED_CP' ||
+        wf.workflowMode == 'UNREGISTERED_CP' ||
+        wf.showHubCpPicker ||
+        wf.isUnregisteredCp ||
+        wf.requiresAssignedStaff;
   }
 
-  bool get _needsCompanyClient {
-    final t = _selectedVisitorType.toUpperCase();
-    return t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP' || t == 'DSA' || t == 'CP';
-  }
+  bool get _needsCompanyClient => _activeWorkflow.requiresCompanyClient;
 
-  bool get _isCpCustomerType => _selectedVisitorType.toUpperCase() == 'CP_CUSTOMER';
+  bool get _isCpCustomerType {
+    final wf = _activeWorkflow;
+    return wf.workflowMode == 'CP_CUSTOMER' || wf.showReferringCpPicker;
+  }
 
   // Mobile navigation tab (0: Check-In Terminal, 1: Live Ledger)
   int _mobileTab = 0;
@@ -265,6 +300,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _nameCtrl.dispose();
     _companyCtrl.dispose();
     _clientCtrl.dispose();
+    _clientPhoneCtrl.dispose();
     _emailCtrl.dispose();
     _idNumberCtrl.dispose();
     _vehicleCtrl.dispose();
@@ -291,12 +327,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         _adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
         _visitorRepo.listChannelPartners().catchError((_) => <ChannelPartnerOption>[]),
         _visitorRepo.listVisitorCps().catchError((_) => <VisitorCpOption>[]),
+        _visitorRepo.getWorkflows().catchError((_) => <VisitorTypeWorkflowConfig>[]),
       ]);
 
       final deskScope = results[0] as DeskScopeInfo;
       final buildings = results[1] as List<VisitorBuilding>;
       final channelPartners = results[3] as List<ChannelPartnerOption>;
       final visitorCps = results[4] as List<VisitorCpOption>;
+      final workflows = results[5] as List<VisitorTypeWorkflowConfig>;
       VisitorBuilding? selectedB;
 
       if (deskScope.isOperator && !deskScope.isAdmin) {
@@ -322,6 +360,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
             .toList();
         _channelPartners = channelPartners;
         _visitorCps = visitorCps;
+        if (workflows.isNotEmpty) {
+          _workflows = workflows;
+        }
         _stats = dataResults[0] as VisitorStats;
         _visitors = dataResults[1] as List<VisitorLog>;
         _couriers = dataResults[2] as List<CourierLog>;
@@ -374,48 +415,78 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     final clean = value.replaceAll(RegExp(r'\D'), '');
     if (clean.length == 10) {
       _phoneLookupDebounce = Timer(const Duration(milliseconds: 300), () async {
-        final profile = await _visitorRepo.lookupPhone(clean);
-        if (!mounted) return;
-
-        // Autofill unregistered Visitor CP from Hub / visitor-cps when phone matches.
-        final visitorCpMatch = _visitorCps.where((c) {
-          final p = (c.phoneNumber).replaceAll(RegExp(r'\D'), '');
-          final last10 = p.length > 10 ? p.substring(p.length - 10) : p;
-          return last10 == clean;
-        });
-        if (profile == null && visitorCpMatch.isNotEmpty) {
-          final cp = visitorCpMatch.first;
-          setState(() {
-            _returningProfile = ReturningVisitorProfile(
-              visitorName: cp.visitorName,
-              phoneNumber: clean,
-              companyName: cp.companyName,
-              email: cp.email,
-              visitorType: 'VISITOR_CP',
-              isVisitorCp: true,
-              isNewCp: true,
-              hubPartnerId: cp.hubPartnerId,
-            );
-          });
-          _autofillFromProfile(_returningProfile!);
-          return;
-        }
-
-        if (profile == null) {
-          setState(() => _returningProfile = null);
-          return;
-        }
-        setState(() => _returningProfile = profile);
-        if (profile.isCpSelf) {
-          _autofillFromProfile(profile);
-        } else if (_isCpCustomerType || profile.crmLeadId != null) {
-          _maybeMatchCpCustomer();
-        }
+        await _runMultiFieldLookup(phoneOverride: clean);
       });
     } else {
       if (_returningProfile != null) {
         setState(() => _returningProfile = null);
       }
+    }
+  }
+
+  void _scheduleMultiFieldLookup() {
+    _phoneLookupDebounce?.cancel();
+    final phone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final name = _nameCtrl.text.trim();
+    final company = _companyCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    if (phone.length < 10 && name.length < 3 && company.length < 3 && email.length < 5) {
+      return;
+    }
+    _phoneLookupDebounce = Timer(const Duration(milliseconds: 450), () async {
+      await _runMultiFieldLookup();
+    });
+  }
+
+  Future<void> _runMultiFieldLookup({String? phoneOverride}) async {
+    final clean = phoneOverride ?? _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final profile = await _visitorRepo.lookupVisitorOrCp(
+      phoneNumber: clean.isNotEmpty ? clean : null,
+      visitorName: _nameCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      companyName: _companyCtrl.text.trim(),
+      clientName: _clientCtrl.text.trim(),
+    );
+    if (!mounted) return;
+
+    // Autofill unregistered Visitor CP from Hub / visitor-cps when phone/name/company matches.
+    final visitorCpMatch = _visitorCps.where((c) {
+      final p = (c.phoneNumber).replaceAll(RegExp(r'\D'), '');
+      final last10 = p.length > 10 ? p.substring(p.length - 10) : p;
+      if (clean.length == 10 && last10 == clean) return true;
+      final qName = _nameCtrl.text.trim().toLowerCase();
+      final qComp = _companyCtrl.text.trim().toLowerCase();
+      if (qName.length >= 3 && c.visitorName.toLowerCase().contains(qName)) return true;
+      if (qComp.length >= 3 && (c.companyName ?? '').toLowerCase().contains(qComp)) return true;
+      return false;
+    });
+    if (profile == null && visitorCpMatch.isNotEmpty) {
+      final cp = visitorCpMatch.first;
+      setState(() {
+        _returningProfile = ReturningVisitorProfile(
+          visitorName: cp.visitorName,
+          phoneNumber: clean.isNotEmpty ? clean : cp.phoneNumber,
+          companyName: cp.companyName,
+          email: cp.email,
+          visitorType: 'VISITOR_CP',
+          isVisitorCp: true,
+          isNewCp: true,
+          hubPartnerId: cp.hubPartnerId,
+        );
+      });
+      _autofillFromProfile(_returningProfile!);
+      return;
+    }
+
+    if (profile == null) {
+      if (_returningProfile != null) setState(() => _returningProfile = null);
+      return;
+    }
+    setState(() => _returningProfile = profile);
+    if (profile.isCpSelf && clean.length == 10) {
+      _autofillFromProfile(profile);
+    } else if (_isCpCustomerType || profile.crmLeadId != null) {
+      _maybeMatchCpCustomer();
     }
   }
 
@@ -761,6 +832,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'phoneNumber': _phoneCtrl.text.trim(),
         'companyName': _companyCtrl.text.trim().isNotEmpty ? _companyCtrl.text.trim() : null,
         'clientName': _clientCtrl.text.trim().isNotEmpty ? _clientCtrl.text.trim() : null,
+        if (_clientPhoneCtrl.text.trim().isNotEmpty) 'clientPhone': _clientPhoneCtrl.text.trim(),
         'visitorType': _selectedVisitorType,
         'purpose': _selectedPurpose,
         'hostEmployeeId': effectiveHost!.employeeId,
@@ -804,6 +876,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _nameCtrl.clear();
     _companyCtrl.clear();
     _clientCtrl.clear();
+    _clientPhoneCtrl.clear();
     _emailCtrl.clear();
     _idNumberCtrl.clear();
     _vehicleCtrl.clear();
@@ -938,6 +1011,25 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     return Permissions.canDeskCpTransfer(a.perms, a.role);
   }
 
+  void _openWorkflowsSheet() {
+    VisitorWorkflowsSheet.show(
+      context,
+      repo: _visitorRepo,
+      initialWorkflows: _workflows,
+      onSaved: (updated) {
+        if (!mounted) return;
+        setState(() {
+          _workflows = updated;
+          if (!updated.any((w) => w.isActive && w.code == _selectedVisitorType) && updated.isNotEmpty) {
+            final firstActive = updated.firstWhere((w) => w.isActive, orElse: () => updated.first);
+            _selectedVisitorType = firstActive.code;
+          }
+        });
+        _showToast('Visitor workflows & dropdown options updated');
+      },
+    );
+  }
+
   void _openBuildingsSheet() {
     ManageBuildingsSheet.show(
       context,
@@ -1047,6 +1139,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           icon: Icons.schedule_send_rounded,
           onPressed: _showPreRegisterDialog,
           emphasize: true,
+        ),
+      if (_deskScope.isAdmin)
+        toolbarBtn(
+          tooltip: 'Visitor Workflows & Dropdowns',
+          icon: Icons.tune_rounded,
+          onPressed: _openWorkflowsSheet,
+          color: p.gold,
         ),
       toolbarBtn(
         tooltip: 'Refresh Desk Data',
@@ -1841,45 +1940,87 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                   TextFormField(
                     controller: _nameCtrl,
                     style: GoogleFonts.inter(color: p.textPrimary),
+                    onChanged: (_) => _scheduleMultiFieldLookup(),
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Visitor name is required' : null,
                     decoration: _inputDecoration(p, hint: 'e.g. Ramesh Patel', prefixIcon: Icons.person_rounded),
                   ),
                   const SizedBox(height: 8),
 
-                  // Minimal walk-in: type (+ company/client for CP/DSA), to meet, purpose.
+                  // Dynamic visitor type dropdown driven by configured workflows.
                   Text(
                     'VISITOR TYPE *',
                     style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                   ),
                   const SizedBox(height: 4),
-                  lookupDropdown(
-                    category: kVisitorType,
-                    label: 'Visitor Type',
-                    value: _selectedVisitorType,
-                    fallback: kDefaultVisitorTypes,
-                    required: true,
-                    showLabel: false,
-                    dropdownColor: p.card,
-                    iconColor: p.gold,
-                    textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
-                    decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
-                    onChanged: (v) {
-                      setState(() {
-                        _selectedVisitorType = v;
-                        final upper = v.toUpperCase();
-                        if (upper != 'CHANNEL_PARTNER' && upper != 'VISITOR_CP') {
-                          _selectedChannelPartner = null;
-                          _assignedToEmployee = null;
-                          _currentlyHandledByEmployee = null;
-                          _isNewCp = false;
-                        }
-                        if (upper != 'CP_CUSTOMER') {
-                          _referredByCp = null;
-                          _cpCustomerMatch = null;
-                        }
-                      });
-                    },
-                  ),
+                  if (_workflows.any((w) => w.isActive))
+                    Builder(
+                      builder: (context) {
+                        final activeTypes = _workflows.where((w) => w.isActive).toList();
+                        final effectiveValue = activeTypes.any((w) => w.code == _selectedVisitorType)
+                            ? _selectedVisitorType
+                            : activeTypes.first.code;
+                        return DropdownButtonFormField<String>(
+                          initialValue: effectiveValue,
+                          isExpanded: true,
+                          dropdownColor: p.card,
+                          iconEnabledColor: p.gold,
+                          style: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                          decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
+                          items: activeTypes
+                              .map(
+                                (w) => DropdownMenuItem<String>(
+                                  value: w.code,
+                                  child: Text(w.label, overflow: TextOverflow.ellipsis),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() {
+                              _selectedVisitorType = v;
+                              if (!_isChannelPartner) {
+                                _selectedChannelPartner = null;
+                                _assignedToEmployee = null;
+                                _currentlyHandledByEmployee = null;
+                                _isNewCp = false;
+                              }
+                              if (!_isCpCustomerType) {
+                                _referredByCp = null;
+                                _cpCustomerMatch = null;
+                              }
+                            });
+                          },
+                        );
+                      },
+                    )
+                  else
+                    lookupDropdown(
+                      category: kVisitorType,
+                      label: 'Visitor Type',
+                      value: _selectedVisitorType,
+                      fallback: kDefaultVisitorTypes,
+                      required: true,
+                      showLabel: false,
+                      dropdownColor: p.card,
+                      iconColor: p.gold,
+                      textStyle: GoogleFonts.inter(color: p.textPrimary, fontSize: 13.5),
+                      decoration: _inputDecoration(p, hint: 'Select visitor type', prefixIcon: Icons.category_rounded),
+                      onChanged: (v) {
+                        setState(() {
+                          _selectedVisitorType = v;
+                          if (!_isChannelPartner) {
+                            _selectedChannelPartner = null;
+                            _assignedToEmployee = null;
+                            _currentlyHandledByEmployee = null;
+                            _isNewCp = false;
+                          }
+                          if (!_isCpCustomerType) {
+                            _referredByCp = null;
+                            _cpCustomerMatch = null;
+                          }
+                        });
+                      },
+                    ),
                   const SizedBox(height: 8),
 
                   if (_isCpCustomerType) ...[
@@ -2032,6 +2173,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     TextFormField(
                       controller: _companyCtrl,
                       style: GoogleFonts.inter(color: p.textPrimary),
+                      onChanged: (_) => _scheduleMultiFieldLookup(),
                       validator: (v) =>
                           _needsCompanyClient && (v == null || v.trim().isEmpty) ? 'Company name required' : null,
                       decoration: _inputDecoration(p, hint: 'Company / firm', prefixIcon: Icons.business_rounded),
@@ -2046,6 +2188,17 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                           _needsCompanyClient && (v == null || v.trim().isEmpty) ? 'Client name required' : null,
                       decoration: _inputDecoration(p, hint: 'Client name', prefixIcon: Icons.handshake_outlined),
                     ),
+                    if (_activeWorkflow.createsLeadOnCheckIn && _activeWorkflow.workflowMode == 'REGISTERED_CP') ...[
+                      const SizedBox(height: 8),
+                      Text('CLIENT PHONE (FOR LEAD & NB HUB SYNC)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _clientPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        style: GoogleFonts.inter(color: p.textPrimary),
+                        decoration: _inputDecoration(p, hint: 'Optional customer 10-digit mobile', prefixIcon: Icons.phone_forwarded_rounded),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                   ],
 

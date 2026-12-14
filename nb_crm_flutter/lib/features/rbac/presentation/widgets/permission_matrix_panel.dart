@@ -86,7 +86,7 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
   static const _gold = Color(0xFFC5A059);
   static const _bgDark = Color(0xFF1E1B18);
   static const _denyRed = Color(0xFFEF4444);
-  static const _minMatrixWidth = 720.0;
+  static const _minMatrixWidth = 748.0;
   static const _stickyHeaderExtent = 48.0;
 
   @override
@@ -269,6 +269,42 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
     };
     await _runBusy('$moduleKey-all', () async {
       await widget.onRolePatch?.call(moduleKey, patch);
+    });
+  }
+
+  Future<void> _onBulkNodeAction(
+    PermissionCatalogNode node, {
+    required bool includeChildren,
+    required String action, // 'allow' | 'deny' | 'inherit'
+  }) async {
+    if (widget.readOnly) {
+      if (widget.readOnlyMessage != null) _toast(widget.readOnlyMessage!);
+      return;
+    }
+    final keys = <String>[
+      node.key,
+      if (includeChildren) ...node.children.map((c) => c.key),
+    ];
+    await _runBusy('${node.key}-bulk', () async {
+      for (final k in keys) {
+        if (widget.mode == PermissionMatrixMode.role) {
+          final enable = action == 'allow';
+          final patch = {
+            for (final c in PermissionActionColumn.columns) c.flagKey: enable,
+          };
+          await widget.onRolePatch?.call(k, patch);
+        } else {
+          final eff = action == 'allow'
+              ? 'ALLOW'
+              : action == 'deny'
+                  ? 'DENY'
+                  : 'INHERIT';
+          final patch = {
+            for (final c in PermissionActionColumn.columns) c.effectKey: eff,
+          };
+          await widget.onEmployeePatch?.call(k, patch);
+        }
+      }
     });
   }
 
@@ -789,7 +825,19 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
               ),
             ),
           ),
-          const SizedBox(width: 40),
+          const SizedBox(
+            width: 68,
+            child: Text(
+              'All',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
+                color: Color(0xFF90A4AE),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -814,9 +862,16 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
             node: root,
             isDark: isDark,
             indent: 0,
-            trailing: hasKids
-                ? IconButton(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _rowBulkMenu(root, isDark),
+                if (hasKids)
+                  IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                     onPressed: () {
                       setState(() {
                         if (_expanded.contains(root.key)) {
@@ -832,8 +887,9 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
                           : Icons.expand_more_rounded,
                       color: isDark ? _gold : const Color(0xFF607D8B),
                     ),
-                  )
-                : const SizedBox(width: 40),
+                  ),
+              ],
+            ),
           ),
           if (expanded && hasKids)
             ...root.children.map(
@@ -841,7 +897,15 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
                 node: child,
                 isDark: isDark,
                 indent: 1,
-                trailing: const SizedBox(width: 40),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (widget.mode == PermissionMatrixMode.role)
+                      _roleAllCheckbox(child.key),
+                    _rowBulkMenu(child, isDark),
+                  ],
+                ),
                 isFeature: true,
               ),
             ),
@@ -952,17 +1016,122 @@ class _PermissionMatrixPanelState extends State<PermissionMatrixPanel> {
             );
           }),
           SizedBox(
-            width: 40,
-            child: trailing is IconButton
-                ? trailing
-                : Center(
-                    child: widget.mode == PermissionMatrixMode.role
-                        ? _roleAllCheckbox(node.key)
-                        : trailing,
-                  ),
+            width: 68,
+            child: Center(child: trailing),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _rowBulkMenu(PermissionCatalogNode node, bool isDark) {
+    final busy = _busy.contains('${node.key}-bulk');
+    if (busy) {
+      return const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2, color: _gold),
+      );
+    }
+    final hasKids = node.children.isNotEmpty;
+    return PopupMenuButton<String>(
+      tooltip: 'Allow / Deny all',
+      padding: EdgeInsets.zero,
+      iconSize: 18,
+      icon: Icon(
+        Icons.checklist_rounded,
+        size: 18,
+        color: isDark ? _gold : const Color(0xFF455A64),
+      ),
+      onSelected: (val) {
+        switch (val) {
+          case 'allow_self':
+            _onBulkNodeAction(node, includeChildren: false, action: 'allow');
+            break;
+          case 'deny_self':
+            _onBulkNodeAction(node, includeChildren: false, action: 'deny');
+            break;
+          case 'inherit_self':
+            _onBulkNodeAction(node, includeChildren: false, action: 'inherit');
+            break;
+          case 'allow_all':
+            _onBulkNodeAction(node, includeChildren: true, action: 'allow');
+            break;
+          case 'deny_all':
+            _onBulkNodeAction(node, includeChildren: true, action: 'deny');
+            break;
+          case 'inherit_all':
+            _onBulkNodeAction(node, includeChildren: true, action: 'inherit');
+            break;
+        }
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(
+          value: 'allow_self',
+          child: Row(
+            children: [
+              Icon(Icons.check_circle_outline_rounded, size: 17, color: Color(0xFF10B981)),
+              SizedBox(width: 8),
+              Text('Allow all (this row)'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'deny_self',
+          child: Row(
+            children: [
+              Icon(Icons.cancel_outlined, size: 17, color: _denyRed),
+              SizedBox(width: 8),
+              Text('Deny all (this row)'),
+            ],
+          ),
+        ),
+        if (widget.mode == PermissionMatrixMode.employee)
+          const PopupMenuItem(
+            value: 'inherit_self',
+            child: Row(
+              children: [
+                Icon(Icons.restart_alt_rounded, size: 17, color: _gold),
+                SizedBox(width: 8),
+                Text('Inherit all (this row)'),
+              ],
+            ),
+          ),
+        if (hasKids) ...[
+          const PopupMenuDivider(),
+          const PopupMenuItem(
+            value: 'allow_all',
+            child: Row(
+              children: [
+                Icon(Icons.done_all_rounded, size: 17, color: Color(0xFF10B981)),
+                SizedBox(width: 8),
+                Text('Allow module + submodules'),
+              ],
+            ),
+          ),
+          const PopupMenuItem(
+            value: 'deny_all',
+            child: Row(
+              children: [
+                Icon(Icons.block_rounded, size: 17, color: _denyRed),
+                SizedBox(width: 8),
+                Text('Deny module + submodules'),
+              ],
+            ),
+          ),
+          if (widget.mode == PermissionMatrixMode.employee)
+            const PopupMenuItem(
+              value: 'inherit_all',
+              child: Row(
+                children: [
+                  Icon(Icons.restore_rounded, size: 17, color: _gold),
+                  SizedBox(width: 8),
+                  Text('Inherit module + submodules'),
+                ],
+              ),
+            ),
+        ],
+      ],
     );
   }
 

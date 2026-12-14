@@ -15,6 +15,12 @@ import {
   startOfKolkataDay,
 } from './visitorSchedule';
 import { sendVisitorEntryCodeWhatsApp } from './visitorWhatsapp';
+import {
+  mergeVisitorWorkflows,
+  normalizeWorkflowItem,
+  resolveWorkflowForType,
+  type VisitorTypeWorkflowConfig,
+} from './visitorWorkflows';
 
 const CP_VISITOR_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP']);
 /** Types that require company + client name on the minimal walk-in form. */
@@ -78,6 +84,7 @@ export interface CheckInVisitorInput {
   email?: string;
   companyName?: string;
   clientName?: string;
+  clientPhone?: string;
   photoUrl?: string;
   govIdType?: string;
   govIdNumber?: string;
@@ -113,7 +120,10 @@ export interface CheckInVisitorInput {
   sendWhatsApp?: boolean;
 }
 
-function needsCompanyClient(visitorType: string) {
+function needsCompanyClient(visitorType: string, workflows?: VisitorTypeWorkflowConfig[]) {
+  if (workflows && workflows.length) {
+    return resolveWorkflowForType(workflows, visitorType).requiresCompanyClient;
+  }
   return COMPANY_CLIENT_TYPES.has((visitorType || '').toUpperCase());
 }
 
@@ -125,7 +135,7 @@ function assertMinimalWalkInFields(input: {
   visitorType?: string;
   companyName?: string;
   clientName?: string;
-}) {
+}, workflows?: VisitorTypeWorkflowConfig[]) {
   if (!String(input.visitorName || '').trim()) throw new Error('Visitor name is required');
   const phone = normalizeIndianMobile(input.phoneNumber);
   if (!phone) throw new Error('Valid 10-digit Indian mobile number is required');
@@ -134,9 +144,9 @@ function assertMinimalWalkInFields(input: {
   }
   if (!String(input.purpose || '').trim()) throw new Error('Purpose is required');
   const type = (input.visitorType || 'CLIENT').toUpperCase();
-  if (needsCompanyClient(type)) {
-    if (!String(input.companyName || '').trim()) throw new Error('Company name is required for CP / DSA');
-    if (!String(input.clientName || '').trim()) throw new Error('Client name is required for CP / DSA');
+  if (needsCompanyClient(type, workflows)) {
+    if (!String(input.companyName || '').trim()) throw new Error('Company name is required for this visitor type');
+    if (!String(input.clientName || '').trim()) throw new Error('Client name is required for this visitor type');
   }
   return { phone, visitorType: type };
 }
@@ -206,6 +216,196 @@ export const visitorService = {
     throw new Error('Add a building before checking in');
   },
 
+  async getVisitorWorkflows(subOrganization?: string): Promise<VisitorTypeWorkflowConfig[]> {
+    const [conf, lookupRows] = await Promise.all([
+      (prisma as any).visitorDeskConfig
+        .findFirst({ where: subOrganization ? { subOrganization } : {} })
+        .catch(() => null),
+      prisma.systemLookup
+        .findMany({
+          where: { category: 'VISITOR_TYPE' },
+          orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+          select: { code: true, label: true, isActive: true, sortOrder: true },
+        })
+        .catch(() => []),
+    ]);
+    return mergeVisitorWorkflows(conf?.visitorWorkflows, lookupRows);
+  },
+
+  async syncVisitorCheckinToCrmAndHub(params: {
+    customerName: string;
+    customerPhone: string;
+    email?: string | null;
+    companyName?: string | null;
+    assignedToId: number;
+    hubPartnerId?: string | null;
+    channelPartnerName?: string | null;
+    crmLeadId?: string | null;
+    remarks?: string | null;
+    receptionistId?: string | null;
+    allowsCpTransfer?: boolean;
+  }): Promise<string | null> {
+    const cleanDigits = params.customerPhone.replace(/\D/g, '');
+    const phone10 = last10(cleanDigits);
+    const now = new Date();
+    const emp = await prisma.employee.findUnique({
+      where: { id: params.assignedToId },
+      include: { generalInfo: { select: { fullName: true } } },
+    });
+    if (!emp) return null;
+    const salesRepName = emp.generalInfo?.fullName || `Employee #${emp.id}`;
+
+    let existing = params.crmLeadId
+      ? await prisma.crmLead.findUnique({ where: { id: params.crmLeadId } })
+      : null;
+
+    if (!existing && phone10.length >= 10) {
+      existing = await prisma.crmLead.findFirst({
+        where: { isDeleted: false, phone: { contains: phone10 } },
+        orderBy: { updatedAt: 'desc' },
+      });
+    }
+
+    const cpId = params.hubPartnerId?.trim() || null;
+    const cpName = params.channelPartnerName?.trim() || null;
+    const leadSource = cpId ? 'Channel Partner' : 'Walk IN';
+
+    if (existing) {
+      const custom = (existing.customFields as Record<string, any>) || {};
+      const previousVisits: any[] = Array.isArray(custom.siteVisits) ? [...custom.siteVisits] : [];
+      const pastCount = typeof custom.siteVisitCount === 'number' ? custom.siteVisitCount : previousVisits.length;
+      const visitNum = pastCount + 1;
+      previousVisits.push({
+        visitNumber: visitNum,
+        visitedAt: now.toISOString(),
+        salesRepId: emp.id,
+        salesRepName,
+        remarks: params.remarks?.trim() || null,
+      });
+
+      const shouldAssignCpDirectly = Boolean(cpId && !existing.hubPartnerId);
+      const shouldTransferCp = Boolean(
+        params.allowsCpTransfer !== false &&
+          cpId &&
+          existing.hubPartnerId &&
+          existing.hubPartnerId !== cpId,
+      );
+
+      await prisma.crmLead.update({
+        where: { id: existing.id },
+        data: {
+          status: 'SITE_VISIT_DONE',
+          visitedAt: now,
+          scheduledVisitAt: existing.scheduledVisitAt || now,
+          assignedToId: emp.id,
+          ...(shouldAssignCpDirectly
+            ? {
+                hubPartnerId: cpId,
+                channelPartnerName: cpName,
+                leadSource: existing.leadSource && existing.leadSource !== 'Walk IN' ? existing.leadSource : 'Channel Partner',
+              }
+            : {}),
+          customFields: {
+            ...custom,
+            siteVisitCount: visitNum,
+            siteVisits: previousVisits,
+            ...(params.email && !custom.email ? { email: params.email } : {}),
+            ...(params.companyName && !custom.companyName ? { companyName: params.companyName } : {}),
+            ...(shouldAssignCpDirectly ? { hub_partner_id: cpId, channel_partner: cpName } : {}),
+          },
+        },
+      });
+
+      await prisma.crmFollowUp.create({
+        data: {
+          leadId: existing.id,
+          scheduledDate: now,
+          scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          status: 'COMPLETED',
+          remarks: `Visitor Desk check-in (#${visitNum}). Assigned to ${salesRepName}.${params.remarks ? ` Notes: ${params.remarks}` : ''}`,
+          assignedToId: emp.id,
+          createdById: params.receptionistId || null,
+        },
+      });
+
+      if (shouldTransferCp && cpId) {
+        await crmService
+          .transferLeadToCp(
+            existing.id,
+            {
+              toCpId: cpId,
+              toCpName: cpName || undefined,
+              remarks: params.remarks?.trim() || 'Customer visited with registered Channel Partner at Visitor Desk',
+              source: 'FRONT_DESK',
+            },
+            { userId: params.receptionistId || undefined },
+          )
+          .catch(() => {});
+      }
+
+      try {
+        emitErpUpdate('crm', 'leads', 'visitor-checkin');
+      } catch (_) {}
+      return existing.id;
+    }
+
+    const defaultCamp = await crmService.ensureDefaultCampaign('PRE_SALES');
+    const newLead = await prisma.crmLead.create({
+      data: {
+        campaignId: defaultCamp.id,
+        phone: cleanDigits || params.customerPhone,
+        name: params.customerName.trim(),
+        status: 'SITE_VISIT_DONE',
+        scheduledVisitAt: now,
+        visitedAt: now,
+        assignedToId: emp.id,
+        leadSource,
+        hubPartnerId: cpId,
+        channelPartnerName: cpName,
+        referenceType: cpId ? 'CHANNEL_PARTNER' : null,
+        referenceName: cpName,
+        createdById: params.receptionistId || null,
+        customFields: {
+          source: leadSource,
+          siteVisitCount: 1,
+          lastVisitWording: 'once',
+          lastVisitOrdinal: '1st',
+          siteVisits: [
+            {
+              visitNumber: 1,
+              wording: 'once',
+              ordinal: '1st',
+              visitedAt: now.toISOString(),
+              salesRepId: emp.id,
+              salesRepName,
+              remarks: params.remarks?.trim() || null,
+            },
+          ],
+          ...(params.email ? { email: params.email } : {}),
+          ...(params.companyName ? { companyName: params.companyName } : {}),
+          ...(cpId ? { hub_partner_id: cpId, channel_partner: cpName } : {}),
+        },
+      },
+    });
+
+    await prisma.crmFollowUp.create({
+      data: {
+        leadId: newLead.id,
+        scheduledDate: now,
+        scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        status: 'COMPLETED',
+        remarks: `Visitor Desk check-in (1st visit)${cpName ? ` via CP ${cpName}` : ''}. Assigned to ${salesRepName}.${params.remarks ? ` Notes: ${params.remarks}` : ''}`,
+        assignedToId: emp.id,
+        createdById: params.receptionistId || null,
+      },
+    });
+
+    try {
+      emitErpUpdate('crm', 'leads', 'visitor-checkin');
+    } catch (_) {}
+    return newLead.id;
+  },
+
   async checkIn(input: CheckInVisitorInput, receptionistId?: string) {
     if (!String(input.visitorName || '').trim()) {
       throw new Error('Visitor name is required');
@@ -219,12 +419,20 @@ export const visitorService = {
     }
     const passNumber = input.passNumber?.trim() || (await this.generatePassNumber());
     const visitorType = (input.visitorType || 'CLIENT').toUpperCase();
-    if (needsCompanyClient(visitorType)) {
-      if (!String(input.companyName || '').trim()) throw new Error('Company name is required for CP / DSA');
-      if (!String(input.clientName || '').trim()) throw new Error('Client name is required for CP / DSA');
+    const workflows = await this.getVisitorWorkflows(input.subOrganization);
+    const wf = resolveWorkflowForType(workflows, visitorType);
+
+    if (wf.requiresCompanyClient) {
+      if (!String(input.companyName || '').trim()) throw new Error('Company name is required for this visitor type');
+      if (!String(input.clientName || '').trim()) throw new Error('Client name is required for this visitor type');
     }
-    const isCp = CP_VISITOR_TYPES.has(visitorType);
-    const isCpCustomer = visitorType === 'CP_CUSTOMER';
+    const isCp =
+      wf.workflowMode === 'REGISTERED_CP' ||
+      wf.workflowMode === 'UNREGISTERED_CP' ||
+      wf.showHubCpPicker ||
+      wf.isUnregisteredCp ||
+      CP_VISITOR_TYPES.has(visitorType);
+    const isCpCustomer = wf.workflowMode === 'CP_CUSTOMER' || wf.showReferringCpPicker || visitorType === 'CP_CUSTOMER';
     const checkInNow = input.checkInNow !== false;
     if (checkInNow) {
       this.requireBuildingForInOut(input.buildingId, input.buildingName);
@@ -248,14 +456,72 @@ export const visitorService = {
     if (!hostExists) {
       throw new Error('Selected host employee was not found');
     }
-    const assignedToId = isCp ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
-    const handledById = isCp ? (input.currentlyHandledById ?? assignedToId ?? effectiveHostId) : null;
+    const needsAssigned = isCp || wf.requiresAssignedStaff;
+    const assignedToId = needsAssigned ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
+    const handledById = needsAssigned ? (input.currentlyHandledById ?? assignedToId ?? effectiveHostId) : null;
 
-    let isNewCp = Boolean(input.isNewCp) || visitorType === 'VISITOR_CP';
-    if (isCp && !input.hubPartnerId) {
-      const existingCp = await hubApiService.lookupChannelPartnerByPhone(phone).catch(() => null);
-      if (!existingCp) {
+    let resolvedHubPartnerId = input.hubPartnerId?.trim() || null;
+    let resolvedCpName = input.companyName?.trim() || input.visitorName.trim();
+    let isNewCp = Boolean(input.isNewCp) || wf.isUnregisteredCp || visitorType === 'VISITOR_CP';
+
+    if (isCp && !wf.isUnregisteredCp && !resolvedHubPartnerId) {
+      const existingCp = await this.findMatchingHubPartner({
+        phoneNumber: phone,
+        email: input.email,
+        visitorName: input.visitorName,
+        companyName: input.companyName,
+      });
+      if (existingCp) {
+        resolvedHubPartnerId = existingCp.id;
+        resolvedCpName = existingCp.company_or_firm_name || existingCp.contact_person_name || resolvedCpName;
+        isNewCp = false;
+      } else {
         isNewCp = true;
+      }
+    } else if (resolvedHubPartnerId) {
+      isNewCp = false;
+    }
+
+    const effectiveCustomerCpId = isCpCustomer
+      ? (input.referredByCpId?.trim() || null)
+      : (isCp && !isNewCp ? resolvedHubPartnerId : null);
+    const effectiveCustomerCpName = isCpCustomer
+      ? (input.referredByCpName?.trim() || null)
+      : (isCp && !isNewCp ? resolvedCpName : null);
+
+    let linkedCrmLeadId = input.crmLeadId?.trim() || null;
+    const shouldCreateLead =
+      checkInNow &&
+      wf.createsLeadOnCheckIn &&
+      !isNewCp &&
+      (wf.workflowMode === 'CP_CUSTOMER' ||
+        (wf.workflowMode === 'REGISTERED_CP' && Boolean(input.clientName?.trim())) ||
+        (!wf.syncsLeadToHub && Boolean(input.clientName?.trim() || input.visitorName.trim())));
+
+    if (shouldCreateLead && (!wf.syncsLeadToHub || Boolean(effectiveCustomerCpId))) {
+      const leadCustomerName =
+        wf.workflowMode === 'REGISTERED_CP'
+          ? String(input.clientName || '').trim()
+          : input.visitorName.trim();
+      const leadCustomerPhone =
+        wf.workflowMode === 'REGISTERED_CP'
+          ? (normalizeIndianMobile(input.clientPhone) || phone)
+          : phone;
+      const leadAssigneeId = assignedToId ?? handledById ?? effectiveHostId;
+      if (leadCustomerName) {
+        linkedCrmLeadId = await this.syncVisitorCheckinToCrmAndHub({
+          customerName: leadCustomerName,
+          customerPhone: leadCustomerPhone,
+          email: input.email,
+          companyName: input.companyName,
+          assignedToId: leadAssigneeId,
+          hubPartnerId: wf.syncsLeadToHub ? effectiveCustomerCpId : null,
+          channelPartnerName: wf.syncsLeadToHub ? effectiveCustomerCpName : null,
+          crmLeadId: linkedCrmLeadId,
+          remarks: input.remarks,
+          receptionistId,
+          allowsCpTransfer: wf.allowsCpTransfer,
+        });
       }
     }
 
@@ -275,7 +541,7 @@ export const visitorService = {
         expectedAt: expectedAt,
         referredByCpId: isCpCustomer ? (input.referredByCpId?.trim() || null) : null,
         referredByCpName: isCpCustomer ? (input.referredByCpName?.trim() || null) : null,
-        crmLeadId: input.crmLeadId?.trim() || null,
+        crmLeadId: linkedCrmLeadId,
         cpMatchScore: isCpCustomer && Number.isFinite(Number(input.cpMatchScore))
           ? Math.round(Number(input.cpMatchScore))
           : null,
@@ -285,6 +551,7 @@ export const visitorService = {
         email: input.email?.trim() || null,
         companyName: input.companyName?.trim() || null,
         clientName: input.clientName?.trim() || null,
+        clientPhone: normalizeIndianMobile(input.clientPhone) || input.clientPhone?.trim() || null,
         photoUrl: input.photoUrl || null,
         govIdType: input.govIdType || null,
         govIdNumber: input.govIdNumber?.trim() || null,
@@ -302,12 +569,12 @@ export const visitorService = {
         buildingId: input.buildingId || null,
         buildingName: input.buildingName || null,
         assignedToEmployeeId: assignedToId,
-        assignedToName: isCp ? (input.assignedToName?.trim() || null) : null,
+        assignedToName: needsAssigned ? (input.assignedToName?.trim() || null) : null,
         currentlyHandledById: handledById,
-        currentlyHandledByName: isCp
+        currentlyHandledByName: needsAssigned
           ? (input.currentlyHandledByName?.trim() || input.assignedToName?.trim() || null)
           : null,
-        hubPartnerId: isCp ? (input.hubPartnerId?.trim() || null) : null,
+        hubPartnerId: isCp ? resolvedHubPartnerId : null,
         isNewCp: isCp ? isNewCp : false,
       },
     });
@@ -315,7 +582,7 @@ export const visitorService = {
     if (isCp) {
       try {
         await hubApiService.upsertPartnerAssignment({
-          hubPartnerId: input.hubPartnerId || null,
+          hubPartnerId: resolvedHubPartnerId,
           email: input.email || null,
           phone,
           companyOrFirmName: input.companyName || null,
@@ -602,38 +869,202 @@ export const visitorService = {
     return Array.from(byPhone.values());
   },
 
-  async lookupByPhone(phoneNumber: string) {
-    const cleanPhone = phoneNumber.trim();
-    const digits = cleanPhone.replace(/\D/g, '');
-    const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
-    const phoneWhere = last10.length >= 10 ? { phoneNumber: { endsWith: last10 } } : { phoneNumber: cleanPhone };
+  /**
+   * Match an NB Hub Channel Partner using phone, email, contact/visitor name, or company/firm name.
+   */
+  async findMatchingHubPartner(input: {
+    phoneNumber?: string;
+    email?: string;
+    visitorName?: string;
+    companyName?: string;
+  }) {
+    const phone10 = last10(input.phoneNumber);
+    if (phone10.length >= 10) {
+      const byPhone = await hubApiService.lookupChannelPartnerByPhone(phone10).catch(() => null);
+      if (byPhone) return byPhone;
+    }
+    const partners = await hubApiService.listChannelPartners().catch(() => []);
+    if (!partners.length) return null;
 
-    const [recent, cp, crmLead] = await Promise.all([
-      (prisma as any).visitorLog.findFirst({
-        where: phoneWhere,
-        orderBy: { createdAt: 'desc' },
-      }),
-      hubApiService.lookupChannelPartnerByPhone(cleanPhone).catch(() => null),
-      last10.length >= 6
-        ? prisma.crmLead.findFirst({
-            where: {
-              phone: { contains: last10 },
-            },
-            include: {
-              cpTransfers: { orderBy: { transferredAt: 'desc' } },
-            },
+    const email = (input.email || '').trim().toLowerCase();
+    const company = (input.companyName || '').trim().toLowerCase();
+    const vName = (input.visitorName || '').trim();
+
+    let best: { partner: any; score: number } | null = null;
+    for (const p of partners) {
+      let score = 0;
+      if (phone10.length >= 10 && last10(p.phone) === phone10) score += 60;
+      const pEmail = (p.email || '').trim().toLowerCase();
+      if (email && pEmail && email === pEmail) score += 45;
+      const pFirm = (p.company_or_firm_name || '').trim().toLowerCase();
+      if (company && pFirm) {
+        if (company === pFirm) score += 40;
+        else if (pFirm.includes(company) || company.includes(pFirm)) score += 25;
+      }
+      const pContact = (p.contact_person_name || '').trim();
+      const sim = Math.max(
+        nameSimilarity(vName, pContact),
+        nameSimilarity(vName, p.company_or_firm_name || ''),
+        nameSimilarity(vName, p.username || ''),
+      );
+      if (sim > 0) score += Math.round(35 * sim);
+
+      if (score >= 40 && (!best || score > best.score)) {
+        best = { partner: p, score };
+      }
+    }
+    return best ? best.partner : null;
+  },
+
+  /**
+   * Comprehensive multi-field lookup comparing phone, name, email, company, and client details
+   * across NB Hub Channel Partners, past VisitorLogs, and CRM Leads.
+   */
+  async lookupVisitorOrCp(input: {
+    phoneNumber?: string;
+    visitorName?: string;
+    email?: string;
+    companyName?: string;
+    clientName?: string;
+  }) {
+    const cleanPhone = (input.phoneNumber || '').trim();
+    const phone10 = last10(cleanPhone);
+    const email = (input.email || '').trim().toLowerCase();
+    const vName = (input.visitorName || '').trim();
+    const company = (input.companyName || '').trim().toLowerCase();
+    const firstToken = nameTokens(vName)[0];
+    const companyToken = nameTokens(company)[0];
+
+    const logOr: any[] = [];
+    if (phone10.length >= 10) logOr.push({ phoneNumber: { endsWith: phone10 } });
+    if (email) logOr.push({ email: { equals: email, mode: 'insensitive' } });
+    if (firstToken && firstToken.length >= 3) logOr.push({ visitorName: { contains: firstToken, mode: 'insensitive' } });
+    if (companyToken && companyToken.length >= 3) logOr.push({ companyName: { contains: companyToken, mode: 'insensitive' } });
+
+    const leadOr: any[] = [];
+    if (phone10.length >= 6) leadOr.push({ phone: { contains: phone10 } });
+    if (firstToken && firstToken.length >= 3) leadOr.push({ name: { contains: firstToken, mode: 'insensitive' } });
+    if (companyToken && companyToken.length >= 3) leadOr.push({ channelPartnerName: { contains: companyToken, mode: 'insensitive' } });
+
+    const [recentLogs, partners, crmLeads] = await Promise.all([
+      logOr.length
+        ? (prisma as any).visitorLog.findMany({
+            where: { OR: logOr },
+            orderBy: { createdAt: 'desc' },
+            take: 25,
+          }).catch(() => [])
+        : Promise.resolve([]),
+      hubApiService.listChannelPartners().catch(() => []),
+      leadOr.length
+        ? prisma.crmLead.findMany({
+            where: { isDeleted: false, OR: leadOr },
+            include: { cpTransfers: { orderBy: { transferredAt: 'desc' } } },
             orderBy: { updatedAt: 'desc' },
-          }).catch(() => null)
-        : Promise.resolve(null),
+            take: 15,
+          }).catch(() => [])
+        : Promise.resolve([]),
     ]);
 
-    if (!recent && !cp && !crmLead) return null;
+    // Score NB Hub Partners
+    const cpCandidates = partners
+      .map((p) => {
+        const matched: string[] = [];
+        let score = 0;
+        if (phone10.length >= 10 && last10(p.phone) === phone10) {
+          score += 55;
+          matched.push('Phone');
+        }
+        const pEmail = (p.email || '').trim().toLowerCase();
+        if (email && pEmail && pEmail === email) {
+          score += 30;
+          matched.push('Email');
+        }
+        const pFirm = (p.company_or_firm_name || '').trim().toLowerCase();
+        if (company && pFirm && (company === pFirm || pFirm.includes(company) || company.includes(pFirm))) {
+          score += 30;
+          matched.push('Company');
+        }
+        const sim = Math.max(
+          nameSimilarity(vName, p.contact_person_name),
+          nameSimilarity(vName, p.company_or_firm_name),
+        );
+        if (sim > 0) {
+          score += Math.round(25 * sim);
+          matched.push('Name');
+        }
+        return { partner: p, score: Math.min(100, score), matchedFields: matched };
+      })
+      .filter((x) => x.score >= 25)
+      .sort((a, b) => b.score - a.score);
 
-    const totalVisits = recent
+    // Score VisitorLogs
+    const scoredLogs = (recentLogs as any[])
+      .map((r) => {
+        const matched: string[] = [];
+        let score = 0;
+        if (phone10.length >= 10 && last10(r.phoneNumber) === phone10) {
+          score += 55;
+          matched.push('Phone');
+        }
+        if (email && r.email && r.email.trim().toLowerCase() === email) {
+          score += 25;
+          matched.push('Email');
+        }
+        if (company && r.companyName) {
+          const rc = r.companyName.trim().toLowerCase();
+          if (rc === company || rc.includes(company) || company.includes(rc)) {
+            score += 25;
+            matched.push('Company');
+          }
+        }
+        const sim = nameSimilarity(vName, r.visitorName);
+        if (sim > 0) {
+          score += Math.round(25 * sim);
+          matched.push('Name');
+        }
+        return { log: r, score: Math.min(100, score), matchedFields: matched };
+      })
+      .filter((x) => x.score >= 25)
+      .sort((a, b) => b.score - a.score);
+
+    // Score CrmLeads
+    const scoredLeads = (crmLeads as any[])
+      .map((l) => {
+        const cf = (l.customFields as any) || {};
+        const matched: string[] = [];
+        let score = 0;
+        if (phone10.length >= 10 && last10(l.phone) === phone10) {
+          score += 55;
+          matched.push('Phone');
+        }
+        const lEmail = String(cf.email || cf.Email || '').trim().toLowerCase();
+        if (email && lEmail && lEmail === email) {
+          score += 25;
+          matched.push('Email');
+        }
+        const sim = nameSimilarity(vName, l.name);
+        if (sim > 0) {
+          score += Math.round(25 * sim);
+          matched.push('Name');
+        }
+        return { lead: l, score: Math.min(100, score), matchedFields: matched };
+      })
+      .filter((x) => x.score >= 25)
+      .sort((a, b) => b.score - a.score);
+
+    const bestCp = cpCandidates[0] || null;
+    const recent = scoredLogs[0]?.log || null;
+    const crmLead = scoredLeads[0]?.lead || null;
+
+    if (!bestCp && !recent && !crmLead) return null;
+
+    const totalVisits = recent && last10(recent.phoneNumber).length >= 10
       ? await (prisma as any).visitorLog.count({
-          where: phoneWhere,
+          where: { phoneNumber: { endsWith: last10(recent.phoneNumber) } },
         })
-      : 0;
+      : recent
+        ? 1
+        : 0;
 
     const crmLeadFields = crmLead
       ? {
@@ -646,7 +1077,20 @@ export const visitorService = {
         }
       : {};
 
-    if (cp) {
+    const serializedCpCandidates = cpCandidates.slice(0, 5).map((c) => ({
+      hubPartnerId: c.partner.id,
+      contactPersonName: c.partner.contact_person_name || null,
+      companyName: c.partner.company_or_firm_name || null,
+      phone: c.partner.phone || null,
+      email: c.partner.email || null,
+      assignedToEmployeeId: c.partner.assigned_to_employee_id ?? null,
+      assignedToName: c.partner.assigned_to_name ?? null,
+      score: c.score,
+      matchedFields: c.matchedFields,
+    }));
+
+    if (bestCp) {
+      const cp = bestCp.partner;
       return {
         visitorName: cp.contact_person_name || cp.company_or_firm_name || recent?.visitorName || '',
         phoneNumber: cp.phone || cleanPhone,
@@ -664,6 +1108,9 @@ export const visitorService = {
         assignedToEmployeeId: cp.assigned_to_employee_id ?? null,
         assignedToName: cp.assigned_to_name ?? null,
         isNewCp: cp.is_new_cp === true,
+        matchScore: bestCp.score,
+        matchedFields: bestCp.matchedFields,
+        cpCandidates: serializedCpCandidates,
         ...crmLeadFields,
       };
     }
@@ -688,8 +1135,15 @@ export const visitorService = {
       isNewCp: recent?.isNewCp === true,
       referredByCpId: recent?.referredByCpId ?? null,
       referredByCpName: recent?.referredByCpName ?? null,
+      matchScore: scoredLogs[0]?.score ?? scoredLeads[0]?.score ?? 0,
+      matchedFields: scoredLogs[0]?.matchedFields ?? scoredLeads[0]?.matchedFields ?? [],
+      cpCandidates: serializedCpCandidates,
       ...crmLeadFields,
     };
+  },
+
+  async lookupByPhone(phoneNumber: string) {
+    return this.lookupVisitorOrCp({ phoneNumber });
   },
 
   async list(query?: {
@@ -989,28 +1443,63 @@ export const visitorService = {
   // ── Desk Configuration ───────────────────────────────────────────────────
 
   async getConfig(subOrganization?: string) {
-    const conf = await (prisma as any).visitorDeskConfig.findFirst({
-      where: subOrganization ? { subOrganization } : {},
-    });
-    return conf || {
+    const [conf, visitorWorkflows] = await Promise.all([
+      (prisma as any).visitorDeskConfig.findFirst({
+        where: subOrganization ? { subOrganization } : {},
+      }),
+      this.getVisitorWorkflows(subOrganization),
+    ]);
+    return {
       requirePhoto: false,
       requireGovtId: false,
       requireVehicle: false,
       overstayThresholdHours: 4,
       passNumberPrefix: 'NB-VIS-',
       autoNotifyHost: true,
+      ...(conf || {}),
+      visitorWorkflows,
     };
   },
 
   async updateConfig(subOrganization: string | undefined, data: any) {
-    return (prisma as any).visitorDeskConfig.upsert({
+    const patch: any = { ...data };
+    if (Array.isArray(data?.visitorWorkflows)) {
+      const normalized = data.visitorWorkflows
+        .map((w: any, idx: number) => normalizeWorkflowItem(w, idx))
+        .filter((w: VisitorTypeWorkflowConfig | null): w is VisitorTypeWorkflowConfig => Boolean(w));
+      patch.visitorWorkflows = normalized;
+
+      // Keep SystemLookup VISITOR_TYPE in sync for labels, active state, and sort order
+      for (const wf of normalized) {
+        await prisma.systemLookup
+          .upsert({
+            where: { category_code: { category: 'VISITOR_TYPE', code: wf.code } },
+            create: {
+              category: 'VISITOR_TYPE',
+              code: wf.code,
+              label: wf.label,
+              isActive: wf.isActive,
+              sortOrder: wf.sortOrder,
+            },
+            update: {
+              label: wf.label,
+              isActive: wf.isActive,
+              sortOrder: wf.sortOrder,
+            },
+          })
+          .catch(() => {});
+      }
+    }
+    const saved = await (prisma as any).visitorDeskConfig.upsert({
       where: { subOrganization: subOrganization || '__GLOBAL__' },
       create: {
         subOrganization: subOrganization || '__GLOBAL__',
-        ...data,
+        ...patch,
       },
-      update: data,
+      update: patch,
     });
+    const visitorWorkflows = await this.getVisitorWorkflows(subOrganization);
+    return { ...saved, visitorWorkflows };
   },
 
   // ── Public self check-in (lifetime poster QR — building-specific only) ────
@@ -1029,29 +1518,14 @@ export const visitorService = {
     });
     if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
 
-    // Dynamic visitor types from reception-managed system_lookups (same source as desk).
-    let visitorTypes: Array<{ code: string; label: string }> = [];
-    try {
-      const rows = await prisma.systemLookup.findMany({
-        where: { category: 'VISITOR_TYPE', isActive: true },
-        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-        select: { code: true, label: true },
-      });
-      visitorTypes = rows.map((r) => ({ code: r.code, label: r.label }));
-    } catch {
-      visitorTypes = [];
-    }
-    if (!visitorTypes.length) {
-      visitorTypes = [
-        { code: 'CLIENT', label: 'Client / Customer' },
-        { code: 'CHANNEL_PARTNER', label: 'Channel Partner (Hub)' },
-        { code: 'DSA', label: 'DSA' },
-        { code: 'VISITOR_CP', label: 'Visitor CP (Unregistered)' },
-        { code: 'VENDOR', label: 'Vendor / Partner' },
-        { code: 'GUEST', label: 'Personal Guest' },
-        { code: 'OTHER', label: 'Other' },
-      ];
-    }
+    const allWorkflows = await this.getVisitorWorkflows(building.subOrganization ?? undefined);
+    const publicWorkflows = allWorkflows.filter((w) => w.isActive && w.showInPublicForm);
+    const visitorTypes = publicWorkflows.map((w) => ({
+      code: w.code,
+      label: w.label,
+      requiresCompanyClient: w.requiresCompanyClient,
+      workflowMode: w.workflowMode,
+    }));
 
     // Dynamic visitor purposes from reception-managed system_lookups (same source as desk).
     let purposes: Array<{ code: string; label: string }> = [];
@@ -1168,7 +1642,6 @@ export const visitorService = {
     },
     rateKey: string,
   ) {
-    const { phone, visitorType } = assertMinimalWalkInFields(input);
     const buildingId = String(input.buildingId || '').trim();
     if (!buildingId) {
       throw new VisitorScanError(
@@ -1185,6 +1658,8 @@ export const visitorService = {
       where: { id: buildingId, isActive: true },
     });
     if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+    const workflows = await this.getVisitorWorkflows(building.subOrganization ?? undefined);
+    const { phone, visitorType } = assertMinimalWalkInFields(input, workflows);
 
     const hostId = Number(input.hostEmployeeId);
     const host = await prisma.employeeGeneralInfo.findFirst({
@@ -1329,11 +1804,12 @@ export const visitorService = {
       throw new Error('Purpose is required');
     }
     const effectiveType = data.visitorType ?? existing.visitorType;
-    if (needsCompanyClient(effectiveType)) {
+    const workflows = await this.getVisitorWorkflows(existing.subOrganization ?? undefined);
+    if (needsCompanyClient(effectiveType, workflows)) {
       const effectiveCompany = data.companyName !== undefined ? data.companyName : existing.companyName;
       const effectiveClient = data.clientName !== undefined ? data.clientName : existing.clientName;
-      if (!String(effectiveCompany || '').trim()) throw new Error('Company name is required for CP / DSA');
-      if (!String(effectiveClient || '').trim()) throw new Error('Client name is required for CP / DSA');
+      if (!String(effectiveCompany || '').trim()) throw new Error('Company name is required for this visitor type');
+      if (!String(effectiveClient || '').trim()) throw new Error('Client name is required for this visitor type');
     }
     str('meetingLocation');
     if (patch.hostEmployeeId !== undefined) data.hostEmployeeId = Number(patch.hostEmployeeId);

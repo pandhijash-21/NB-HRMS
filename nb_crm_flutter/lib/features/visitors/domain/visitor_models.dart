@@ -355,6 +355,9 @@ class ReturningVisitorProfile {
   final String? crmLeadCpName;
   final String? crmLeadHubPartnerId;
   final List<Map<String, dynamic>> crmLeadCpTransfers;
+  final int matchScore;
+  final List<String> matchedFields;
+  final List<Map<String, dynamic>> cpCandidates;
 
   const ReturningVisitorProfile({
     required this.visitorName,
@@ -380,6 +383,9 @@ class ReturningVisitorProfile {
     this.crmLeadCpName,
     this.crmLeadHubPartnerId,
     this.crmLeadCpTransfers = const [],
+    this.matchScore = 0,
+    this.matchedFields = const [],
+    this.cpCandidates = const [],
   });
 
   bool get isCpSelf {
@@ -418,6 +424,13 @@ class ReturningVisitorProfile {
       crmLeadHubPartnerId: json['crmLeadHubPartnerId']?.toString(),
       crmLeadCpTransfers: rawTransfers is List
           ? rawTransfers.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+          : const [],
+      matchScore: (json['matchScore'] as num?)?.toInt() ?? 0,
+      matchedFields: (json['matchedFields'] is List)
+          ? (json['matchedFields'] as List).map((e) => e.toString()).toList()
+          : const [],
+      cpCandidates: (json['cpCandidates'] is List)
+          ? (json['cpCandidates'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()
           : const [],
     );
   }
@@ -519,6 +532,110 @@ class CourierLog {
   bool get isCollected => status == 'COLLECTED';
 }
 
+class VisitorTypeWorkflowConfig {
+  final String code;
+  final String label;
+  final bool isActive;
+  final int sortOrder;
+  final String workflowMode; // DIRECT_CLIENT, REGISTERED_CP, UNREGISTERED_CP, CP_CUSTOMER, VENDOR_OTHER
+  final bool requiresCompanyClient;
+  final bool requiresAssignedStaff;
+  final bool showHubCpPicker;
+  final bool showReferringCpPicker;
+  final bool isUnregisteredCp;
+  final bool createsLeadOnCheckIn;
+  final bool syncsLeadToHub;
+  final bool allowsCpTransfer;
+  final bool showInPublicForm;
+
+  const VisitorTypeWorkflowConfig({
+    required this.code,
+    required this.label,
+    this.isActive = true,
+    this.sortOrder = 0,
+    this.workflowMode = 'VENDOR_OTHER',
+    this.requiresCompanyClient = false,
+    this.requiresAssignedStaff = false,
+    this.showHubCpPicker = false,
+    this.showReferringCpPicker = false,
+    this.isUnregisteredCp = false,
+    this.createsLeadOnCheckIn = false,
+    this.syncsLeadToHub = false,
+    this.allowsCpTransfer = false,
+    this.showInPublicForm = true,
+  });
+
+  factory VisitorTypeWorkflowConfig.fromJson(Map<String, dynamic> json) {
+    return VisitorTypeWorkflowConfig(
+      code: (json['code'] ?? '').toString().toUpperCase(),
+      label: (json['label'] ?? json['code'] ?? '').toString(),
+      isActive: json['isActive'] ?? true,
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
+      workflowMode: (json['workflowMode'] ?? 'VENDOR_OTHER').toString().toUpperCase(),
+      requiresCompanyClient: json['requiresCompanyClient'] == true,
+      requiresAssignedStaff: json['requiresAssignedStaff'] == true,
+      showHubCpPicker: json['showHubCpPicker'] == true,
+      showReferringCpPicker: json['showReferringCpPicker'] == true,
+      isUnregisteredCp: json['isUnregisteredCp'] == true,
+      createsLeadOnCheckIn: json['createsLeadOnCheckIn'] == true,
+      syncsLeadToHub: json['syncsLeadToHub'] == true,
+      allowsCpTransfer: json['allowsCpTransfer'] == true,
+      showInPublicForm: json['showInPublicForm'] ?? true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'label': label,
+        'isActive': isActive,
+        'sortOrder': sortOrder,
+        'workflowMode': workflowMode,
+        'requiresCompanyClient': requiresCompanyClient,
+        'requiresAssignedStaff': requiresAssignedStaff,
+        'showHubCpPicker': showHubCpPicker,
+        'showReferringCpPicker': showReferringCpPicker,
+        'isUnregisteredCp': isUnregisteredCp,
+        'createsLeadOnCheckIn': createsLeadOnCheckIn,
+        'syncsLeadToHub': syncsLeadToHub,
+        'allowsCpTransfer': allowsCpTransfer,
+        'showInPublicForm': showInPublicForm,
+      };
+
+  VisitorTypeWorkflowConfig copyWith({
+    String? code,
+    String? label,
+    bool? isActive,
+    int? sortOrder,
+    String? workflowMode,
+    bool? requiresCompanyClient,
+    bool? requiresAssignedStaff,
+    bool? showHubCpPicker,
+    bool? showReferringCpPicker,
+    bool? isUnregisteredCp,
+    bool? createsLeadOnCheckIn,
+    bool? syncsLeadToHub,
+    bool? allowsCpTransfer,
+    bool? showInPublicForm,
+  }) {
+    return VisitorTypeWorkflowConfig(
+      code: code ?? this.code,
+      label: label ?? this.label,
+      isActive: isActive ?? this.isActive,
+      sortOrder: sortOrder ?? this.sortOrder,
+      workflowMode: workflowMode ?? this.workflowMode,
+      requiresCompanyClient: requiresCompanyClient ?? this.requiresCompanyClient,
+      requiresAssignedStaff: requiresAssignedStaff ?? this.requiresAssignedStaff,
+      showHubCpPicker: showHubCpPicker ?? this.showHubCpPicker,
+      showReferringCpPicker: showReferringCpPicker ?? this.showReferringCpPicker,
+      isUnregisteredCp: isUnregisteredCp ?? this.isUnregisteredCp,
+      createsLeadOnCheckIn: createsLeadOnCheckIn ?? this.createsLeadOnCheckIn,
+      syncsLeadToHub: syncsLeadToHub ?? this.syncsLeadToHub,
+      allowsCpTransfer: allowsCpTransfer ?? this.allowsCpTransfer,
+      showInPublicForm: showInPublicForm ?? this.showInPublicForm,
+    );
+  }
+}
+
 class VisitorDeskConfig {
   final bool requirePhoto;
   final bool requireGovtId;
@@ -526,6 +643,7 @@ class VisitorDeskConfig {
   final int overstayThresholdHours;
   final String passNumberPrefix;
   final bool autoNotifyHost;
+  final List<VisitorTypeWorkflowConfig> visitorWorkflows;
 
   const VisitorDeskConfig({
     this.requirePhoto = false,
@@ -534,9 +652,11 @@ class VisitorDeskConfig {
     this.overstayThresholdHours = 4,
     this.passNumberPrefix = 'NB-VIS-',
     this.autoNotifyHost = true,
+    this.visitorWorkflows = const [],
   });
 
   factory VisitorDeskConfig.fromJson(Map<String, dynamic> json) {
+    final rawWf = json['visitorWorkflows'];
     return VisitorDeskConfig(
       requirePhoto: json['requirePhoto'] ?? json['require_photo'] ?? false,
       requireGovtId: json['requireGovtId'] ?? json['require_govt_id'] ?? false,
@@ -544,6 +664,9 @@ class VisitorDeskConfig {
       overstayThresholdHours: (json['overstayThresholdHours'] ?? json['overstay_threshold_hours'] as num?)?.toInt() ?? 4,
       passNumberPrefix: json['passNumberPrefix']?.toString() ?? json['pass_number_prefix']?.toString() ?? 'NB-VIS-',
       autoNotifyHost: json['autoNotifyHost'] ?? json['auto_notify_host'] ?? true,
+      visitorWorkflows: rawWf is List
+          ? rawWf.map((e) => VisitorTypeWorkflowConfig.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+          : const [],
     );
   }
 }

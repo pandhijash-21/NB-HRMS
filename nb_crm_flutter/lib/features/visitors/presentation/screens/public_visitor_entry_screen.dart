@@ -133,6 +133,11 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
 
   bool get _needsCompanyClient {
     final t = _visitorType.toUpperCase();
+    for (final item in _visitorTypes) {
+      if ((item['code'] ?? '').toString().toUpperCase() == t && item.containsKey('requiresCompanyClient')) {
+        return item['requiresCompanyClient'].toString().toLowerCase() == 'true';
+      }
+    }
     return t == 'CHANNEL_PARTNER' || t == 'DSA' || t == 'CP' || t == 'VISITOR_CP';
   }
 

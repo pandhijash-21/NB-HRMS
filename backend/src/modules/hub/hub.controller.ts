@@ -143,12 +143,12 @@ export const hubController = {
       const assignedToEmployeeId =
         rawAssignedId != null && Number.isFinite(Number(rawAssignedId))
           ? Number(rawAssignedId)
-          : actor.employeeId;
+          : null;
       const assignedToName =
         (req.body?.assigned_to_name ?? req.body?.assignedToName) ||
-        (assignedToEmployeeId === actor.employeeId
-          ? actor.name
-          : await resolveEmployeeName(assignedToEmployeeId));
+        (assignedToEmployeeId != null
+          ? await resolveEmployeeName(assignedToEmployeeId)
+          : null);
 
       const created = await hubApiService.createPartner(req.body);
 

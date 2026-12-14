@@ -518,6 +518,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                           DataColumn(label: Text('Lead Source', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('CP Name / Firm', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('History', style: TextStyle(fontWeight: FontWeight.bold))),
                         ],
                         rows: List.generate(todayVisitedLeads.length, (i) {
                           final lead = todayVisitedLeads[i];
@@ -589,6 +590,17 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                                     border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
                                   ),
                                   child: Text(lead.visitCountBadge, style: const TextStyle(color: Color(0xFF047857), fontWeight: FontWeight.bold, fontSize: 12)),
+                                ),
+                              ),
+                              DataCell(
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.history_rounded, size: 15),
+                                  label: const Text('History', style: TextStyle(fontSize: 12)),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  ),
+                                  onPressed: () => _showFullLeadHistoryDialog(context, lead),
                                 ),
                               ),
                             ],
@@ -1284,6 +1296,146 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
           ),
         ),
       ],
+    );
+  }
+
+  void _showFullLeadHistoryDialog(BuildContext context, CrmLead lead) {
+    final custom = lead.customFields;
+    final siteVisits = custom['siteVisits'] is List ? custom['siteVisits'] as List : const [];
+    final cpHistory = custom['cpHistory'] is List ? custom['cpHistory'] as List : const [];
+    final transferHistory = custom['transferHistory'] is List ? custom['transferHistory'] as List : const [];
+    final events = custom['events'] is List ? custom['events'] as List : const [];
+    final cpName = (lead.channelPartnerName ?? custom['channel_partner']?.toString() ?? '').trim();
+    final handledBy = (custom['currentlyHandledByName']?.toString() ?? '').trim();
+    final remarks = (custom['remarks']?.toString() ?? '').trim();
+
+    Widget sectionTitle(String title, IconData icon, Color color) => Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 6),
+          child: Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: 6),
+              Text(
+                title,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color),
+              ),
+            ],
+          ),
+        );
+
+    String fmtIso(dynamic raw) {
+      final dt = DateTime.tryParse(raw?.toString() ?? '');
+      if (dt == null) return raw?.toString() ?? '';
+      return DateFormat('dd MMM yyyy · hh:mm a').format(dt.toLocal());
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.history_rounded, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Lead History — ${lead.name.isNotEmpty ? lead.name : lead.phone}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Mobile: +91 ${lead.phone} • Status: ${lead.status}', style: const TextStyle(fontSize: 12.5)),
+                Text(
+                  'Source: ${lead.leadSource ?? "Walk IN"}${cpName.isNotEmpty ? " • Current CP: $cpName" : ""}',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                Text(
+                  'Primary Sales (To Meet): ${lead.assignedToName ?? "Unassigned"}'
+                  '${handledBy.isNotEmpty ? " • Handled By: $handledBy" : ""}',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                if (remarks.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Remarks: $remarks', style: const TextStyle(fontSize: 12)),
+                  ),
+
+                sectionTitle('Site Visits (${siteVisits.length})', Icons.location_on_outlined, const Color(0xFF0D9488)),
+                if (siteVisits.isEmpty)
+                  const Text('No site visit history recorded.', style: TextStyle(fontSize: 12, color: Colors.grey))
+                else
+                  ...siteVisits.reversed.map((v) {
+                    final m = v is Map ? v : const {};
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        'Visit #${m['visitNumber'] ?? '-'} • ${fmtIso(m['visitedAt'])}\n'
+                        'Handled by: ${m['salesRepName'] ?? '-'}${m['remarks'] != null ? ' • ${m['remarks']}' : ''}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    );
+                  }),
+
+                sectionTitle('CP Transfer History (${cpHistory.length})', Icons.swap_horiz_rounded, const Color(0xFF7C3AED)),
+                if (cpHistory.isEmpty)
+                  const Text('No CP transfers recorded.', style: TextStyle(fontSize: 12, color: Colors.grey))
+                else
+                  ...cpHistory.reversed.map((c) {
+                    final m = c is Map ? c : const {};
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '${m['fromCpName'] ?? 'Direct'} → ${m['toCpName'] ?? '-'} • ${fmtIso(m['transferredAt'])}\n'
+                        'By: ${m['transferredByName'] ?? 'Desk / Admin'}${m['remarks'] != null ? ' • ${m['remarks']}' : ''}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    );
+                  }),
+
+                sectionTitle('Sales Rep Transfers (${transferHistory.length})', Icons.person_outline, const Color(0xFF2563EB)),
+                if (transferHistory.isEmpty)
+                  const Text('No sales rep transfers recorded.', style: TextStyle(fontSize: 12, color: Colors.grey))
+                else
+                  ...transferHistory.reversed.map((t) {
+                    final m = t is Map ? t : const {};
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '${m['fromName'] ?? 'Unassigned'} → ${m['toName'] ?? '-'} • ${fmtIso(m['transferredAt'])}\n'
+                        'By: ${m['transferredByName'] ?? 'Admin'}${m['remarks'] != null ? ' • ${m['remarks']}' : ''}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    );
+                  }),
+
+                if (events.isNotEmpty) ...[
+                  sectionTitle('Activity Events (${events.length})', Icons.timeline_rounded, const Color(0xFFD97706)),
+                  ...events.reversed.map((ev) {
+                    final m = ev is Map ? ev : const {};
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '${m['type'] ?? 'EVENT'} • ${fmtIso(m['timestamp'])} • ${m['by'] ?? ''}',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+        ],
+      ),
     );
   }
 }

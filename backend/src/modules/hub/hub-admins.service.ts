@@ -329,11 +329,18 @@ export const hubAdminsService = {
    */
   async isCpAdmin(authUser: any): Promise<boolean> {
     if (!authUser) return false;
-    const role = String(
+    let role = String(
       authUser?.roleName ||
         authUser?.role?.name ||
         (typeof authUser?.role === 'string' ? authUser.role : ''),
     ).toUpperCase();
+    if (!role && authUser?.id) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: String(authUser.id) },
+        select: { role: { select: { name: true } } },
+      });
+      role = String(dbUser?.role?.name || '').toUpperCase();
+    }
     const compact = role.replace(/[\s_-]+/g, '');
     if (
       compact === 'SUPERADMIN' ||

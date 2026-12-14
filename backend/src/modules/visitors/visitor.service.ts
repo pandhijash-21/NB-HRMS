@@ -351,19 +351,23 @@ export const visitorService = {
         },
       });
 
-      if (shouldTransferCp && cpId) {
-        await crmService
-          .transferLeadToCp(
-            existing.id,
-            {
-              toCpId: cpId,
-              toCpName: cpName || undefined,
-              remarks: params.remarks?.trim() || 'Customer visited with registered Channel Partner at Visitor Desk',
-              source: 'FRONT_DESK',
-            },
-            { userId: params.receptionistId || undefined },
-          )
-          .catch(() => {});
+      if (shouldTransferCp && cpId && params.receptionistId) {
+        const { hubAdminsService } = await import('../hub/hub-admins.service');
+        const canTransfer = await hubAdminsService.isCpAdmin({ id: params.receptionistId });
+        if (canTransfer) {
+          await crmService
+            .transferLeadToCp(
+              existing.id,
+              {
+                toCpId: cpId,
+                toCpName: cpName || undefined,
+                remarks: params.remarks?.trim() || 'Customer visited with registered Channel Partner at Visitor Desk',
+                source: 'FRONT_DESK',
+              },
+              { userId: params.receptionistId },
+            )
+            .catch(() => {});
+        }
       }
 
       try {

@@ -513,13 +513,31 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                           DataColumn(label: Text('Visitor Name', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Mobile', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Assigned Sales Rep', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Handled By & Remarks', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Visit Time', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Lead Source', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('CP Name / Firm', style: TextStyle(fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
                         ],
                         rows: List.generate(todayVisitedLeads.length, (i) {
                           final lead = todayVisitedLeads[i];
                           final visitTime = lead.visitedAt ?? lead.updatedAt;
+                          final cpName = (lead.channelPartnerName ??
+                                  lead.customFields['channel_partner']?.toString() ??
+                                  '')
+                              .trim();
+                          final company = (lead.customFields['companyName']?.toString() ?? '').trim();
+                          final cpDisplay = cpName.isNotEmpty
+                              ? (company.isNotEmpty && company.toLowerCase() != cpName.toLowerCase()
+                                  ? '$cpName ($company)'
+                                  : cpName)
+                              : (company.isNotEmpty ? company : '-');
+                          final handledBy = (lead.customFields['currentlyHandledByName']?.toString() ?? '').trim();
+                          final remark = (lead.customFields['remarks']?.toString() ?? '').trim();
+                          final handledSummary = [
+                            if (handledBy.isNotEmpty) handledBy,
+                            if (remark.isNotEmpty) remark,
+                          ].join(' • ');
 
                           return DataRow(
                             cells: [
@@ -536,8 +554,32 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                                   ],
                                 ),
                               ),
+                              DataCell(
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 220),
+                                  child: Text(
+                                    handledSummary.isNotEmpty ? handledSummary : '-',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ),
                               DataCell(Text(DateFormat('hh:mm a').format(visitTime))),
                               DataCell(Text(lead.leadSource ?? 'Walk IN')),
+                              DataCell(
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 180),
+                                  child: Text(
+                                    cpDisplay,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: cpDisplay != '-' ? FontWeight.w600 : FontWeight.normal,
+                                    ),
+                                  ),
+                                ),
+                              ),
                               DataCell(
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

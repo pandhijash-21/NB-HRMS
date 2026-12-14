@@ -524,50 +524,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     }
   }
 
-  Future<void> _promptOwningCpForCustomer(ChannelPartnerOption? suggested) async {
-    ChannelPartnerOption? selected = suggested ?? _referredByCp;
-    final confirmed = await showDialog<ChannelPartnerOption>(
-      context: context,
-      builder: (ctx) {
-        final p = _VmsPalette.of(ctx);
-        return StatefulBuilder(
-          builder: (ctx, setDlg) => AlertDialog(
-            backgroundColor: p.card,
-            title: Text('Which CP owns this customer?', style: GoogleFonts.inter(color: p.textPrimary, fontWeight: FontWeight.bold)),
-            content: SizedBox(
-              width: 420,
-              child: NbSearchableDropdown<ChannelPartnerOption>(
-                items: _channelPartners,
-                value: selected,
-                hint: 'Select referring Channel Partner',
-                itemLabel: (c) => c.displayName,
-                itemSubtitle: (c) => c.phone ?? c.email,
-                onChanged: (v) => setDlg(() => selected = v),
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Skip', style: TextStyle(color: p.textMuted))),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
-                onPressed: selected == null ? null : () => Navigator.pop(ctx, selected),
-                child: const Text('Confirm CP'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    if (confirmed != null && mounted) {
-      setState(() => _referredByCp = confirmed);
-      final profile = _returningProfile;
-      if (profile?.crmLeadId != null &&
-          profile!.crmLeadHubPartnerId != null &&
-          profile.crmLeadHubPartnerId != confirmed.id) {
-        await _openTransferLeadToCpDialog(profile, _VmsPalette.of(context), preselected: confirmed);
-      }
-    }
-  }
-
   void _onChannelPartnerSelected(ChannelPartnerOption? cp) {
     if (cp == null) {
       setState(() {
@@ -2047,11 +2003,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       dropdownColor: p.card,
                       itemLabel: (cp) => cp.displayName,
                       itemSubtitle: (cp) => cp.phone ?? cp.email,
-                      onChanged: (val) async {
+                      onChanged: (val) {
                         setState(() => _referredByCp = val);
-                        if (val != null) {
-                          await _promptOwningCpForCustomer(val);
-                        }
                       },
                       decoration: _inputDecoration(
                         p,

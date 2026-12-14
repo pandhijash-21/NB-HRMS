@@ -111,6 +111,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   late final String _buildingId;
   String? _buildingName;
   List<Map<String, dynamic>> _hosts = const [];
+  List<ChannelPartnerOption> _channelPartners = const [];
+  ChannelPartnerOption? _selectedChannelPartner;
+  ChannelPartnerOption? _referredByCp;
   List<Map<String, String>> _visitorTypes = const [
     {'code': 'CHANNEL_PARTNER', 'label': 'Channel Partner', 'requiresCompanyClient': 'true'},
     {'code': 'VISITOR', 'label': 'Visitor', 'requiresCompanyClient': 'false'},
@@ -138,13 +141,37 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
 
   VisitorRepository get _repo => context.read<VisitorRepository>();
 
-  bool get _needsCompanyClient {
+  Map<String, String>? get _activeTypeMeta {
     final t = _visitorType.toUpperCase();
     for (final item in _visitorTypes) {
-      if ((item['code'] ?? '').toString().toUpperCase() == t && item.containsKey('requiresCompanyClient')) {
-        return item['requiresCompanyClient'].toString().toLowerCase() == 'true';
-      }
+      if ((item['code'] ?? '').toString().toUpperCase() == t) return item;
     }
+    return null;
+  }
+
+  bool get _isCpCustomerType {
+    final t = _visitorType.toUpperCase();
+    final mode = (_activeTypeMeta?['workflowMode'] ?? '').toUpperCase();
+    return mode == 'CP_CUSTOMER' || t == 'CP_CUSTOMER';
+  }
+
+  bool get _isChannelPartner {
+    final t = _visitorType.toUpperCase();
+    final mode = (_activeTypeMeta?['workflowMode'] ?? '').toUpperCase();
+    return mode == 'REGISTERED_CP' ||
+        mode == 'VISITOR_CP' ||
+        t == 'CHANNEL_PARTNER' ||
+        t == 'VISITOR_CP' ||
+        t == 'CP' ||
+        t == 'DSA';
+  }
+
+  bool get _needsCompanyClient {
+    final meta = _activeTypeMeta;
+    if (meta != null && meta.containsKey('requiresCompanyClient')) {
+      return meta['requiresCompanyClient'].toString().toLowerCase() == 'true';
+    }
+    final t = _visitorType.toUpperCase();
     return t == 'CHANNEL_PARTNER' || t == 'DSA' || t == 'CP' || t == 'VISITOR_CP';
   }
 
@@ -224,8 +251,16 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       if (!mounted) return;
       final types = _parseLookupList(data['visitorTypes']);
       final purposes = _parseLookupList(data['purposes']);
+      final rawCps = data['channelPartners'];
+      final cps = <ChannelPartnerOption>[
+        if (rawCps is List)
+          for (final item in rawCps)
+            if (item is Map)
+              ChannelPartnerOption.fromJson(Map<String, dynamic>.from(item)),
+      ];
       setState(() {
         _buildingName = data['buildingName']?.toString();
+        _channelPartners = cps;
         if (types.isNotEmpty) {
           _visitorTypes = types;
           if (!_visitorTypes.any((t) => t['code'] == _visitorType)) {
@@ -371,6 +406,12 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         if (_needsCompanyClient) 'clientName': _clientCtrl.text.trim(),
         if (_needsCompanyClient && _clientPhoneCtrl.text.trim().isNotEmpty)
           'clientPhone': _clientPhoneCtrl.text.trim(),
+        if (_isChannelPartner && _selectedChannelPartner != null)
+          'hubPartnerId': _selectedChannelPartner!.id,
+        if (_isCpCustomerType && _referredByCp != null) ...{
+          'referredByCpId': _referredByCp!.id,
+          'referredByCpName': _referredByCp!.displayName,
+        },
       });
       final when = DateFormat(kVisitorFacingTimePattern).format(pass.checkInTime.toLocal());
       if (!mounted) return;
@@ -385,6 +426,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         _companyCtrl.clear();
         _clientCtrl.clear();
         _clientPhoneCtrl.clear();
+        _selectedChannelPartner = null;
+        _referredByCp = null;
         _hostSearchCtrl.clear();
         _selectedHost = null;
         _hosts = const [];
@@ -575,11 +618,61 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         ],
         onChanged: (v) => setState(() {
           _visitorType = v ?? _visitorTypes.first['code']!;
+          if (!_isChannelPartner) _selectedChannelPartner = null;
+          if (!_isCpCustomerType) _referredByCp = null;
           _error = null;
         }),
         decoration: _decoration(p, 'Visitor type'),
         dropdownColor: p.card,
       ),
+      if (_isCpCustomerType && _channelPartners.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Text('Referring Channel Partner', style: _labelStyle(p)),
+        const SizedBox(height: 6),
+        NbSearchableDropdown<ChannelPartnerOption>(
+          key: ValueKey('pub-ref-cp-${_referredByCp?.id ?? "none"}'),
+          items: _channelPartners,
+          value: _referredByCp,
+          hint: 'Select which Channel Partner referred you…',
+          prefixIcon: Icons.handshake_outlined,
+          dropdownColor: p.card,
+          itemLabel: (cp) => cp.displayName,
+          itemSubtitle: (cp) => cp.contactPersonName ?? '',
+          onChanged: (val) => setState(() {
+            _referredByCp = val;
+            _error = null;
+          }),
+          decoration: _decoration(p, 'Select referring Channel Partner'),
+        ),
+      ],
+      if (_isChannelPartner && _channelPartners.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Text('Channel Partner (if registered)', style: _labelStyle(p)),
+        const SizedBox(height: 6),
+        NbSearchableDropdown<ChannelPartnerOption>(
+          key: ValueKey('pub-cp-${_selectedChannelPartner?.id ?? "none"}'),
+          items: _channelPartners,
+          value: _selectedChannelPartner,
+          hint: 'Search existing Channel Partner (optional)…',
+          prefixIcon: Icons.handshake_outlined,
+          dropdownColor: p.card,
+          itemLabel: (cp) => cp.displayName,
+          itemSubtitle: (cp) => cp.contactPersonName ?? '',
+          onChanged: (val) => setState(() {
+            _selectedChannelPartner = val;
+            if (val != null) {
+              if (_companyCtrl.text.trim().isEmpty && (val.companyOrFirmName ?? '').trim().isNotEmpty) {
+                _companyCtrl.text = val.companyOrFirmName!.trim();
+              }
+              if (_nameCtrl.text.trim().isEmpty && (val.contactPersonName ?? '').trim().isNotEmpty) {
+                _nameCtrl.text = val.contactPersonName!.trim();
+              }
+            }
+            _error = null;
+          }),
+          decoration: _decoration(p, 'Search existing Channel Partner'),
+        ),
+      ],
       if (_needsCompanyClient) ...[
         const SizedBox(height: 12),
         Text('Company name *', style: _labelStyle(p)),

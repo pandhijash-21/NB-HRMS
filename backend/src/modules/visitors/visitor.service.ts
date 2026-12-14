@@ -1723,6 +1723,28 @@ export const visitorService = {
       ];
     }
 
+    let channelPartners: Array<{
+      id: string;
+      company_or_firm_name?: string | null;
+      contact_person_name?: string | null;
+      username?: string | null;
+      assigned_to_employee_id?: number | null;
+      assigned_to_name?: string | null;
+    }> = [];
+    try {
+      const cps = await hubApiService.listChannelPartners();
+      channelPartners = (Array.isArray(cps) ? cps : []).map((cp: any) => ({
+        id: String(cp.id),
+        company_or_firm_name: cp.company_or_firm_name ?? cp.companyOrFirmName ?? null,
+        contact_person_name: cp.contact_person_name ?? cp.contactPersonName ?? null,
+        username: cp.username ?? null,
+        assigned_to_employee_id: cp.assigned_to_employee_id ?? cp.assignedToEmployeeId ?? null,
+        assigned_to_name: cp.assigned_to_name ?? cp.assignedToName ?? null,
+      }));
+    } catch {
+      channelPartners = [];
+    }
+
     return {
       buildingId: building.id,
       buildingName: building.name,
@@ -1732,6 +1754,7 @@ export const visitorService = {
       buildingScoped: true,
       visitorTypes,
       purposes,
+      channelPartners,
       timezone: 'Asia/Kolkata',
     };
   },
@@ -1810,6 +1833,12 @@ export const visitorService = {
       visitorType?: string;
       companyName?: string;
       clientName?: string;
+      clientPhone?: string;
+      hubPartnerId?: string;
+      referredByCpId?: string;
+      referredByCpName?: string;
+      assignedToEmployeeId?: number;
+      currentlyHandledById?: number;
       buildingId?: string;
     },
     rateKey: string,
@@ -1852,6 +1881,12 @@ export const visitorService = {
           visitorType,
           companyName: input.companyName,
           clientName: input.clientName,
+          clientPhone: input.clientPhone,
+          hubPartnerId: input.hubPartnerId,
+          referredByCpId: input.referredByCpId,
+          referredByCpName: input.referredByCpName,
+          assignedToEmployeeId: input.assignedToEmployeeId ?? hostId,
+          currentlyHandledById: input.currentlyHandledById ?? hostId,
           buildingId: building.id,
           buildingName: building.name,
           subOrganization: building.subOrganization || undefined,

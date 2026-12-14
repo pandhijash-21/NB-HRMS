@@ -1756,6 +1756,33 @@ class CrmRepository {
     );
   }
 
+  Future<int> getNewCpLimit() async {
+    return _dio.getEnvelope<int>(
+      'crm/partners/new-cp-limit',
+      parse: (raw) {
+        if (raw is Map) {
+          final v = int.tryParse('${raw['limit'] ?? ''}');
+          if (v != null && v >= 1 && v <= 500) return v;
+        }
+        return 10;
+      },
+    );
+  }
+
+  Future<int> setNewCpLimit(int limit) async {
+    return _dio.putEnvelope<int>(
+      'crm/partners/new-cp-limit',
+      data: {'limit': limit},
+      parse: (raw) {
+        if (raw is Map) {
+          final v = int.tryParse('${raw['limit'] ?? ''}');
+          if (v != null && v >= 1 && v <= 500) return v;
+        }
+        return limit;
+      },
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Ops Health (admin / ITADMIN)
   // ---------------------------------------------------------------------------

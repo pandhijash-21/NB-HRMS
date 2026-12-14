@@ -434,4 +434,53 @@ export const hubController = {
       res.status(500).json(fail(err.message || 'Failed to fetch CP dashboard'));
     }
   },
+
+  /**
+   * GET /api/crm/partners/new-cp-limit (and /api/hub-bridge/new-cp-limit)
+   * Returns how many newest onboarded CPs should be shown in the NB Hub "New CP" tab.
+   */
+  async getNewCpLimit(_req: Request, res: Response) {
+    try {
+      const row = await prisma.crmSetting.findUnique({ where: { key: 'nb_hub_new_cp_limit' } });
+      const parsed = row ? parseInt(row.value, 10) : NaN;
+      const limit = Number.isFinite(parsed) && parsed >= 1 && parsed <= 500 ? parsed : 10;
+      res.json(ok({ limit }));
+    } catch (err: any) {
+      console.error('[HubController.getNewCpLimit]', err);
+      res.status(500).json(fail(err.message || 'Failed to load New CP limit'));
+    }
+  },
+
+  /**
+   * PUT /api/crm/partners/new-cp-limit
+   * Updates the count (x) of newest onboarded CPs shown in the NB Hub "New CP" tab.
+   */
+  async setNewCpLimit(req: Request, res: Response) {
+    try {
+      const raw = req.body?.limit ?? req.body?.count;
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 500) {
+        return res.status(400).json(fail('limit must be a number between 1 and 500'));
+      }
+      const limit = Math.round(parsed);
+      const user = (req as any).user;
+      await prisma.crmSetting.upsert({
+        where: { key: 'nb_hub_new_cp_limit' },
+        update: {
+          value: String(limit),
+          updatedBy: user?.id ? String(user.id) : null,
+        },
+        create: {
+          key: 'nb_hub_new_cp_limit',
+          value: String(limit),
+          description: 'Number of newest onboarded CPs shown in NB Hub New CP tab',
+          updatedBy: user?.id ? String(user.id) : null,
+        },
+      });
+      res.json(ok({ limit }));
+    } catch (err: any) {
+      console.error('[HubController.setNewCpLimit]', err);
+      res.status(500).json(fail(err.message || 'Failed to update New CP limit'));
+    }
+  },
 };

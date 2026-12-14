@@ -36,6 +36,10 @@ hubRouter.get('/trash/records', hubController.getTrash);
 hubRouter.get('/admins', hubController.getHubAdmins);
 hubRouter.put('/admins', hubController.setHubAdmins);
 
+// Configurable New CP display count for NB Hub (must precede /:identifier)
+hubRouter.get('/new-cp-limit', hubController.getNewCpLimit);
+hubRouter.put('/new-cp-limit', hubController.setNewCpLimit);
+
 // Explicit profile endpoint
 hubRouter.get('/profile', hubController.getPartnerByIdentifier);
 hubRouter.get('/profile/:identifier', hubController.getPartnerByIdentifier);
@@ -151,3 +155,6 @@ hubBridgeRouter.get('/admins', async (_req: Request, res: Response) => {
     res.status(500).json({ success: false, message: err.message || 'Failed to list Hub admins' });
   }
 });
+
+/** Hub app: fetch configurable New CP tab limit (x). */
+hubBridgeRouter.get('/new-cp-limit', hubController.getNewCpLimit);

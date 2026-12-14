@@ -640,7 +640,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         ),
       ],
       const SizedBox(height: 8),
-      if (_selectedHost != null)
+      if (_selectedHost != null) ...[
         Align(
           alignment: Alignment.centerLeft,
           child: Chip(
@@ -658,26 +658,42 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
             deleteIconColor: p.muted,
             onDeleted: () => setState(() => _selectedHost = null),
           ),
-        )
-      else if (_hostSearchCtrl.text.trim().isNotEmpty)
+        ),
+        const SizedBox(height: 6),
+      ],
+      if (_hostSearchCtrl.text.trim().isNotEmpty && _hosts.isNotEmpty)
         ..._hosts.take(8).map((h) {
           final dept = h['department']?.toString().trim();
+          final isSelected = _selectedHost != null &&
+              '${_selectedHost!['employeeId']}' == '${h['employeeId']}';
           return Material(
-            color: Colors.transparent,
+            color: isSelected ? p.chipBg : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
-            child: ListTile(
+            child: CheckboxListTile(
               dense: true,
-              title: Text(h['fullName']?.toString() ?? '', style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+              value: isSelected,
+              controlAffinity: ListTileControlAffinity.leading,
+              activeColor: p.accent,
+              checkColor: Colors.white,
+              side: BorderSide(color: p.muted),
+              title: Text(
+                h['fullName']?.toString() ?? '',
+                style: TextStyle(color: p.text, fontWeight: FontWeight.w600),
+              ),
               subtitle: dept == null || dept.isEmpty
                   ? null
                   : Text(dept, style: TextStyle(color: p.muted, fontSize: 12)),
-              onTap: () => setState(() {
-                _selectedHost = h;
-                _hostSearchError = null;
-                _error = null;
+              onChanged: (checked) => setState(() {
+                if (checked == true) {
+                  _selectedHost = h;
+                  _hostSearchError = null;
+                  _error = null;
+                } else if (isSelected) {
+                  _selectedHost = null;
+                }
               }),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              minVerticalPadding: 8,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
           );
         }),

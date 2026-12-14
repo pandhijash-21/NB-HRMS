@@ -341,12 +341,6 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         selectedB = deskScope.assignedBuilding;
       }
 
-      final dataResults = await Future.wait([
-        _visitorRepo.getStats(buildingId: selectedB?.id),
-        _visitorRepo.listVisitors(buildingId: selectedB?.id),
-        _visitorRepo.listCouriers(buildingId: selectedB?.id),
-      ]);
-
       if (!mounted) return;
       setState(() {
         _deskScope = deskScope;
@@ -363,17 +357,33 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         if (workflows.isNotEmpty) {
           _workflows = workflows;
         }
+      });
+
+      Object? visitorErr;
+      final dataResults = await Future.wait([
+        _visitorRepo.getStats(buildingId: selectedB?.id).catchError((_) => const VisitorStats()),
+        _visitorRepo.listVisitors(buildingId: selectedB?.id).catchError((e) {
+          visitorErr = e;
+          return <VisitorLog>[];
+        }),
+        _visitorRepo.listCouriers(buildingId: selectedB?.id).catchError((_) => <CourierLog>[]),
+      ]);
+
+      if (!mounted) return;
+      setState(() {
         _stats = dataResults[0] as VisitorStats;
         _visitors = dataResults[1] as List<VisitorLog>;
         _couriers = dataResults[2] as List<CourierLog>;
         _loading = false;
-        _errorMessage = null;
+        _errorMessage = visitorErr != null
+            ? 'Failed to load front desk data: $visitorErr'
+            : null;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _errorMessage = 'Failed to load front desk data. Please tap retry.';
+        _errorMessage = 'Failed to load front desk data: $e';
       });
     }
   }

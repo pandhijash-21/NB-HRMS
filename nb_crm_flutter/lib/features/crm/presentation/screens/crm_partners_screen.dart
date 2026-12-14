@@ -37,6 +37,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   List<String> _hubAdminCodes = [];
   List<Map<String, dynamic>> _hubAdmins = [];
   bool _savingHubAdmins = false;
+  int _newCpLimit = 10;
 
   // Hierarchy & CP Self-Portal state
   String _viewMode = 'DIRECTORY'; // 'DIRECTORY' | 'HIERARCHY'
@@ -102,6 +103,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         }),
         repo.getHubAdmins().catchError((_) => (employeeCodes: <String>[], admins: <Map<String, dynamic>>[])),
         repo.getHrmsEmployees().catchError((_) => <CrmSalesUser>[]),
+        repo.getNewCpLimit().catchError((_) => 10),
       ]);
       if (!mounted) return;
       final admins = results[3] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
@@ -112,6 +114,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         _hubAdminCodes = admins.employeeCodes;
         _hubAdmins = admins.admins;
         _crmSalesEmployees = results[4] as List<CrmSalesUser>;
+        _newCpLimit = results[5] as int;
         _isLoading = false;
         _isHierarchyLoading = false;
       });
@@ -1282,6 +1285,80 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     );
   }
 
+  Future<void> _openNewCpLimitDialog() async {
+    final ctrl = TextEditingController(text: '$_newCpLimit');
+    bool saving = false;
+    String? err;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('NB Hub "New CP" Count'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Set how many latest onboarded Channel Partners (x) appear in the "New CP" tab in NB Hub.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Number of New CPs (x)',
+                    hintText: 'e.g. 10',
+                    errorText: err,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final parsed = int.tryParse(ctrl.text.trim());
+                      if (parsed == null || parsed < 1 || parsed > 500) {
+                        setDialogState(() => err = 'Enter a whole number between 1 and 500.');
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        final saved = await context.read<CrmRepository>().setNewCpLimit(parsed);
+                        if (!mounted) return;
+                        setState(() => _newCpLimit = saved);
+                        if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('NB Hub New CP count updated to $saved')),
+                        );
+                      } catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          err = 'Failed: $e';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _confirmDeletePartner(HubPartner partner) {
     showDialog(
       context: context,
@@ -1677,7 +1754,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: gold.withValues(alpha: 0.35)),
           ),
-          child: Icon(Icons.handshake_outlined, color: gold, size: 20),
+          child: const Icon(Icons.handshake_outlined, color: gold, size: 20),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -1717,9 +1794,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         children: [
           if (!_isCpUser) ...[
             SegmentedButton<String>(
-              style: ButtonStyle(
+              style: const ButtonStyle(
                 visualDensity: VisualDensity.compact,
-                padding: const WidgetStatePropertyAll(
+                padding: WidgetStatePropertyAll(
                   EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
               ),
@@ -1750,6 +1827,13 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               icon: const Icon(Icons.percent_rounded, size: 16),
               label: Text(isCompact ? 'Comm.' : 'Commissions'),
               onPressed: () => CrmCommissionsSheet.show(context, initialTab: 1),
+              style: quietOutline(),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.fiber_new_rounded, size: 16),
+              label: Text(isCompact ? 'New: $_newCpLimit' : 'New CP: $_newCpLimit'),
+              onPressed: _openNewCpLimitDialog,
               style: quietOutline(),
             ),
             const SizedBox(width: 8),
@@ -2282,30 +2366,35 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     }
 
     if (_errorMessage != null) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 480),
           padding: const EdgeInsets.all(24),
 
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: isDark ? const Color(0xFF1E1B18) : Colors.white,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.red.shade200),
+            border: Border.all(color: isDark ? Colors.red.shade800 : Colors.red.shade200),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.error_outline, size: 48, color: Colors.red.shade600),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Could not load NB Hub Partners',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? const Color(0xFFF5F0E8) : const Color(0xFF0F172A),
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                style: TextStyle(fontSize: 13, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade700),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
@@ -2322,6 +2411,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final filtered = _filteredPartners;
 
     if (filtered.isEmpty) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2329,22 +2419,26 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.grey.shade100,
+                color: isDark ? const Color(0xFF25221E) : Colors.grey.shade100,
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.handshake_outlined, size: 48, color: Colors.grey),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'No Partners Found',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: isDark ? const Color(0xFFF5F0E8) : const Color(0xFF0F172A),
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               _searchQuery.isNotEmpty
                   ? 'No partners match "$_searchQuery"'
                   : 'No partner records are registered in NB Hub onboarding.',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 13, color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
@@ -2943,6 +3037,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   }
 
   Widget _buildPartnerSingleLineRow(HubPartner partner) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final roleColor = partner.role == 'CP'
         ? const Color(0xFF0D9488)
         : (partner.role == 'AP' ? const Color(0xFF7C3AED) : const Color(0xFF2563EB));
@@ -2954,12 +3049,12 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade200),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
+            color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.02),
             blurRadius: 4,
             offset: const Offset(0, 1),
           ),
@@ -2995,14 +3090,21 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                     children: [
                       Text(
                         primaryTitle,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: isDark ? const Color(0xFFF5F0E8) : const Color(0xFF0F172A),
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (secondaryTitle.isNotEmpty)
                         Text(
                           secondaryTitle,
-                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -3012,7 +3114,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                             : 'Unassigned',
                         style: TextStyle(
                           fontSize: 10.5,
-                          color: partner.assignedToName != null ? const Color(0xFF0D9488) : Colors.orange.shade800,
+                          color: partner.assignedToName != null
+                              ? const Color(0xFF0D9488)
+                              : (isDark ? Colors.orange.shade300 : Colors.orange.shade800),
                           fontWeight: FontWeight.w600,
                         ),
                         maxLines: 1,
@@ -3049,16 +3153,18 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
+                            color: isDark ? const Color(0xFFF59E0B).withValues(alpha: 0.16) : Colors.amber.shade50,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.amber.shade400),
+                            border: Border.all(
+                              color: isDark ? const Color(0xFFF59E0B).withValues(alpha: 0.45) : Colors.amber.shade400,
+                            ),
                           ),
                           child: Text(
                             'NEW CP',
                             style: TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.bold,
-                              color: Colors.amber.shade900,
+                              color: isDark ? const Color(0xFFFCD34D) : Colors.amber.shade900,
                             ),
                           ),
                         ),
@@ -3090,7 +3196,11 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: partner.isActive ? Colors.green.shade50 : Colors.red.shade50,
+                          color: isDark
+                              ? (partner.isActive
+                                  ? Colors.green.withValues(alpha: 0.16)
+                                  : Colors.red.withValues(alpha: 0.16))
+                              : (partner.isActive ? Colors.green.shade50 : Colors.red.shade50),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
@@ -3101,7 +3211,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                               height: 6,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: partner.isActive ? Colors.green.shade600 : Colors.red.shade600,
+                                color: partner.isActive
+                                    ? (isDark ? Colors.green.shade400 : Colors.green.shade600)
+                                    : (isDark ? Colors.red.shade400 : Colors.red.shade600),
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -3110,7 +3222,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
-                                color: partner.isActive ? Colors.green.shade700 : Colors.red.shade700,
+                                color: partner.isActive
+                                    ? (isDark ? Colors.green.shade300 : Colors.green.shade700)
+                                    : (isDark ? Colors.red.shade300 : Colors.red.shade700),
                               ),
                             ),
                           ],
@@ -3131,12 +3245,19 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.email_outlined, size: 13, color: Colors.grey.shade500),
+                          Icon(
+                            Icons.email_outlined,
+                            size: 13,
+                            color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade500,
+                          ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               partner.email,
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? const Color(0xFFE7E0D4) : Colors.grey.shade800,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -3147,11 +3268,18 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                         const SizedBox(height: 2),
                         Row(
                           children: [
-                            Icon(Icons.phone_outlined, size: 13, color: Colors.grey.shade500),
+                            Icon(
+                              Icons.phone_outlined,
+                              size: 13,
+                              color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade500,
+                            ),
                             const SizedBox(width: 6),
                             Text(
                               partner.phone!,
-                              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade600,
+                              ),
                             ),
                           ],
                         ),
@@ -3172,12 +3300,19 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                       if (partner.city != null && partner.city!.isNotEmpty)
                         Row(
                           children: [
-                            Icon(Icons.location_on_outlined, size: 13, color: Colors.grey.shade500),
+                            Icon(
+                              Icons.location_on_outlined,
+                              size: 13,
+                              color: isDark ? const Color(0xFFB3ADA0) : Colors.grey.shade500,
+                            ),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
                                 partner.city!,
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark ? const Color(0xFFE7E0D4) : Colors.grey.shade700,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -3185,19 +3320,31 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           ],
                         )
                       else
-                        Text('—', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
+                        Text(
+                          '—',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? const Color(0xFF78716C) : Colors.grey.shade400,
+                          ),
+                        ),
                       if (partner.pan != null && partner.pan!.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                           decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
+                            color: isDark ? Colors.blue.withValues(alpha: 0.16) : Colors.blue.shade50,
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: Colors.blue.shade200),
+                            border: Border.all(
+                              color: isDark ? Colors.blue.withValues(alpha: 0.4) : Colors.blue.shade200,
+                            ),
                           ),
                           child: Text(
                             'PAN: ${partner.pan}',
-                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.blue.shade200 : Colors.blue.shade900,
+                            ),
                           ),
                         ),
                       ],

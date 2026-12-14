@@ -70,8 +70,7 @@ class BusinessDiaryScreen extends StatefulWidget {
   State<BusinessDiaryScreen> createState() => _BusinessDiaryScreenState();
 }
 
-class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> {
   String _activeSection = 'DIARY'; // 'DIARY' | 'VISITORS'
   late final BusinessDiaryRepository _repo;
   late final VisitorRepository _visitorRepo;
@@ -86,7 +85,6 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   bool _loading = true;
   String? _error;
   List<BusinessDiaryEntry> _rows = const [];
-  List<BusinessDiaryInboxItem> _inbox = const [];
   int _total = 0;
 
   // Visitor Data management & export state (Admin / Reception)
@@ -110,10 +108,6 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
-    _tabs.addListener(() {
-      if (mounted) setState(() {});
-    });
     _repo = context.read<BusinessDiaryRepository>();
     _visitorRepo = context.read<VisitorRepository>();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -131,7 +125,6 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
 
   @override
   void dispose() {
-    _tabs.dispose();
     _searchCtrl.dispose();
     _vSearchCtrl.dispose();
     super.dispose();
@@ -188,19 +181,10 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
         officeBranch: _officeBranch,
         page: _page,
       );
-      List<BusinessDiaryInboxItem> inbox = const [];
-      if (_canManage) {
-        try {
-          inbox = await _repo.listInbox();
-        } catch (_) {
-          inbox = const [];
-        }
-      }
       if (!mounted) return;
       setState(() {
         _rows = list.rows;
         _total = list.total;
-        _inbox = inbox;
         _loading = false;
       });
     } catch (e) {
@@ -224,82 +208,6 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
       ),
     );
     if (saved == true) await _reload();
-  }
-
-  Future<void> _shareVisitor(BusinessDiaryInboxItem item) async {
-    final admin = context.read<AdminRepository>();
-    final employees = await admin.listEmployeeNames();
-    if (!mounted) return;
-    final usable = employees.where((e) => e.employeeId != null).toList();
-    // Default to host employee; receptionist may change or leave blank.
-    int? selectedId = item.hostEmployeeId;
-    if (selectedId != null && !usable.any((e) => e.employeeId == selectedId)) {
-      selectedId = null;
-    }
-    final branchCtrl = TextEditingController(text: 'MUMB');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Share to Business Diary', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('${item.visitorName} · ${item.phoneNumber ?? ""}'),
-                const SizedBox(height: 12),
-                NbDropdownButtonFormField<int?>(
-                  // ignore: deprecated_member_use
-                  value: selectedId,
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('Unassigned')),
-                    for (final EmployeeNameOption e in usable)
-                      DropdownMenuItem(
-                        value: e.employeeId,
-                        child: Text('${e.fullName}${e.employeeCode != null ? " (${e.employeeCode})" : ""}'),
-                      ),
-                  ],
-                  onChanged: (v) => setLocal(() => selectedId = v),
-                  decoration: const InputDecoration(
-                    labelText: 'Assign to employee (defaults to host)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: branchCtrl,
-                  decoration: const InputDecoration(labelText: 'Office / Branch', border: OutlineInputBorder()),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Share'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await _repo.shareVisitor(
-        visitorId: item.visitorId,
-        assignedToEmployeeId: selectedId,
-        officeBranch: branchCtrl.text.trim(),
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared to Business Diary')));
-      await _reload();
-      if (_canManage) await _reloadVisitors();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Share failed: $e')));
-    }
   }
 
   Future<void> _importExcel() async {
@@ -853,16 +761,7 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                 icon: const Icon(Icons.refresh),
               ),
             ],
-            bottom: onVisitorsTab
-                ? null
-                : TabBar(
-                    controller: _tabs,
-                    isScrollable: !wide,
-                    tabs: [
-                      Tab(text: _canManage ? 'Inbox (${_inbox.length})' : 'Inbox'),
-                      Tab(text: 'Records ($_total)'),
-                    ],
-                  ),
+            bottom: null,
           ),
         ],
         body: _loading
@@ -913,7 +812,6 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                         onExport: () => _openExportDialog(visitorsMode: true),
                         onEdit: _editVisitorRow,
                         onCheckIn: _checkInVisitorRow,
-                        onShare: (v) => _shareVisitor(v.toInboxItem()),
                         onToggleTest: (v) async {
                           final messenger = ScaffoldMessenger.of(context);
                           await context.read<VisitorRepository>().updateVisitor(v.id, {'isTest': !v.isTest});
@@ -934,75 +832,69 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
                           _openEditor(id: entryId);
                         },
                       )
-                    : TabBarView(
-                        controller: _tabs,
-                        children: [
-                          _InboxPane(items: _inbox, canManage: _canManage, onShare: _shareVisitor),
-                          _RecordsPane(
-                            wide: wide,
-                            rows: _rows,
-                            searchCtrl: _searchCtrl,
-                            department: _department,
-                            city: _city,
-                            year: _year,
-                            rating: _rating,
-                            officeBranch: _officeBranch,
-                            page: _page,
-                            total: _total,
-                            canManage: _canManage,
-                            onFilter: (d, c, y, r, b) {
-                              setState(() {
-                                _department = d;
-                                _city = c;
-                                _year = y;
-                                _rating = r;
-                                _officeBranch = b;
-                                _page = 1;
-                              });
-                              _reload();
-                            },
-                            onSearch: () {
-                              setState(() => _page = 1);
-                              _reload();
-                            },
-                            onPage: (p) {
-                              setState(() => _page = p);
-                              _reload();
-                            },
-                            onOpen: (e) => _openEditor(id: e.id),
-                            onCreate: () => _openEditor(),
-                            onSubmitToAdmin: (e) async {
-                              final messenger = ScaffoldMessenger.of(context);
-                              await _repo.update(e.id, {'isSubmitted': true});
-                              if (!mounted) return;
-                              messenger.showSnackBar(
-                                const SnackBar(content: Text('Submitted to Admin!')),
-                              );
-                              await _reload();
-                            },
-                            onDelete: (e) async {
-                              final isEmployeeSubmitted = !_canManage && e.isSubmitted;
-                              final ok = await showDialog<bool>(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  title: const Text('Delete contact?'),
-                                  content: Text(
-                                    isEmployeeSubmitted
-                                        ? 'Remove SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""} from your diary?\n\nSince it was submitted, it will remain saved in Admin.'
-                                        : 'Delete SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""}?',
-                                  ),
-                                  actions: [
-                                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-                                  ],
-                                ),
-                              );
-                              if (ok != true) return;
-                              await _repo.delete(e.id);
-                              await _reload();
-                            },
-                          ),
-                        ],
+                    : _RecordsPane(
+                        wide: wide,
+                        rows: _rows,
+                        searchCtrl: _searchCtrl,
+                        department: _department,
+                        city: _city,
+                        year: _year,
+                        rating: _rating,
+                        officeBranch: _officeBranch,
+                        page: _page,
+                        total: _total,
+                        canManage: _canManage,
+                        onFilter: (d, c, y, r, b) {
+                          setState(() {
+                            _department = d;
+                            _city = c;
+                            _year = y;
+                            _rating = r;
+                            _officeBranch = b;
+                            _page = 1;
+                          });
+                          _reload();
+                        },
+                        onSearch: () {
+                          setState(() => _page = 1);
+                          _reload();
+                        },
+                        onPage: (p) {
+                          setState(() => _page = p);
+                          _reload();
+                        },
+                        onOpen: (e) => _openEditor(id: e.id),
+                        onCreate: () => _openEditor(),
+                        onSubmitToAdmin: (e) async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          await _repo.update(e.id, {'isSubmitted': true});
+                          if (!mounted) return;
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('Submitted to Admin!')),
+                          );
+                          await _reload();
+                        },
+                        onDelete: (e) async {
+                          final isEmployeeSubmitted = !_canManage && e.isSubmitted;
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Delete contact?'),
+                              content: Text(
+                                isEmployeeSubmitted
+                                    ? 'Remove SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""} from your diary?\n\nSince it was submitted, it will remain saved in Admin.'
+                                    : 'Delete SR ${e.serialNo} · ${e.contactName ?? e.companyName ?? ""}?',
+                              ),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (ok != true) return;
+                          await _repo.delete(e.id);
+                          await _reload();
+                        },
                       ),
       ),
       floatingActionButton: onVisitorsTab
@@ -1012,49 +904,6 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> with SingleTi
               icon: const Icon(Icons.add),
               label: const Text('New entry'),
             ),
-    );
-  }
-}
-
-class _InboxPane extends StatelessWidget {
-  const _InboxPane({required this.items, required this.canManage, required this.onShare});
-
-  final List<BusinessDiaryInboxItem> items;
-  final bool canManage;
-  final Future<void> Function(BusinessDiaryInboxItem) onShare;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!canManage) {
-      return const Center(child: Text('Inbox is available to reception/admin.'));
-    }
-    if (items.isEmpty) {
-      return const Center(child: Text('No checked-in visitors waiting to be shared.'));
-    }
-    return ListView.separated(
-      padding: AppBreakpoints.pagePadding(context),
-      itemCount: items.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, i) {
-        final item = items[i];
-        return Card(
-          child: ListTile(
-            title: Text(item.visitorName, style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              [
-                item.phoneNumber,
-                item.companyName,
-                item.buildingName,
-                item.purpose,
-              ].where((e) => e != null && e.toString().isNotEmpty).join(' · '),
-            ),
-            trailing: FilledButton(
-              onPressed: () => onShare(item),
-              child: const Text('Share'),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -1639,7 +1488,6 @@ class _VisitorDataPane extends StatefulWidget {
     required this.onExport,
     required this.onEdit,
     required this.onCheckIn,
-    required this.onShare,
     required this.onToggleTest,
     required this.onOpenDiaryEntry,
   });
@@ -1662,7 +1510,6 @@ class _VisitorDataPane extends StatefulWidget {
   final VoidCallback onExport;
   final Future<void> Function(BusinessDiaryVisitorRow) onEdit;
   final Future<void> Function(BusinessDiaryVisitorRow) onCheckIn;
-  final Future<void> Function(BusinessDiaryVisitorRow) onShare;
   final Future<void> Function(BusinessDiaryVisitorRow) onToggleTest;
   final void Function(String entryId) onOpenDiaryEntry;
 
@@ -1932,16 +1779,6 @@ class _VisitorDataPaneState extends State<_VisitorDataPane> {
                                                 icon: const Icon(Icons.check_circle_outline, size: 18, color: Colors.green),
                                                 onPressed: () => widget.onCheckIn(v),
                                               ),
-                                            if (v.isCheckedIn && !v.isShared)
-                                              TextButton(
-                                                onPressed: () => widget.onShare(v),
-                                                child: const Text('Share'),
-                                              ),
-                                            if (v.isShared)
-                                              TextButton(
-                                                onPressed: () => widget.onOpenDiaryEntry(v.sharedEntryId!),
-                                                child: const Text('In Diary'),
-                                              ),
                                             TextButton(
                                               onPressed: () => widget.onToggleTest(v),
                                               style: TextButton.styleFrom(
@@ -2022,16 +1859,6 @@ class _VisitorDataPaneState extends State<_VisitorDataPane> {
                                             onPressed: () => widget.onCheckIn(v),
                                             icon: const Icon(Icons.check_circle_outline, size: 15),
                                             label: const Text('Check In'),
-                                          ),
-                                        if (v.isCheckedIn && !v.isShared)
-                                          FilledButton.tonal(
-                                            onPressed: () => widget.onShare(v),
-                                            child: const Text('Share to Diary'),
-                                          ),
-                                        if (v.isShared)
-                                          OutlinedButton(
-                                            onPressed: () => widget.onOpenDiaryEntry(v.sharedEntryId!),
-                                            child: const Text('Open in Diary'),
                                           ),
                                         OutlinedButton(
                                           onPressed: () => widget.onToggleTest(v),

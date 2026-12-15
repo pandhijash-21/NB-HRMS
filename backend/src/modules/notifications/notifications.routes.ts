@@ -157,6 +157,26 @@ notificationsRouter.get('/partners-targeting', requireAuth, async (req: Request,
   }
 });
 
+notificationsRouter.get('/users-targeting', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.listUsersForTargeting(broadcastActor(req));
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to load users'));
+  }
+});
+
+notificationsRouter.post('/direct-email', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.sendDirectEmail(broadcastActor(req), req.body || {});
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to send direct email'));
+  }
+});
+
 notificationsRouter.post('/read-all', requireAuth, async (req: Request, res: Response) => {
   try {
     const data = await notificationsService.markAllRead(req.user!.id);

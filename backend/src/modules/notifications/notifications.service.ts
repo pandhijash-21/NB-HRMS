@@ -367,6 +367,106 @@ export const notificationsService = {
     };
   },
 
+  async listUsersForTargeting(actor: BroadcastActor) {
+    if (!canBroadcast(actor)) {
+      throw Object.assign(new Error('Only System Admin can list users for targeting'), { status: 403 });
+    }
+    const users = await prisma.user.findMany({
+      where: { isActive: true, deletedAt: null },
+      select: {
+        id: true,
+        username: true,
+        role: { select: { name: true } },
+        employee: {
+          select: {
+            generalInfo: { select: { fullName: true, employeeCode: true } },
+            addresses: {
+              select: { instituteEmail: true, personalEmail: true },
+              take: 2,
+            },
+          },
+        },
+      },
+      orderBy: { username: 'asc' },
+      take: 500,
+    });
+    return users.map((u) => {
+      const addrs = u.employee?.addresses || [];
+      const email =
+        addrs.map((a) => a.instituteEmail).find((e) => e && e.includes('@')) ||
+        addrs.map((a) => a.personalEmail).find((e) => e && e.includes('@')) ||
+        (u.username && u.username.includes('@') ? u.username : '');
+      return {
+        userId: u.id,
+        username: u.username,
+        fullName: u.employee?.generalInfo?.fullName || u.username,
+        employeeCode: u.employee?.generalInfo?.employeeCode || '',
+        role: u.role?.name || '',
+        email: email || '',
+      };
+    });
+  },
+
+  async sendDirectEmail(
+    actor: BroadcastActor,
+    input: {
+      to: string[];
+      cc?: string[];
+      bcc?: string[];
+      subject: string;
+      body: string;
+      useBrandedShell?: boolean;
+    },
+  ) {
+    if (!canBroadcast(actor)) {
+      throw Object.assign(new Error('Only System Admin can send direct emails'), { status: 403 });
+    }
+    const subject = String(input.subject || '').trim();
+    const body = String(input.body || '').trim();
+    if (!subject) throw new Error('Subject is required');
+    if (!body) throw new Error('Email body is required');
+
+    const resolveList = (items?: string[]) =>
+      (items || [])
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+
+    const to = resolveList(input.to);
+    const cc = resolveList(input.cc);
+    const bcc = resolveList(input.bcc);
+    if (to.length === 0 && cc.length === 0 && bcc.length === 0) {
+      throw new Error('At least one valid recipient email (To, CC, or BCC) is required');
+    }
+
+    const sender = await prisma.user.findUnique({
+      where: { id: actor.id },
+      select: {
+        username: true,
+        employee: { select: { generalInfo: { select: { fullName: true } } } },
+      },
+    });
+    const senderName = sender?.employee?.generalInfo?.fullName || sender?.username || 'NB Infra Projects LTD.';
+
+    const { sendDirectGmailEmail } = await import('../../utils/mailer');
+    const res = await sendDirectGmailEmail({
+      to,
+      cc,
+      bcc,
+      subject,
+      body,
+      senderName,
+      useBrandedShell: Boolean(input.useBrandedShell),
+    });
+    return {
+      ok: true,
+      sent: res.sent,
+      skipped: res.skipped,
+      toCount: to.length,
+      ccCount: cc.length,
+      bccCount: bcc.length,
+    };
+  },
+
   // ── Saved Audience Lists, Bulk CSV Upload & Email Management ──────────────
 
   async listAudienceLists(actor: BroadcastActor) {

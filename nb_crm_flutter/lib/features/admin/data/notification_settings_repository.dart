@@ -144,4 +144,35 @@ class NotificationSettingsRepository {
     if (data is! List) return const [];
     return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
+
+  Future<List<Map<String, dynamic>>> listUsersForTargeting() async {
+    final data = await _dio.getEnvelope<Object?>(
+      'notifications/users-targeting',
+      parse: (raw) => raw,
+    );
+    if (data is! List) return const [];
+    return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>> sendDirectEmail({
+    required List<String> to,
+    List<String> cc = const [],
+    List<String> bcc = const [],
+    required String subject,
+    required String body,
+    bool useBrandedShell = false,
+  }) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'notifications/direct-email',
+      data: {
+        'to': to,
+        if (cc.isNotEmpty) 'cc': cc,
+        if (bcc.isNotEmpty) 'bcc': bcc,
+        'subject': subject,
+        'body': body,
+        'useBrandedShell': useBrandedShell,
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
 }

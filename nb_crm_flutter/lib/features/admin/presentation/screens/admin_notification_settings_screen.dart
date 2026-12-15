@@ -25,6 +25,7 @@ class _AdminNotificationSettingsScreenState
   List<Map<String, dynamic>> _audits = const [];
   List<Map<String, dynamic>> _audienceLists = const [];
   List<Map<String, dynamic>> _partners = const [];
+  List<Map<String, dynamic>> _users = const [];
   bool _loading = true;
   String? _error;
 
@@ -46,6 +47,7 @@ class _AdminNotificationSettingsScreenState
         _repo.audits(),
         _repo.listAudienceLists().catchError((_) => const <Map<String, dynamic>>[]),
         _repo.listPartnersForTargeting().catchError((_) => const <Map<String, dynamic>>[]),
+        _repo.listUsersForTargeting().catchError((_) => const <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       setState(() {
@@ -53,6 +55,7 @@ class _AdminNotificationSettingsScreenState
         _audits = results[1];
         _audienceLists = results[2];
         _partners = results[3];
+        _users = results[4];
         _loading = false;
       });
     } catch (e) {
@@ -417,6 +420,8 @@ class _AdminNotificationSettingsScreenState
     final selectedPartnerRoles = <String>{'CP'};
     final selectedPartnerIds = <String>{};
     final selectedListIds = <String>{};
+    final selectedUserIds = <String>{};
+    final userSearchCtrl = TextEditingController();
     final slides = <Map<String, TextEditingController>>[
       {
         'title': TextEditingController(),
@@ -433,9 +438,11 @@ class _AdminNotificationSettingsScreenState
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: const Text('Dynamic Mail & Notification Studio'),
-          content: SizedBox(
-            width: 560,
-            child: SingleChildScrollView(
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -468,12 +475,60 @@ class _AdminNotificationSettingsScreenState
                     decoration: const InputDecoration(labelText: 'Audience'),
                     items: const [
                       DropdownMenuItem(value: 'all', child: Text('All Active Employees')),
+                      DropdownMenuItem(value: 'users', child: Text('Specific Person(s) / User(s)')),
                       DropdownMenuItem(value: 'roles', child: Text('Specific Roles')),
                       DropdownMenuItem(value: 'partners', child: Text('Partners (CP / CA / DSA / Member)')),
                       DropdownMenuItem(value: 'audience_list', child: Text('Saved Audience List(s)')),
                     ],
                     onChanged: (v) => setLocal(() => audience = v ?? 'all'),
                   ),
+                  if (audience == 'users') ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: userSearchCtrl,
+                      onChanged: (_) => setLocal(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Search person by name, username, or email',
+                        prefixIcon: Icon(Icons.search_rounded, size: 18),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 130,
+                      child: ListView(
+                        children: [
+                          for (final u in _users.where((u) {
+                            final q = userSearchCtrl.text.trim().toLowerCase();
+                            if (q.isEmpty) return true;
+                            return (u['fullName'] ?? '').toString().toLowerCase().contains(q) ||
+                                (u['email'] ?? '').toString().toLowerCase().contains(q) ||
+                                (u['username'] ?? '').toString().toLowerCase().contains(q);
+                          }))
+                            CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              value: selectedUserIds.contains(u['userId']?.toString()),
+                              title: Text('${u['fullName'] ?? u['username']}', overflow: TextOverflow.ellipsis),
+                              subtitle: Text(
+                                '${u['role'] ?? ''}${(u['email'] ?? '').toString().isNotEmpty ? ' · ${u['email']}' : ''}',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              onChanged: (chk) => setLocal(() {
+                                final uid = u['userId']?.toString() ?? '';
+                                if (uid.isEmpty) return;
+                                if (chk == true) {
+                                  selectedUserIds.add(uid);
+                                } else {
+                                  selectedUserIds.remove(uid);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (audience == 'roles') ...[
                     const SizedBox(height: 8),
                     TextField(
@@ -671,6 +726,7 @@ class _AdminNotificationSettingsScreenState
               ),
             ),
           ),
+          ),
           actions: [
             TextButton(onPressed: sending ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
             FilledButton(
@@ -689,6 +745,8 @@ class _AdminNotificationSettingsScreenState
                           'displayType': displayType,
                           'deliveryMode': deliveryMode,
                           'audience': audience,
+                          if (audience == 'users' && selectedUserIds.isNotEmpty)
+                            'userIds': selectedUserIds.toList(),
                           if (audience == 'roles')
                             'roleNames': rolesCtrl.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
                           if (audience == 'partners') ...{
@@ -743,6 +801,410 @@ class _AdminNotificationSettingsScreenState
         ),
       ),
     );
+    userSearchCtrl.dispose();
+  }
+
+  /// Gmail-style Compose window for direct To / CC / BCC emails to specific people.
+  Future<void> _openGmailComposeDialog() async {
+    final toEmails = <String>[];
+    final ccEmails = <String>[];
+    final bccEmails = <String>[];
+    final toCtrl = TextEditingController();
+    final ccCtrl = TextEditingController();
+    final bccCtrl = TextEditingController();
+    final subjectCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+    bool showCc = false;
+    bool showBcc = false;
+    bool useBrandedShell = false;
+    bool sending = false;
+    bool isExpanded = false;
+
+    final directory = <({String name, String email, String tag})>[
+      for (final u in _users)
+        if ((u['email'] ?? '').toString().contains('@'))
+          (
+            name: (u['fullName'] ?? u['username'] ?? '').toString(),
+            email: (u['email'] ?? '').toString().trim().toLowerCase(),
+            tag: (u['role'] ?? 'STAFF').toString(),
+          ),
+      for (final p in _partners)
+        if ((p['email'] ?? '').toString().contains('@'))
+          (
+            name: (p['companyOrFirmName'] ?? p['contactPersonName'] ?? p['username'] ?? '').toString(),
+            email: (p['email'] ?? '').toString().trim().toLowerCase(),
+            tag: (p['role'] ?? 'PARTNER').toString(),
+          ),
+    ];
+
+    void addEmailsFromText(TextEditingController ctrl, List<String> target) {
+      final raw = ctrl.text.trim();
+      if (raw.isEmpty) return;
+      for (final part in raw.split(RegExp(r'[,;\s]+'))) {
+        final em = part.trim().toLowerCase();
+        if (em.contains('@') && em.contains('.') && !target.contains(em)) {
+          target.add(em);
+        }
+      }
+      ctrl.clear();
+    }
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final theme = Theme.of(ctx);
+          final isDark = theme.brightness == Brightness.dark;
+          final surface = isDark ? const Color(0xFF1E1E22) : Colors.white;
+          final headerBg = isDark ? const Color(0xFF2B2B30) : const Color(0xFFF2F6FC);
+          final border = isDark ? const Color(0xFF33363D) : const Color(0xFFE0E3E7);
+          final muted = isDark ? Colors.white60 : const Color(0xFF5F6368);
+          const gmailBlue = Color(0xFF0B57D0);
+
+          Future<void> pickFromDirectory(List<String> target) async {
+            final searchCtrl = TextEditingController();
+            await showDialog<void>(
+              context: ctx,
+              builder: (pCtx) => StatefulBuilder(
+                builder: (pCtx, setPick) {
+                  final q = searchCtrl.text.trim().toLowerCase();
+                  final filtered = directory.where((d) {
+                    if (q.isEmpty) return true;
+                    return d.name.toLowerCase().contains(q) ||
+                        d.email.toLowerCase().contains(q) ||
+                        d.tag.toLowerCase().contains(q);
+                  }).toList();
+                  return AlertDialog(
+                    title: const Text('Select Recipients'),
+                    content: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440, maxHeight: 380),
+                      child: SizedBox(
+                        width: double.maxFinite,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextField(
+                              controller: searchCtrl,
+                              onChanged: (_) => setPick(() {}),
+                              decoration: const InputDecoration(
+                                hintText: 'Search staff or partner by name / email...',
+                                prefixIcon: Icon(Icons.search_rounded, size: 18),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Expanded(
+                              child: ListView.builder(
+                                itemCount: filtered.length,
+                                itemBuilder: (_, i) {
+                                  final item = filtered[i];
+                                  final selected = target.contains(item.email);
+                                  return CheckboxListTile(
+                                    dense: true,
+                                    value: selected,
+                                    title: Text(item.name, overflow: TextOverflow.ellipsis),
+                                    subtitle: Text('${item.email} · ${item.tag}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5)),
+                                    onChanged: (chk) {
+                                      setPick(() {
+                                        if (chk == true) {
+                                          if (!target.contains(item.email)) target.add(item.email);
+                                        } else {
+                                          target.remove(item.email);
+                                        }
+                                      });
+                                      setLocal(() {});
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    actions: [
+                      FilledButton(
+                        onPressed: () => Navigator.pop(pCtx),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            );
+            searchCtrl.dispose();
+          }
+
+          Widget recipientRow({
+            required String label,
+            required List<String> emails,
+            required TextEditingController ctrl,
+            Widget? trailing,
+          }) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: border)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 42,
+                    child: Text(label, style: TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w500)),
+                  ),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final em in emails)
+                          InputChip(
+                            label: Text(em, style: const TextStyle(fontSize: 12)),
+                            visualDensity: VisualDensity.compact,
+                            onDeleted: sending ? null : () => setLocal(() => emails.remove(em)),
+                          ),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 140, maxWidth: 280),
+                          child: TextField(
+                            controller: ctrl,
+                            enabled: !sending,
+                            style: const TextStyle(fontSize: 13.5),
+                            decoration: const InputDecoration(
+                              hintText: 'Type email & press Enter',
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(vertical: 6),
+                            ),
+                            onChanged: (val) {
+                              if (val.endsWith(',') || val.endsWith(' ')) {
+                                setLocal(() => addEmailsFromText(ctrl, emails));
+                              }
+                            },
+                            onSubmitted: (_) => setLocal(() => addEmailsFromText(ctrl, emails)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Pick from Directory',
+                    icon: Icon(Icons.person_add_alt_1_outlined, size: 18, color: muted),
+                    onPressed: sending ? null : () => pickFromDirectory(emails),
+                  ),
+                  if (trailing != null) trailing,
+                ],
+              ),
+            );
+          }
+
+          final maxW = isExpanded ? 860.0 : 620.0;
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            insetPadding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxW, maxHeight: isExpanded ? 740 : 620),
+              child: Material(
+                color: surface,
+                elevation: 16,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      color: headerBg,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.mail_outline_rounded, size: 18, color: isDark ? Colors.white : const Color(0xFF1F1F1F)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'New Message',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: isDark ? Colors.white : const Color(0xFF1F1F1F),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: isExpanded ? 'Default size' : 'Expand',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(isExpanded ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded, size: 16, color: muted),
+                            onPressed: () => setLocal(() => isExpanded = !isExpanded),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(Icons.close_rounded, size: 18, color: muted),
+                            onPressed: sending ? null : () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                    ),
+                    recipientRow(
+                      label: 'To',
+                      emails: toEmails,
+                      ctrl: toCtrl,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!showCc)
+                            TextButton(
+                              onPressed: () => setLocal(() => showCc = true),
+                              style: TextButton.styleFrom(minimumSize: Size.zero, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4)),
+                              child: Text('Cc', style: TextStyle(fontSize: 12.5, color: muted)),
+                            ),
+                          if (!showBcc)
+                            TextButton(
+                              onPressed: () => setLocal(() => showBcc = true),
+                              style: TextButton.styleFrom(minimumSize: Size.zero, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4)),
+                              child: Text('Bcc', style: TextStyle(fontSize: 12.5, color: muted)),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (showCc)
+                      recipientRow(label: 'Cc', emails: ccEmails, ctrl: ccCtrl),
+                    if (showBcc)
+                      recipientRow(label: 'Bcc', emails: bccEmails, ctrl: bccCtrl),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: border))),
+                      child: TextField(
+                        controller: subjectCtrl,
+                        enabled: !sending,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                        decoration: InputDecoration(
+                          hintText: 'Subject',
+                          hintStyle: TextStyle(color: muted, fontWeight: FontWeight.w400),
+                          border: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        child: TextField(
+                          controller: bodyCtrl,
+                          enabled: !sending,
+                          maxLines: null,
+                          expands: true,
+                          textAlignVertical: TextAlignVertical.top,
+                          style: const TextStyle(fontSize: 14, height: 1.5),
+                          decoration: InputDecoration(
+                            hintText: 'Write your message here...',
+                            hintStyle: TextStyle(color: muted),
+                            border: InputBorder.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(border: Border(top: BorderSide(color: border))),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: gmailBlue,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                ),
+                                onPressed: sending
+                                    ? null
+                                    : () async {
+                                        addEmailsFromText(toCtrl, toEmails);
+                                        addEmailsFromText(ccCtrl, ccEmails);
+                                        addEmailsFromText(bccCtrl, bccEmails);
+                                        if (toEmails.isEmpty && ccEmails.isEmpty && bccEmails.isEmpty) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Add at least one recipient email.')),
+                                          );
+                                          return;
+                                        }
+                                        if (subjectCtrl.text.trim().isEmpty || bodyCtrl.text.trim().isEmpty) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Subject and Message body are required.')),
+                                          );
+                                          return;
+                                        }
+                                        setLocal(() => sending = true);
+                                        try {
+                                          final res = await _repo.sendDirectEmail(
+                                            to: toEmails,
+                                            cc: ccEmails,
+                                            bcc: bccEmails,
+                                            subject: subjectCtrl.text.trim(),
+                                            body: bodyCtrl.text.trim(),
+                                            useBrandedShell: useBrandedShell,
+                                          );
+                                          if (!ctx.mounted) return;
+                                          Navigator.pop(ctx);
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  res['skipped'] == true
+                                                      ? 'SMTP not configured on server — email skipped.'
+                                                      : 'Email sent to ${res['sent'] ?? toEmails.length} recipient(s).',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } catch (e) {
+                                          setLocal(() => sending = false);
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                                          }
+                                        }
+                                      },
+                                icon: sending
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Icon(Icons.send_rounded, size: 16),
+                                label: Text(sending ? 'Sending...' : 'Send'),
+                              ),
+                              const SizedBox(width: 10),
+                              FilterChip(
+                                label: const Text('NB Branded Card', style: TextStyle(fontSize: 12)),
+                                selected: useBrandedShell,
+                                onSelected: sending ? null : (v) => setLocal(() => useBrandedShell = v),
+                              ),
+                            ],
+                          ),
+                          IconButton(
+                            tooltip: 'Discard draft',
+                            icon: Icon(Icons.delete_outline_rounded, color: muted),
+                            onPressed: sending ? null : () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    toCtrl.dispose();
+    ccCtrl.dispose();
+    bccCtrl.dispose();
+    subjectCtrl.dispose();
+    bodyCtrl.dispose();
   }
 
   @override
@@ -758,23 +1220,40 @@ class _AdminNotificationSettingsScreenState
       );
     }
 
-    final isCompact = MediaQuery.sizeOf(context).width < 520;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final pushCount = _items.where((i) => i['enabledPush'] == true).length;
+    final emailCount = _items.where((i) => i['enabledEmail'] == true).length;
+    final isDark = theme.brightness == Brightness.dark;
+    const gold = Color(0xFFC5A059);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications & Emails'),
         actions: [
-          if (isCompact)
+          if (isCompact) ...[
+            IconButton(
+              onPressed: _openGmailComposeDialog,
+              tooltip: 'Gmail Compose',
+              icon: const Icon(Icons.mail_outline_rounded),
+            ),
             IconButton(
               onPressed: _openDynamicComposer,
-              tooltip: 'Send Dynamic Mail / Notification',
+              tooltip: 'Notification Studio',
               icon: const Icon(Icons.campaign_rounded),
-            )
-          else
+            ),
+          ] else ...[
+            OutlinedButton.icon(
+              onPressed: _openGmailComposeDialog,
+              icon: const Icon(Icons.mail_outline_rounded, size: 17),
+              label: const Text('Gmail Compose'),
+            ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: _openDynamicComposer,
               icon: const Icon(Icons.campaign_rounded, size: 18),
-              label: const Text('Send Dynamic'),
+              label: const Text('Notification Studio'),
             ),
+          ],
           const SizedBox(width: 4),
           IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ],
@@ -784,32 +1263,115 @@ class _AdminNotificationSettingsScreenState
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(isCompact ? 12 : 20),
                 children: [
-                  Text(
-                    'Global catalog of in-app, push, and email channels. Location-unavailable email stays off by default.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                  ],
-                  const SizedBox(height: 12),
-                  Card(
-                    color: theme.colorScheme.primaryContainer.withValues(alpha: 0.25),
-                    child: ListTile(
-                      leading: const Icon(Icons.auto_awesome_rounded),
-                      title: const Text('Dynamic Mail & Notification Studio'),
-                      subtitle: const Text(
-                        'Send Standard, Hero Banner, Multi-Slide Carousel, or Alert notifications & branded emails.',
+                  // Luxury Hero Communications Hub Card
+                  Container(
+                    padding: EdgeInsets.all(isCompact ? 16 : 22),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(
+                        colors: isDark
+                            ? const [Color(0xFF1E1B16), Color(0xFF2B2419)]
+                            : const [Color(0xFF1A1714), Color(0xFF2E261C)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                      trailing: FilledButton(
-                        onPressed: _openDynamicComposer,
-                        child: const Text('Compose'),
-                      ),
+                      border: Border.all(color: gold.withValues(alpha: 0.45)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 620),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: gold.withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: gold.withValues(alpha: 0.45)),
+                                    ),
+                                    child: const Text(
+                                      'NB COMMUNICATIONS STUDIO',
+                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.1, color: gold),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    'Mail, Push & Audience Control Center',
+                                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Send direct Gmail-style emails (To / CC / BCC) to specific people, launch Hero Banners & Carousels, or manage system-wide push & email channels.',
+                                    style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.78), height: 1.4),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    foregroundColor: const Color(0xFF0B57D0),
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                  ),
+                                  onPressed: _openGmailComposeDialog,
+                                  icon: const Icon(Icons.edit_rounded, size: 17),
+                                  label: const Text('Gmail Compose', style: TextStyle(fontWeight: FontWeight.w700)),
+                                ),
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: gold,
+                                    foregroundColor: Colors.black,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                  ),
+                                  onPressed: _openDynamicComposer,
+                                  icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                                  label: const Text('Broadcast Studio', style: TextStyle(fontWeight: FontWeight.w700)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            _heroStatPill(Icons.tune_rounded, '${_items.length} Channels'),
+                            _heroStatPill(Icons.notifications_active_outlined, '$pushCount Push Active'),
+                            _heroStatPill(Icons.mark_email_read_outlined, '$emailCount Email Active'),
+                            _heroStatPill(Icons.groups_2_outlined, '${_audienceLists.length} Saved Lists'),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                  ],
+                  const SizedBox(height: 14),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -868,78 +1430,26 @@ class _AdminNotificationSettingsScreenState
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  for (final item in _items) ...[
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(item['label']?.toString() ?? item['key']?.toString() ?? '',
-                                style: theme.textTheme.titleMedium),
-                            Text(item['description']?.toString() ?? '',
-                                style: theme.textTheme.bodySmall),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                FilterChip(
-                                  label: const Text('In-app'),
-                                  selected: item['enabledInbox'] == true,
-                                  onSelected: (v) =>
-                                      _toggle(item['key'].toString(), 'inbox', v),
-                                ),
-                                FilterChip(
-                                  label: const Text('Push'),
-                                  selected: item['enabledPush'] == true,
-                                  onSelected: (v) =>
-                                      _toggle(item['key'].toString(), 'push', v),
-                                ),
-                                FilterChip(
-                                  label: const Text('Email'),
-                                  selected: item['enabledEmail'] == true,
-                                  onSelected: (v) =>
-                                      _toggle(item['key'].toString(), 'email', v),
-                                ),
-                              ],
+                  const SizedBox(height: 16),
+                  Text('Notification & Email Channels', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cols = constraints.maxWidth >= 860 ? 2 : 1;
+                      final cardWidth = cols == 2 ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth;
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final item in _items)
+                            SizedBox(
+                              width: cardWidth,
+                              child: _buildChannelCard(theme, item, gold),
                             ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Text('Recipients', style: theme.textTheme.labelLarge),
-                                const Spacer(),
-                                TextButton.icon(
-                                  onPressed: () => _addRecipient(item['key'].toString()),
-                                  icon: const Icon(Icons.add, size: 16),
-                                  label: const Text('Add'),
-                                ),
-                              ],
-                            ),
-                            ...(item['recipients'] is List
-                                    ? (item['recipients'] as List)
-                                    : const [])
-                                .whereType<Map>()
-                                .map(
-                                  (r) => ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text('${r['kind']}: ${r['value']}'),
-                                    trailing: IconButton(
-                                      icon: const Icon(Icons.delete_outline),
-                                      onPressed: () => _removeRecipient(
-                                        item['key'].toString(),
-                                        Map<String, dynamic>.from(r),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
+                        ],
+                      );
+                    },
+                  ),
                   const SizedBox(height: 16),
                   Text('Recent changes', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
@@ -952,6 +1462,127 @@ class _AdminNotificationSettingsScreenState
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _heroStatPill(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: const Color(0xFFC5A059)),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChannelCard(ThemeData theme, Map<String, dynamic> item, Color gold) {
+    final key = item['key']?.toString() ?? '';
+    final recipients = (item['recipients'] is List ? item['recipients'] as List : const [])
+        .whereType<Map>()
+        .toList();
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: theme.dividerColor),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: gold.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.notifications_outlined, size: 18, color: gold),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item['label']?.toString() ?? key,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        item['description']?.toString() ?? '',
+                        style: theme.textTheme.bodySmall,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilterChip(
+                  label: const Text('In-app'),
+                  selected: item['enabledInbox'] == true,
+                  onSelected: (v) => _toggle(key, 'inbox', v),
+                ),
+                FilterChip(
+                  label: const Text('Push'),
+                  selected: item['enabledPush'] == true,
+                  onSelected: (v) => _toggle(key, 'push', v),
+                ),
+                FilterChip(
+                  label: const Text('Email'),
+                  selected: item['enabledEmail'] == true,
+                  onSelected: (v) => _toggle(key, 'email', v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text('Recipients (${recipients.length})', style: theme.textTheme.labelLarge),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => _addRecipient(key),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            if (recipients.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final r in recipients)
+                    InputChip(
+                      label: Text('${r['kind']}: ${r['value']}', style: const TextStyle(fontSize: 11.5)),
+                      visualDensity: VisualDensity.compact,
+                      onDeleted: () => _removeRecipient(key, Map<String, dynamic>.from(r)),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -248,6 +248,59 @@ export async function sendDynamicCampaignEmail(opts: {
   return { sent: unique.length, skipped: false };
 }
 
+/**
+ * Gmail-style direct email with explicit To / CC / BCC support and optional branded shell.
+ */
+export async function sendDirectGmailEmail(opts: {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  body: string;
+  senderName?: string;
+  useBrandedShell?: boolean;
+}) {
+  const t = getTransporter();
+  const clean = (arr?: string[]) =>
+    [...new Set((arr || []).map((e) => e.trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+  const toList = clean(opts.to);
+  const ccList = clean(opts.cc);
+  const bccList = clean(opts.bcc);
+
+  if (!t || (toList.length === 0 && ccList.length === 0 && bccList.length === 0)) {
+    return { sent: 0, skipped: true };
+  }
+
+  const fromLabel = opts.senderName?.trim() || 'NB Infra Projects LTD.';
+  const html = opts.useBrandedShell
+    ? renderBrandedEmailShell({
+        badge: 'NB DIRECT MAIL',
+        title: opts.subject,
+        bodyHtml: `<div style="color:#1e293b;font-size:15px;line-height:1.65;">${toHtmlBlock(opts.body)}</div>`,
+      })
+    : `<!DOCTYPE html>
+<html><body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;color:#202124;font-size:14px;line-height:1.6;background:#ffffff;">
+  <div style="max-width:680px;">
+    ${toHtmlBlock(opts.body)}
+    <div style="margin-top:24px;padding-top:12px;border-top:1px solid #e5e7eb;font-size:12px;color:#5f6368;">
+      Sent by ${escapeHtml(fromLabel)} via NB HRMS Mail
+    </div>
+  </div>
+</body></html>`;
+
+  await t.sendMail({
+    from: `"${fromLabel}" <${env.SMTP_FROM ?? env.SMTP_USER}>`,
+    ...(toList.length > 0 ? { to: toList.join(', ') } : {}),
+    ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
+    ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
+    subject: opts.subject,
+    text: opts.body,
+    html,
+  });
+
+  return { sent: toList.length + ccList.length + bccList.length, skipped: false };
+}
+
 export async function sendAccountCreatedEmail(
   to: string,
   employeeId: number,

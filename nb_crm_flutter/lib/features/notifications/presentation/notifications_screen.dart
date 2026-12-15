@@ -344,23 +344,34 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      CircleAvatar(
-                        backgroundColor: isAlert
-                            ? Colors.redAccent.withValues(alpha: 0.16)
-                            : (n.isRead
-                                ? theme.colorScheme.surfaceContainerHighest
-                                : gold.withValues(alpha: 0.22)),
-                        child: Icon(
-                          isAlert
-                              ? Icons.warning_amber_rounded
-                              : (n.kind.startsWith('announce')
-                                  ? Icons.campaign_outlined
-                                  : Icons.notifications_outlined),
-                          color: isAlert
-                              ? Colors.redAccent
-                              : (n.isRead ? theme.colorScheme.onSurface.withValues(alpha: 0.5) : gold),
-                        ),
-                      ),
+                      isAlert
+                          ? CircleAvatar(
+                              backgroundColor: Colors.redAccent.withValues(alpha: 0.16),
+                              child: const Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
+                            )
+                          : Container(
+                              width: 40,
+                              height: 40,
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF141416),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: n.isRead ? theme.dividerColor : gold.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: Image.asset(
+                                'assets/images/nb-logo.png',
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => Icon(
+                                  n.kind.startsWith('announce')
+                                      ? Icons.campaign_outlined
+                                      : Icons.notifications_outlined,
+                                  color: gold,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -368,20 +379,36 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                           children: [
                             if (badge != null && badge.isNotEmpty) ...[
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 margin: const EdgeInsets.only(bottom: 4),
                                 decoration: BoxDecoration(
                                   color: gold.withValues(alpha: 0.16),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
-                                child: Text(
-                                  badge,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: gold,
-                                    letterSpacing: 0.6,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: Image.asset(
+                                        'assets/images/nb-logo.png',
+                                        width: 14,
+                                        height: 14,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      badge,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: gold,
+                                        letterSpacing: 0.6,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],

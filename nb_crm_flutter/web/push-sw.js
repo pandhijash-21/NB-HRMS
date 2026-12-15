@@ -26,8 +26,9 @@ self.addEventListener('push', (event) => {
   const options = {
     body,
     data: { path, kind: data.kind, id: data.id },
-    icon: '/icons/Icon-192.png',
+    icon: '/icons/nb-logo.png',
     badge: '/icons/Icon-192.png',
+    ...(data.image ? { image: data.image } : {}),
     tag: data.id ? `nb-push-${data.id}` : `nb-push-${data.kind || 'general'}`,
     renotify: true,
     vibrate: [120, 60, 120],

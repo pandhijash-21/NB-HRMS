@@ -196,3 +196,214 @@ hubBridgeRouter.patch('/partners/:id/commission', async (req: Request, res: Resp
     res.status(500).json({ success: false, message: err.message || 'Failed to update partner commission' });
   }
 });
+
+/** Hub app: list active internal staff for CP/Lead assignment. */
+hubBridgeRouter.get('/staff', async (_req: Request, res: Response) => {
+  try {
+    const { prisma } = await import('../../config/prisma');
+    const employees = await prisma.employee.findMany({
+      where: { status: 'ACTIVE', user: { isActive: true, deletedAt: null } },
+      select: {
+        id: true,
+        generalInfo: { select: { fullName: true, employeeCode: true } },
+        user: { select: { username: true } },
+      },
+      orderBy: { id: 'asc' },
+      take: 400,
+    });
+    const list = employees.map((e) => ({
+      id: e.id,
+      employeeCode: e.generalInfo?.employeeCode || e.user?.username || String(e.id),
+      fullName: e.generalInfo?.fullName || e.user?.username || `Employee #${e.id}`,
+      department: '',
+      designation: '',
+    }));
+    res.json({ success: true, data: list });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to load staff' });
+  }
+});
+
+/** Hub app: assign/unassign a partner to internal staff & optionally toggle status. */
+hubBridgeRouter.patch('/partners/:id/assign', async (req: Request, res: Response) => {
+  try {
+    const partnerId = String(req.params.id || '').trim();
+    if (!partnerId) {
+      return res.status(400).json({ success: false, message: 'Partner ID is required' });
+    }
+    const rawEmpId = req.body?.assignedToEmployeeId ?? req.body?.assigned_to_employee_id;
+    const assignedToEmployeeId = rawEmpId === null || rawEmpId === '' ? null : Number(rawEmpId);
+    const assignedToName =
+      req.body?.assignedToName ?? req.body?.assigned_to_name ?? null;
+    const status = req.body?.status ? String(req.body.status).toUpperCase() : undefined;
+
+    if (status === 'ACTIVE' || status === 'INACTIVE') {
+      await hubApiService.updatePartner(partnerId, { status }).catch(() => {});
+    }
+
+    const saved = await hubApiService.upsertPartnerAssignment({
+      hubPartnerId: partnerId,
+      email: req.body?.email ?? undefined,
+      phone: req.body?.phone ?? undefined,
+      assignedToEmployeeId: Number.isFinite(assignedToEmployeeId as number)
+        ? (assignedToEmployeeId as number)
+        : null,
+      assignedToName: assignedToName ? String(assignedToName) : null,
+    });
+    res.json({ success: true, data: saved });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to update partner assignment' });
+  }
+});
+
+/** Hub app: update a CRM lead's status from NB Hub Admin. */
+hubBridgeRouter.patch('/leads/:leadId/status', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const status = String(req.body?.status || '').trim().toUpperCase();
+    const remarks = String(req.body?.remarks || '').trim();
+    const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
+    if (!leadId || !status) {
+      return res.status(400).json({ success: false, message: 'leadId and status are required' });
+    }
+    const { prisma } = await import('../../config/prisma');
+    const { emitCrmUpdate } = await import('../collaboration/socket');
+    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Lead not found' });
+    }
+    const cf = ((existing.customFields as Record<string, any>) || {});
+    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
+    const nowIso = new Date().toISOString();
+    events.push({
+      type: 'STATUS_CHANGE',
+      summary: `Status changed from ${existing.status} to ${status}${remarks ? ` — ${remarks}` : ''} (via NB Hub)`,
+      by: actorName,
+      at: nowIso,
+    });
+    const updated = await prisma.crmLead.update({
+      where: { id: leadId },
+      data: {
+        status: status as any,
+        ...(status === 'SITE_VISIT_DONE' ? { visitedAt: existing.visitedAt || new Date() } : {}),
+        customFields: { ...cf, leadEventHistory: events },
+      },
+    });
+    try {
+      emitCrmUpdate({ leadId, reason: 'hub_status_update', scope: existing.scope });
+    } catch (_) {}
+    res.json({ success: true, data: updated });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to update lead status' });
+  }
+});
+
+/** Hub app: transfer/reassign a CRM lead to another staff member from NB Hub Admin. */
+hubBridgeRouter.post('/leads/:leadId/transfer', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const targetEmployeeId = Number(req.body?.targetEmployeeId ?? req.body?.employeeId);
+    const remarks = String(req.body?.remarks || '').trim();
+    const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
+    if (!leadId || !Number.isFinite(targetEmployeeId) || targetEmployeeId <= 0) {
+      return res.status(400).json({ success: false, message: 'leadId and valid targetEmployeeId are required' });
+    }
+    const { prisma } = await import('../../config/prisma');
+    const { emitCrmUpdate } = await import('../collaboration/socket');
+    const { notifyNewOrAllocatedLead } = await import('../crm/crmLeadNotify');
+    const [existing, targetEmp] = await Promise.all([
+      prisma.crmLead.findUnique({ where: { id: leadId } }),
+      prisma.employee.findUnique({
+        where: { id: targetEmployeeId },
+        select: { id: true, generalInfo: { select: { fullName: true } } },
+      }),
+    ]);
+    if (!existing) return res.status(404).json({ success: false, message: 'Lead not found' });
+    if (!targetEmp) return res.status(404).json({ success: false, message: 'Target employee not found' });
+    const targetName = targetEmp.generalInfo?.fullName || `Employee #${targetEmployeeId}`;
+    const cf = ((existing.customFields as Record<string, any>) || {});
+    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
+    events.push({
+      type: 'TRANSFERRED',
+      summary: `Reassigned to ${targetName}${remarks ? ` — ${remarks}` : ''} (via NB Hub)`,
+      by: actorName,
+      at: new Date().toISOString(),
+    });
+    const updated = await prisma.crmLead.update({
+      where: { id: leadId },
+      data: {
+        assignedToId: targetEmployeeId,
+        telecallerId: targetEmployeeId,
+        customFields: {
+          ...cf,
+          leadEventHistory: events,
+          manualAllocation: true,
+          adminAllocated: true,
+        },
+      },
+    });
+    try {
+      emitCrmUpdate({ leadId, reason: 'hub_transfer', scope: existing.scope });
+      void notifyNewOrAllocatedLead({
+        leadId,
+        leadName: existing.name,
+        phone: existing.phone,
+        telecallerEmployeeId: targetEmployeeId,
+        scope: existing.scope,
+        reason: 'transfer',
+      });
+    } catch (_) {}
+    res.json({ success: true, data: { ...updated, assignedToName: targetName } });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to transfer lead' });
+  }
+});
+
+/** Hub app: add a follow-up / remark on a CRM lead from NB Hub Admin. */
+hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const remarks = String(req.body?.remarks || '').trim();
+    const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
+    const scheduledRaw = req.body?.scheduledDate ? String(req.body.scheduledDate) : '';
+    const scheduledDate = scheduledRaw ? new Date(scheduledRaw) : new Date();
+    const scheduledTime = String(req.body?.scheduledTime || '10:00');
+    const status = String(req.body?.status || 'PENDING').toUpperCase();
+    if (!leadId || !remarks) {
+      return res.status(400).json({ success: false, message: 'leadId and remarks are required' });
+    }
+    const { prisma } = await import('../../config/prisma');
+    const { emitCrmUpdate } = await import('../collaboration/socket');
+    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
+    if (!existing) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    const followUp = await prisma.crmFollowUp.create({
+      data: {
+        leadId,
+        scheduledDate: Number.isNaN(scheduledDate.getTime()) ? new Date() : scheduledDate,
+        scheduledTime,
+        remarks: `${remarks} (via NB Hub by ${actorName})`,
+        status: status as any,
+        assignedToId: existing.assignedToId || existing.telecallerId || null,
+      },
+    });
+    const cf = ((existing.customFields as Record<string, any>) || {});
+    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
+    events.push({
+      type: 'FOLLOW_UP',
+      summary: `Follow-up logged: ${remarks} (via NB Hub)`,
+      by: actorName,
+      at: new Date().toISOString(),
+    });
+    await prisma.crmLead.update({
+      where: { id: leadId },
+      data: { customFields: { ...cf, leadEventHistory: events } },
+    });
+    try {
+      emitCrmUpdate({ leadId, reason: 'hub_followup', scope: existing.scope });
+    } catch (_) {}
+    res.json({ success: true, data: followUp });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to add follow-up' });
+  }
+});

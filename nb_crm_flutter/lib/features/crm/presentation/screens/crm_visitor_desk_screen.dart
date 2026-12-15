@@ -43,6 +43,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
   final TextEditingController _remarksController = TextEditingController(text: 'Visitor checked in at site reception.');
 
   bool _isLookingUp = false;
+  bool _showAllVisited = false;
   bool _hasLookedUp = false;
   Map<String, dynamic>? _lookupData;
   String? _lookupError;
@@ -209,16 +210,25 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
         final currentUser = authState.user;
         final userRole = currentUser?.role.toUpperCase() ?? '';
         final userEmployeeId = currentUser?.employeeId;
-        final isAdmin = ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMIN'].contains(userRole);
+        final isAdmin = [
+          'ADMIN',
+          'SUPER_ADMIN',
+          'SUPERADMIN',
+          'SYSTEM_ADMIN',
+          'SYSTEMADMIN',
+          'ITADMIN',
+          'IT_ADMIN',
+        ].contains(userRole);
         final isDesignatedDeskEmployee = userEmployeeId != null &&
             state.settings?.siteVisitDeskEmployeeId != null &&
             userEmployeeId == state.settings!.siteVisitDeskEmployeeId;
         final hasAccess = isAdmin || isDesignatedDeskEmployee;
 
-        // Today's Visited Leads
+        // Today's (or All) Visited Leads
         final now = DateTime.now();
         final todayVisitedLeads = state.leads.where((l) {
           if (l.status != CrmStatus.siteVisitDone) return false;
+          if (_showAllVisited) return true;
           final visitDate = l.visitedAt ?? l.updatedAt;
           return visitDate.year == now.year && visitDate.month == now.month && visitDate.day == now.day;
         }).toList();
@@ -458,17 +468,40 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                 ),
                 const SizedBox(height: 30),
 
-                // Table of Today's Checked-In Visitors
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // Table of Today's / All Checked-In Visitors
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      "Today's Visited Clients (${todayVisitedLeads.length})",
+                      _showAllVisited
+                          ? "All Site Visited Clients (${todayVisitedLeads.length})"
+                          : "Today's Visited Clients (${todayVisitedLeads.length})",
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
-                    Text(
-                      DateFormat('dd MMMM yyyy').format(now),
-                      style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SegmentedButton<bool>(
+                          style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                          ),
+                          segments: const [
+                            ButtonSegment(value: false, label: Text('Today', style: TextStyle(fontSize: 12))),
+                            ButtonSegment(value: true, label: Text('All Visits', style: TextStyle(fontSize: 12))),
+                          ],
+                          selected: {_showAllVisited},
+                          onSelectionChanged: (s) => setState(() => _showAllVisited = s.first),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          DateFormat('dd MMMM yyyy').format(now),
+                          style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600),
+                        ),
+                      ],
                     ),
                   ],
                 ),

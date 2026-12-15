@@ -3177,10 +3177,128 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                           ),
                         )),
                   ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                      label: const Text('View Full Details'),
+                      onPressed: () => _openFullClientDetailDialog(
+                        client: client,
+                        followUps: followUps,
+                        updates: updates,
+                        transfers: transfers,
+                        loan: loan,
+                        formatTs: formatTs,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openFullClientDetailDialog({
+    required Map<String, dynamic> client,
+    required List<Map<String, dynamic>> followUps,
+    required List<Map<String, dynamic>> updates,
+    required List<Map<String, dynamic>> transfers,
+    required Map<String, dynamic>? loan,
+    required String Function(dynamic) formatTs,
+  }) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.person_outline_rounded, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                (client['name'] ?? 'Client Details').toString(),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            _miniMetricPill((client['status'] ?? 'NEW').toString(), const Color(0xFF2563EB)),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 560),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 6,
+                    children: [
+                      if ((client['phone'] ?? '').toString().isNotEmpty)
+                        Text('Phone: ${client['phone']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      if ((client['email'] ?? '').toString().isNotEmpty)
+                        Text('Email: ${client['email']}'),
+                      if ((client['assignedToName'] ?? '').toString().isNotEmpty)
+                        Text('Assigned Rep: ${client['assignedToName']}'),
+                      Text('Site Visits: ${client['siteVisitCount'] ?? 0}'),
+                    ],
+                  ),
+                  if (loan != null) ...[
+                    const SizedBox(height: 12),
+                    const Text('Loan Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Type: ${loan['loanType'] ?? '-'} • Stage: ${loan['loanStage'] ?? '-'}'
+                      '${loan['isDisbursed'] == true ? ' • Disbursed: ${loan['disbursedAmount'] ?? 'Yes'}' : ''}',
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Text('All Follow-ups (${followUps.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  if (followUps.isEmpty)
+                    Text('No follow-ups logged yet.', style: TextStyle(color: isDark ? Colors.white60 : Colors.grey.shade600))
+                  else
+                    for (final f in followUps)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text('• [${f['status'] ?? ''}] ${formatTs(f['scheduledDate'])} — ${f['remarks'] ?? 'No remarks'}'),
+                      ),
+                  const SizedBox(height: 12),
+                  Text('All Activity & Status Updates (${updates.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  if (updates.isEmpty)
+                    Text('No activity updates yet.', style: TextStyle(color: isDark ? Colors.white60 : Colors.grey.shade600))
+                  else
+                    for (final u in updates.reversed)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text('• ${u['type'] ?? 'UPDATE'}: ${u['remarks'] ?? u['to'] ?? u['toCpName'] ?? ''} (${formatTs(u['timestamp'])})'),
+                      ),
+                  if (transfers.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text('CP Transfer History', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF7C3AED))),
+                    const SizedBox(height: 6),
+                    for (final t in transfers)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          '• ${t['fromCpName'] ?? 'Direct'} -> ${t['toCpName'] ?? ''} (${formatTs(t['transferredAt'])})'
+                          '${(t['remarks'] ?? '').toString().isNotEmpty ? ' — ${t['remarks']}' : ''}',
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dlgCtx), child: const Text('Close')),
         ],
       ),
     );

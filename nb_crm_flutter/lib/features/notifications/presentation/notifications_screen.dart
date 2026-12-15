@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -252,63 +253,251 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 child: Center(child: Text('No notifications yet')),
               )
             else
-              ..._items.map((n) {
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: n.isRead
-                          ? theme.colorScheme.surfaceContainerHighest
-                          : const Color(0xFFC5A36A).withValues(alpha: 0.25),
-                      child: Icon(
-                        n.kind == 'announce'
-                            ? Icons.campaign_outlined
-                            : Icons.notifications_outlined,
-                        color: n.isRead
-                            ? theme.colorScheme.onSurface.withValues(alpha: 0.5)
-                            : const Color(0xFFC5A36A),
-                      ),
-                    ),
-                    title: Text(
-                      n.title,
-                      style: TextStyle(
-                        fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w700,
-                      ),
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 4),
-                        Text(n.body),
-                        const SizedBox(height: 6),
-                        Text(
-                          _fmt(n.createdAt),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
-                          ),
+              ..._items.map((n) => _buildNotificationCard(theme, n)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Map<String, dynamic>? _parseRichPayload(String? rawPath) {
+    if (rawPath == null || !rawPath.contains('__rich=')) return null;
+    try {
+      final uri = Uri.tryParse(rawPath);
+      final rawRich = uri?.queryParameters['__rich'];
+      if (rawRich == null || rawRich.isEmpty) return null;
+      final decoded = jsonDecode(rawRich);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  String? _cleanRoutePath(String? rawPath, Map<String, dynamic>? rich) {
+    final ctaPath = rich?['ctaPath']?.toString().trim();
+    if (ctaPath != null && ctaPath.isNotEmpty) return ctaPath;
+    if (rawPath == null || rawPath.isEmpty) return null;
+    final uri = Uri.tryParse(rawPath);
+    if (uri == null) return rawPath;
+    if (!uri.queryParameters.containsKey('__rich')) return rawPath;
+    final nextParams = Map<String, String>.from(uri.queryParameters)..remove('__rich');
+    return uri.replace(queryParameters: nextParams.isEmpty ? null : nextParams).toString();
+  }
+
+  Widget _buildNotificationCard(ThemeData theme, AppUserNotification n) {
+    const gold = Color(0xFFC5A36A);
+    final rich = _parseRichPayload(n.path);
+    final displayType = (rich?['displayType'] ?? '').toString().toLowerCase();
+    final badge = rich?['badge']?.toString().trim();
+    final bannerImageUrl = rich?['bannerImageUrl']?.toString().trim();
+    final ctaLabel = rich?['ctaLabel']?.toString().trim();
+    final slides = (rich?['slides'] is List ? rich!['slides'] as List : const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final isAlert = n.kind == 'announce_alert' || displayType == 'alert';
+
+    Future<void> handleOpen([String? overridePath]) async {
+      if (!n.isRead) {
+        try {
+          await _repo.markRead(n.id);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      final target = (overridePath ?? _cleanRoutePath(n.path, rich))?.trim();
+      if (target != null && target.isNotEmpty && target != '/notifications') {
+        context.go(target);
+      } else {
+        await _load();
+      }
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isAlert
+              ? Colors.redAccent.withValues(alpha: 0.6)
+              : (!n.isRead ? gold.withValues(alpha: 0.55) : theme.dividerColor),
+          width: isAlert ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: () => handleOpen(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (bannerImageUrl != null && bannerImageUrl.isNotEmpty)
+              Image.network(
+                bannerImageUrl,
+                height: 180,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: isAlert
+                            ? Colors.redAccent.withValues(alpha: 0.16)
+                            : (n.isRead
+                                ? theme.colorScheme.surfaceContainerHighest
+                                : gold.withValues(alpha: 0.22)),
+                        child: Icon(
+                          isAlert
+                              ? Icons.warning_amber_rounded
+                              : (n.kind.startsWith('announce')
+                                  ? Icons.campaign_outlined
+                                  : Icons.notifications_outlined),
+                          color: isAlert
+                              ? Colors.redAccent
+                              : (n.isRead ? theme.colorScheme.onSurface.withValues(alpha: 0.5) : gold),
                         ),
-                      ],
-                    ),
-                    isThreeLine: true,
-                    onTap: () async {
-                      if (!n.isRead) {
-                        try {
-                          await _repo.markRead(n.id);
-                        } catch (_) {}
-                      }
-                      if (!mounted) return;
-                      final path = n.path?.trim();
-                      if (path != null &&
-                          path.isNotEmpty &&
-                          path != '/notifications') {
-                        context.go(path);
-                      } else {
-                        await _load();
-                      }
-                    },
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (badge != null && badge.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                margin: const EdgeInsets.only(bottom: 4),
+                                decoration: BoxDecoration(
+                                  color: gold.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badge,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: gold,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            Text(
+                              n.title,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(n.body),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                );
-              }),
+                  if (slides.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 220,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: slides.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (_, idx) {
+                          final s = slides[idx];
+                          final sImg = s['imageUrl']?.toString().trim() ?? '';
+                          final sTitle = s['title']?.toString() ?? '';
+                          final sBody = s['body']?.toString() ?? '';
+                          final sCtaLabel = s['ctaLabel']?.toString().trim() ?? '';
+                          final sCtaPath = s['ctaPath']?.toString().trim() ?? '';
+                          return Container(
+                            width: 240,
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: theme.dividerColor),
+                              color: theme.colorScheme.surfaceContainerLowest,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (sImg.isNotEmpty)
+                                  Image.network(
+                                    sImg,
+                                    height: 105,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                  ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        if (sTitle.isNotEmpty)
+                                          Text(
+                                            sTitle,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                          ),
+                                        if (sBody.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 3),
+                                            child: Text(
+                                              sBody,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ),
+                                        const Spacer(),
+                                        if (sCtaLabel.isNotEmpty && sCtaPath.isNotEmpty)
+                                          TextButton(
+                                            style: TextButton.styleFrom(
+                                              padding: EdgeInsets.zero,
+                                              minimumSize: Size.zero,
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            ),
+                                            onPressed: () => handleOpen(sCtaPath),
+                                            child: Text('$sCtaLabel →', style: const TextStyle(fontSize: 12)),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        _fmt(n.createdAt),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      const Spacer(),
+                      if (ctaLabel != null && ctaLabel.isNotEmpty)
+                        TextButton(
+                          onPressed: () => handleOpen(),
+                          child: Text('$ctaLabel →'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

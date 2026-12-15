@@ -290,7 +290,11 @@ export const notificationsService = {
       };
       // Encode rich payload cleanly in path query when banner/multi_slide so in-app host renders it
       const encodedRich =
-        displayType === 'banner' || displayType === 'multi_slide'
+        displayType === 'banner' ||
+        displayType === 'multi_slide' ||
+        Boolean(input.bannerImageUrl?.trim()) ||
+        Boolean(input.badge?.trim()) ||
+        Boolean(input.ctaLabel?.trim())
           ? `${ctaPath}${ctaPath.includes('?') ? '&' : '?'}__rich=${encodeURIComponent(JSON.stringify(richPayload))}`
           : ctaPath;
 

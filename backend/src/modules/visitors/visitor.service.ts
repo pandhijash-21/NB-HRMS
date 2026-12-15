@@ -330,9 +330,7 @@ export const visitorService = {
             campaignId: defaultCamp.id,
             phone: cleanDigits || params.customerPhone,
             name: params.customerName.trim(),
-            status: 'SITE_VISIT_DONE',
-            scheduledVisitAt: now,
-            visitedAt: now,
+            status: 'NOT_STARTED',
             assignedToId: emp.id,
             leadSource: 'Channel Partner',
             hubPartnerId: cpId,
@@ -412,9 +410,6 @@ export const visitorService = {
       await prisma.crmLead.update({
         where: { id: existing.id },
         data: {
-          status: 'SITE_VISIT_DONE',
-          visitedAt: now,
-          scheduledVisitAt: existing.scheduledVisitAt || now,
           assignedToId: existing.assignedToId ?? emp.id,
           ...(shouldAssignCpDirectly
             ? {
@@ -461,9 +456,7 @@ export const visitorService = {
         campaignId: defaultCamp.id,
         phone: cleanDigits || params.customerPhone,
         name: params.customerName.trim(),
-        status: 'SITE_VISIT_DONE',
-        scheduledVisitAt: now,
-        visitedAt: now,
+        status: 'NOT_STARTED',
         assignedToId: emp.id,
         leadSource,
         hubPartnerId: cpId,
@@ -581,9 +574,7 @@ export const visitorService = {
         campaignId: defaultCamp.id,
         phone: cleanDigits || params.customerPhone,
         name: params.customerName.trim(),
-        status: 'SITE_VISIT_DONE',
-        scheduledVisitAt: now,
-        visitedAt: now,
+        status: 'NOT_STARTED',
         assignedToId: emp.id,
         leadSource: 'Visitor CP',
         hubPartnerId: null,

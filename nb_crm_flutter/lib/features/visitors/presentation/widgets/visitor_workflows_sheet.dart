@@ -512,6 +512,7 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
         controller: ctrl,
         maxLines: maxLines,
         onTap: () => _activeTplCtrl = ctrl,
+        onChanged: (_) => setState(() {}),
         style: GoogleFonts.inter(fontSize: 13, color: textPrimary),
         decoration: InputDecoration(
           labelText: label,
@@ -519,6 +520,21 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
           border: const OutlineInputBorder(),
         ),
       );
+    }
+
+    String renderSample(String raw) {
+      final fallback = raw.trim();
+      if (fallback.isEmpty) return '(Empty template)';
+      return fallback
+          .replaceAll('{{name}}', 'Ramesh Patel')
+          .replaceAll('{{building}}', 'NB Tower A')
+          .replaceAll('{{host}}', 'Rudra Patel')
+          .replaceAll('{{code}}', 'NB4829')
+          .replaceAll('{{passNumber}}', 'VP-2026-0142')
+          .replaceAll('{{date}}', '15 Dec 2026')
+          .replaceAll('{{time}}', '11:30 AM')
+          .replaceAll('{{company}}', 'NB Infra Projects LTD.')
+          .replaceAll('{{purpose}}', 'Site Visit');
     }
 
     return ListView(
@@ -639,6 +655,140 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
               tplField('Scheduled Email Subject', _emailScheduleSubjCtrl, maxLines: 1),
               const SizedBox(height: 8),
               tplField('Scheduled Email Greeting / Intro', _emailScheduleBodyCtrl, maxLines: 2),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: gold.withValues(alpha: 0.4)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.visibility_rounded, size: 16, color: gold),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Live Sample Preview (Ramesh Patel · NB Tower A · NB4829)',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (_waCheckInEnabled) ...[
+                Text(
+                  'WhatsApp · Check-In Welcome',
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: gold),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF075E54).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    renderSample(_waCheckInCtrl.text),
+                    style: GoogleFonts.inter(fontSize: 12, color: textPrimary, height: 1.4),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_emailCheckInEnabled) ...[
+                Text(
+                  'Email · Check-In Welcome',
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: gold),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: border.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Subject: ${renderSample(_emailCheckInSubjCtrl.text)}',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: textPrimary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        renderSample(_emailCheckInBodyCtrl.text),
+                        style: GoogleFonts.inter(fontSize: 11.5, color: textMuted, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_waScheduleEnabled) ...[
+                Text(
+                  'WhatsApp · Scheduled Visit + Entry Code',
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: gold),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF075E54).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    renderSample(_waScheduleCtrl.text),
+                    style: GoogleFonts.inter(fontSize: 12, color: textPrimary, height: 1.4),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_emailScheduleEnabled) ...[
+                Text(
+                  'Email · Scheduled Visit + Entry Code',
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: gold),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: border.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Subject: ${renderSample(_emailScheduleSubjCtrl.text)}',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: textPrimary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        renderSample(_emailScheduleBodyCtrl.text),
+                        style: GoogleFonts.inter(fontSize: 11.5, color: textMuted, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),

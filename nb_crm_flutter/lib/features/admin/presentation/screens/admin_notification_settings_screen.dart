@@ -432,6 +432,7 @@ class _AdminNotificationSettingsScreenState
       },
     ];
     bool sending = false;
+    int previewTab = 0; // 0 = Notification, 1 = Email
 
     await showDialog<void>(
       context: context,
@@ -644,14 +645,15 @@ class _AdminNotificationSettingsScreenState
                     ),
                   ],
                   const SizedBox(height: 8),
-                  TextField(controller: badgeCtrl, decoration: const InputDecoration(labelText: 'Badge / Header Tag')),
+                  TextField(controller: badgeCtrl, onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'Badge / Header Tag')),
                   const SizedBox(height: 8),
-                  TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title *')),
+                  TextField(controller: titleCtrl, onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'Title *')),
                   const SizedBox(height: 8),
-                  TextField(controller: subtitleCtrl, decoration: const InputDecoration(labelText: 'Subtitle (Email)')),
+                  TextField(controller: subtitleCtrl, onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'Subtitle (Email)')),
                   const SizedBox(height: 8),
                   TextField(
                     controller: bodyCtrl,
+                    onChanged: (_) => setLocal(() {}),
                     maxLines: 3,
                     decoration: const InputDecoration(labelText: 'Message Body *'),
                   ),
@@ -753,8 +755,8 @@ class _AdminNotificationSettingsScreenState
                                   ),
                               ],
                             ),
-                            TextField(controller: slides[i]['title'], decoration: const InputDecoration(labelText: 'Slide Title')),
-                            TextField(controller: slides[i]['body'], decoration: const InputDecoration(labelText: 'Slide Body')),
+                            TextField(controller: slides[i]['title'], onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'Slide Title')),
+                            TextField(controller: slides[i]['body'], onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'Slide Body')),
                             Row(
                               children: [
                                 Expanded(
@@ -804,10 +806,25 @@ class _AdminNotificationSettingsScreenState
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(child: TextField(controller: ctaLabelCtrl, decoration: const InputDecoration(labelText: 'CTA Button Label'))),
+                      Expanded(child: TextField(controller: ctaLabelCtrl, onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'CTA Button Label'))),
                       const SizedBox(width: 8),
-                      Expanded(child: TextField(controller: ctaPathCtrl, decoration: const InputDecoration(labelText: 'CTA Route / URL'))),
+                      Expanded(child: TextField(controller: ctaPathCtrl, onChanged: (_) => setLocal(() {}), decoration: const InputDecoration(labelText: 'CTA Route / URL'))),
                     ],
+                  ),
+                  const SizedBox(height: 16),
+                  _buildLiveStudioPreview(
+                    ctx: ctx,
+                    displayType: displayType,
+                    deliveryMode: deliveryMode,
+                    previewTab: previewTab,
+                    onTabChanged: (t) => setLocal(() => previewTab = t),
+                    badge: badgeCtrl.text.trim(),
+                    title: titleCtrl.text.trim(),
+                    subtitle: subtitleCtrl.text.trim(),
+                    body: bodyCtrl.text.trim(),
+                    bannerUrl: bannerUrlCtrl.text.trim(),
+                    ctaLabel: ctaLabelCtrl.text.trim(),
+                    slides: slides,
                   ),
                 ],
               ),
@@ -1269,6 +1286,19 @@ class _AdminNotificationSettingsScreenState
                                 selected: useBrandedShell,
                                 onSelected: sending ? null : (v) => setLocal(() => useBrandedShell = v),
                               ),
+                              const SizedBox(width: 6),
+                              OutlinedButton.icon(
+                                onPressed: () => _showGmailPreviewDialog(
+                                  to: toEmails,
+                                  cc: ccEmails,
+                                  bcc: bccEmails,
+                                  subject: subjectCtrl.text.trim(),
+                                  body: bodyCtrl.text.trim(),
+                                  useBrandedShell: useBrandedShell,
+                                ),
+                                icon: const Icon(Icons.visibility_outlined, size: 16),
+                                label: const Text('Preview', style: TextStyle(fontSize: 12)),
+                              ),
                             ],
                           ),
                           IconButton(
@@ -1292,6 +1322,363 @@ class _AdminNotificationSettingsScreenState
     bccCtrl.dispose();
     subjectCtrl.dispose();
     bodyCtrl.dispose();
+  }
+
+  Widget _buildLiveStudioPreview({
+    required BuildContext ctx,
+    required String displayType,
+    required String deliveryMode,
+    required int previewTab,
+    required ValueChanged<int> onTabChanged,
+    required String badge,
+    required String title,
+    required String subtitle,
+    required String body,
+    required String bannerUrl,
+    required String ctaLabel,
+    required List<Map<String, TextEditingController>> slides,
+  }) {
+    final theme = Theme.of(ctx);
+    const gold = Color(0xFFC5A059);
+    final effectiveTab = deliveryMode == 'email_only'
+        ? 1
+        : (deliveryMode == 'push_and_inapp' ? 0 : previewTab);
+    final effTitle = title.isEmpty ? 'Your Notification / Mail Title' : title;
+    final effBody = body.isEmpty ? 'Your message content will appear here in real time.' : body;
+    final effBadge = badge.isEmpty ? 'NB INFRA PROJECTS LTD.' : badge;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: gold.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.visibility_outlined, size: 16, color: gold),
+                  SizedBox(width: 6),
+                  Text('Live Preview', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                ],
+              ),
+              if (deliveryMode == 'both')
+                SegmentedButton<int>(
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 4)),
+                  ),
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('Notification', style: TextStyle(fontSize: 11.5))),
+                    ButtonSegment(value: 1, label: Text('Branded Email', style: TextStyle(fontSize: 11.5))),
+                  ],
+                  selected: {effectiveTab},
+                  onSelectionChanged: (s) => onTabChanged(s.first),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (effectiveTab == 0)
+            Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: displayType == 'alert' ? Colors.redAccent : gold.withValues(alpha: 0.55),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (bannerUrl.startsWith('http'))
+                    Image.network(
+                      bannerUrl,
+                      height: 110,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF141416),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: gold.withValues(alpha: 0.6)),
+                              ),
+                              child: Image.asset('assets/images/nb-logo.png', fit: BoxFit.contain),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    margin: const EdgeInsets.only(bottom: 4),
+                                    decoration: BoxDecoration(
+                                      color: gold.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(effBadge, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: gold)),
+                                  ),
+                                  Text(effTitle, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                                  const SizedBox(height: 3),
+                                  Text(effBody, style: theme.textTheme.bodySmall),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (displayType == 'multi_slide' && slides.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 115,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: slides.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 8),
+                              itemBuilder: (_, idx) {
+                                final sImg = slides[idx]['imageUrl']?.text.trim() ?? '';
+                                final sTitle = slides[idx]['title']?.text.trim() ?? '';
+                                final sBody = slides[idx]['body']?.text.trim() ?? '';
+                                return Container(
+                                  width: 170,
+                                  clipBehavior: Clip.antiAlias,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: theme.dividerColor),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      if (sImg.startsWith('http'))
+                                        Image.network(sImg, height: 54, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                                      Padding(
+                                        padding: const EdgeInsets.all(6),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(sTitle.isEmpty ? 'Slide ${idx + 1}' : sTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11)),
+                                            if (sBody.isNotEmpty)
+                                              Text(sBody, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                        if (ctaLabel.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text('$ctaLabel →', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: gold)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE5DFD3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(colors: [Color(0xFF11100E), Color(0xFF231E17)]),
+                    ),
+                    child: Row(
+                      children: [
+                        Image.asset('assets/images/nb-logo.png', height: 26),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('NB INFRA PROJECTS LTD.', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                              Text('BUILDING TRUST SINCE 1946', style: TextStyle(color: gold, fontSize: 8.5, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: gold.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: gold.withValues(alpha: 0.5)),
+                          ),
+                          child: Text(effBadge, style: const TextStyle(color: gold, fontSize: 8.5, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (bannerUrl.startsWith('http'))
+                    Image.network(bannerUrl, height: 100, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink())
+                  else
+                    Container(
+                      height: 36,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(colors: [Color(0xFF1A1815), Color(0xFF2A241A)]),
+                        border: Border(bottom: BorderSide(color: gold, width: 2)),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text('ARCHITECTURAL HERO BANNER (INLINE)', style: TextStyle(color: gold, fontSize: 9.5, letterSpacing: 1.2, fontWeight: FontWeight.w700)),
+                    ),
+                  Container(
+                    color: const Color(0xFF181613),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(effTitle, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+                        if (subtitle.isNotEmpty)
+                          Text(subtitle, style: const TextStyle(color: Color(0xFFD6D3D1), fontSize: 11.5)),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(effBody, style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12.5, height: 1.45)),
+                        if (ctaLabel.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1A1A1C),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: gold),
+                              ),
+                              child: Text(ctaLabel, style: const TextStyle(color: gold, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showGmailPreviewDialog({
+    required List<String> to,
+    required List<String> cc,
+    required List<String> bcc,
+    required String subject,
+    required String body,
+    required bool useBrandedShell,
+  }) async {
+    const gold = Color(0xFFC5A059);
+    await showDialog<void>(
+      context: context,
+      builder: (pCtx) => AlertDialog(
+        title: Text(useBrandedShell ? 'NB Branded Email Preview' : 'Gmail-Style Email Preview'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (to.isNotEmpty) Text('To: ${to.join(', ')}', style: const TextStyle(fontSize: 12)),
+                  if (cc.isNotEmpty) Text('Cc: ${cc.join(', ')}', style: const TextStyle(fontSize: 12)),
+                  if (bcc.isNotEmpty) Text('Bcc: ${bcc.join(', ')}', style: const TextStyle(fontSize: 12)),
+                  const SizedBox(height: 8),
+                  if (useBrandedShell)
+                    _buildLiveStudioPreview(
+                      ctx: pCtx,
+                      displayType: 'banner',
+                      deliveryMode: 'email_only',
+                      previewTab: 1,
+                      onTabChanged: (_) {},
+                      badge: 'NB DIRECT MAIL',
+                      title: subject.isEmpty ? 'Subject' : subject,
+                      subtitle: '',
+                      body: body.isEmpty ? 'Message body...' : body,
+                      bannerUrl: '',
+                      ctaLabel: '',
+                      slides: const [],
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            subject.isEmpty ? '(No Subject)' : subject,
+                            style: const TextStyle(color: Color(0xFF202124), fontWeight: FontWeight.w700, fontSize: 15),
+                          ),
+                          const Divider(),
+                          Text(
+                            body.isEmpty ? '(No Message)' : body,
+                            style: const TextStyle(color: Color(0xFF202124), fontSize: 13.5, height: 1.5),
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Sent via NB HRMS Mail',
+                            style: TextStyle(color: gold, fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(pCtx), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   @override

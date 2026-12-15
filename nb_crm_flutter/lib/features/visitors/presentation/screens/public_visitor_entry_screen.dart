@@ -644,6 +644,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       ),
       child: Scaffold(
         backgroundColor: p.bg,
+        resizeToAvoidBottomInset: true,
         body: SafeArea(
           child: _loadingMeta
               ? Center(child: CircularProgressIndicator(color: p.accent))
@@ -651,7 +652,13 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 520),
                     child: ListView(
-                      padding: EdgeInsets.fromLTRB(pad, 20, pad, 32),
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: EdgeInsets.fromLTRB(
+                        pad,
+                        20,
+                        pad,
+                        120 + MediaQuery.viewInsetsOf(context).bottom,
+                      ),
                       children: [
                         Text(
                           _buildingName != null && _buildingName!.isNotEmpty
@@ -713,6 +720,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       Text('Name *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
+        scrollPadding: const EdgeInsets.only(bottom: 180),
         controller: _nameCtrl,
         textCapitalization: TextCapitalization.words,
         style: TextStyle(color: p.text),
@@ -725,6 +733,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       Text('Mobile number *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
+        scrollPadding: const EdgeInsets.only(bottom: 180),
         controller: _phoneCtrl,
         keyboardType: TextInputType.phone,
         style: TextStyle(color: p.text),
@@ -764,6 +773,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         Text('Specify visitor type (optional)', style: _labelStyle(p)),
         const SizedBox(height: 6),
         TextField(
+          scrollPadding: const EdgeInsets.only(bottom: 180),
           controller: _customOtherCtrl,
           style: TextStyle(color: p.text),
           decoration: _decoration(p, 'Enter visitor type details'),
@@ -830,6 +840,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
           Text('${_activePartnerRole ?? "CP"} Company / Firm (if unregistered)', style: _labelStyle(p)),
           const SizedBox(height: 6),
           TextField(
+            scrollPadding: const EdgeInsets.only(bottom: 180),
             controller: _companyCtrl,
             style: TextStyle(color: p.text),
             decoration: _decoration(p, '${_activePartnerRole ?? "CP"} company / firm'),
@@ -838,6 +849,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
           Text('${_activePartnerRole ?? "CP"} Mobile No. (if unregistered)', style: _labelStyle(p)),
           const SizedBox(height: 6),
           TextField(
+            scrollPadding: const EdgeInsets.only(bottom: 180),
             controller: _partnerPhoneCtrl,
             keyboardType: TextInputType.phone,
             style: TextStyle(color: p.text),
@@ -887,6 +899,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         Text('Company name * (required for unregistered ${_activePartnerRole ?? "CP"})', style: _labelStyle(p)),
         const SizedBox(height: 6),
         TextField(
+          scrollPadding: const EdgeInsets.only(bottom: 180),
           controller: _companyCtrl,
           style: TextStyle(color: p.text),
           onChanged: (_) {
@@ -900,6 +913,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         Text('Company name *', style: _labelStyle(p)),
         const SizedBox(height: 6),
         TextField(
+          scrollPadding: const EdgeInsets.only(bottom: 180),
           controller: _companyCtrl,
           style: TextStyle(color: p.text),
           onChanged: (_) {
@@ -911,6 +925,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         Text('Client name *', style: _labelStyle(p)),
         const SizedBox(height: 6),
         TextField(
+          scrollPadding: const EdgeInsets.only(bottom: 180),
           controller: _clientCtrl,
           style: TextStyle(color: p.text),
           onChanged: (_) {
@@ -922,6 +937,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         Text('Client phone (optional)', style: _labelStyle(p)),
         const SizedBox(height: 6),
         TextField(
+          scrollPadding: const EdgeInsets.only(bottom: 180),
           controller: _clientPhoneCtrl,
           keyboardType: TextInputType.phone,
           style: TextStyle(color: p.text),
@@ -936,6 +952,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       Text('To meet *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
+        scrollPadding: const EdgeInsets.only(bottom: 180),
         controller: _hostSearchCtrl,
         style: TextStyle(color: p.text),
         decoration: _decoration(p, 'Search by name or department').copyWith(
@@ -1067,6 +1084,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       Text('Remarks (optional)', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
+        scrollPadding: const EdgeInsets.only(bottom: 180),
         controller: _remarksCtrl,
         maxLines: 2,
         style: TextStyle(color: p.text),
@@ -1105,6 +1123,7 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       Text('Entry code *', style: _labelStyle(p)),
       const SizedBox(height: 6),
       TextField(
+        scrollPadding: const EdgeInsets.only(bottom: 180),
         controller: _codeCtrl,
         style: TextStyle(color: p.text, letterSpacing: 2, fontWeight: FontWeight.w600),
         textCapitalization: TextCapitalization.characters,

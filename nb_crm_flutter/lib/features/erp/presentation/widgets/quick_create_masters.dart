@@ -319,6 +319,32 @@ class ActivityDropdownWithCreate extends StatelessWidget {
 
 // ── Material ────────────────────────────────────────────────────────────────
 
+class _MaterialConfigDraft {
+  _MaterialConfigDraft({
+    String brand = '',
+    String size = '',
+    String qty = '0',
+    String description = '',
+    this.unitCode,
+  })  : brandCtrl = TextEditingController(text: brand),
+        sizeCtrl = TextEditingController(text: size),
+        qtyCtrl = TextEditingController(text: qty),
+        descCtrl = TextEditingController(text: description);
+
+  final TextEditingController brandCtrl;
+  final TextEditingController sizeCtrl;
+  final TextEditingController qtyCtrl;
+  final TextEditingController descCtrl;
+  String? unitCode;
+
+  void dispose() {
+    brandCtrl.dispose();
+    sizeCtrl.dispose();
+    qtyCtrl.dispose();
+    descCtrl.dispose();
+  }
+}
+
 Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
   final formKey = GlobalKey<FormState>();
   final nameCtrl = TextEditingController();
@@ -329,6 +355,8 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
   final qtyCtrl = TextEditingController(text: '0');
   String? categoryCode;
   String? unitCode;
+  var multiconfig = false;
+  final configs = <_MaterialConfigDraft>[_MaterialConfigDraft()];
   var saving = false;
   String? error;
 
@@ -338,76 +366,274 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setLocal) {
+          final theme = Theme.of(ctx);
           return AlertDialog(
             title: const Text('Add material'),
-            content: SizedBox(
-              width: 480,
-              child: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Creates a material under Configurations → Materials with category and unit tracking.',
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: itemCodeCtrl,
-                        decoration: _dec('Item code (optional, e.g. MAT-001)'),
-                        textCapitalization: TextCapitalization.characters,
-                      ),
-                      const SizedBox(height: 10),
-                      lookupDropdown(
-                        context: ctx,
-                        category: 'INVENTORY_CATEGORY',
-                        label: 'Category',
-                        value: categoryCode,
-                        onChanged: (v) => setLocal(() => categoryCode = v),
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: nameCtrl,
-                        decoration: _dec('Material name', required: true),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: brandCtrl,
-                        decoration: _dec('Brand (e.g. UltraTech, Tata Steel)'),
-                      ),
-                      const SizedBox(height: 10),
-                      lookupDropdown(
-                        context: ctx,
-                        category: kWoMeasurementUnit,
-                        label: 'Unit of Measure (UoM)',
-                        value: unitCode,
-                        onChanged: (v) => setLocal(() => unitCode = v),
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: sizeCtrl,
-                        decoration: _dec('Size / Dimensions (e.g. 10mm, 50kg)'),
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: qtyCtrl,
-                        decoration: _dec('Initial Qty on hand'),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: descCtrl,
-                        decoration: _dec('Specifications / Description (optional)'),
-                        maxLines: 2,
-                      ),
-                      if (error != null) ...[
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: Form(
+                  key: formKey,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Creates a material under Configurations → Materials with category and unit tracking.',
+                          style: theme.textTheme.bodySmall,
+                        ),
                         const SizedBox(height: 10),
-                        Text(error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: multiconfig
+                                  ? theme.colorScheme.primary
+                                  : theme.dividerColor,
+                            ),
+                          ),
+                          child: CheckboxListTile(
+                            value: multiconfig,
+                            dense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 10),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text(
+                              'Multiconfig',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: const Text(
+                              'Create multiple variants/sizes for this material with auto-generated unique item codes',
+                            ),
+                            onChanged: saving
+                                ? null
+                                : (val) {
+                                    final next = val ?? false;
+                                    setLocal(() {
+                                      multiconfig = next;
+                                      if (next && configs.length == 1) {
+                                        final first = configs.first;
+                                        if (first.sizeCtrl.text.isEmpty &&
+                                            sizeCtrl.text.isNotEmpty) {
+                                          first.sizeCtrl.text = sizeCtrl.text;
+                                        }
+                                        if (first.brandCtrl.text.isEmpty &&
+                                            brandCtrl.text.isNotEmpty) {
+                                          first.brandCtrl.text = brandCtrl.text;
+                                        }
+                                        if (first.descCtrl.text.isEmpty &&
+                                            descCtrl.text.isNotEmpty) {
+                                          first.descCtrl.text = descCtrl.text;
+                                        }
+                                        if (first.qtyCtrl.text == '0' &&
+                                            qtyCtrl.text.isNotEmpty &&
+                                            qtyCtrl.text != '0') {
+                                          first.qtyCtrl.text = qtyCtrl.text;
+                                        }
+                                        first.unitCode ??= unitCode;
+                                      }
+                                    });
+                                  },
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (!multiconfig) ...[
+                          TextFormField(
+                            controller: itemCodeCtrl,
+                            decoration:
+                                _dec('Item code (optional, e.g. MAT-001)'),
+                            textCapitalization: TextCapitalization.characters,
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        lookupDropdown(
+                          context: ctx,
+                          category: 'INVENTORY_CATEGORY',
+                          label: 'Category',
+                          value: categoryCode,
+                          onChanged: (v) => setLocal(() => categoryCode = v),
+                        ),
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: nameCtrl,
+                          decoration: _dec('Material name', required: true),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Required'
+                              : null,
+                        ),
+                        const SizedBox(height: 10),
+                        if (!multiconfig) ...[
+                          TextFormField(
+                            controller: brandCtrl,
+                            decoration:
+                                _dec('Brand (e.g. UltraTech, Tata Steel)'),
+                          ),
+                          const SizedBox(height: 10),
+                          lookupDropdown(
+                            context: ctx,
+                            category: kWoMeasurementUnit,
+                            label: 'Unit of Measure (UoM)',
+                            value: unitCode,
+                            onChanged: (v) => setLocal(() => unitCode = v),
+                          ),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: sizeCtrl,
+                            decoration:
+                                _dec('Size / Dimensions (e.g. 10mm, 50kg)'),
+                          ),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: qtyCtrl,
+                            decoration: _dec('Initial Qty on hand'),
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                          ),
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: descCtrl,
+                            decoration:
+                                _dec('Specifications / Description (optional)'),
+                            maxLines: 2,
+                          ),
+                        ] else ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Configurations (${configs.length})',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: saving
+                                    ? null
+                                    : () {
+                                        setLocal(() {
+                                          configs.add(_MaterialConfigDraft(
+                                            unitCode: configs.last.unitCode,
+                                            brand: configs.last.brandCtrl.text,
+                                          ));
+                                        });
+                                      },
+                                icon: const Icon(Icons.add, size: 18),
+                                label: const Text('Add config'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          for (var i = 0; i < configs.length; i++) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: theme.dividerColor),
+                                color: theme.colorScheme.surfaceContainerLowest,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'Config #${i + 1} · Auto Item Code',
+                                        style: theme.textTheme.labelLarge
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      if (configs.length > 1)
+                                        IconButton(
+                                          tooltip: 'Remove config',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: saving
+                                              ? null
+                                              : () {
+                                                  setLocal(() {
+                                                    final removed =
+                                                        configs.removeAt(i);
+                                                    removed.dispose();
+                                                  });
+                                                },
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 18,
+                                            color: Colors.red,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextFormField(
+                                    controller: configs[i].sizeCtrl,
+                                    decoration: _dec(
+                                      'Size / Dimensions (e.g. 2 inch, 10mm)',
+                                      required: true,
+                                    ),
+                                    validator: (v) =>
+                                        (v == null || v.trim().isEmpty)
+                                            ? 'Size/Config is required'
+                                            : null,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  lookupDropdown(
+                                    context: ctx,
+                                    category: kWoMeasurementUnit,
+                                    label: 'Unit of Measure (UoM)',
+                                    value: configs[i].unitCode,
+                                    onChanged: (v) => setLocal(
+                                        () => configs[i].unitCode = v),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: configs[i].brandCtrl,
+                                          decoration: _dec('Brand (optional)'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      SizedBox(
+                                        width: 120,
+                                        child: TextFormField(
+                                          controller: configs[i].qtyCtrl,
+                                          decoration: _dec('Initial Qty'),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextFormField(
+                                    controller: configs[i].descCtrl,
+                                    decoration: _dec(
+                                        'Specifications / Description (optional)'),
+                                    maxLines: 2,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                        if (error != null) ...[
+                          const SizedBox(height: 10),
+                          Text(error!,
+                              style: const TextStyle(
+                                  color: Colors.red, fontSize: 13)),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -427,29 +653,71 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
                           error = null;
                         });
                         try {
-                          final created = await ctx.read<BoqRepository>().createMaterial({
-                            'name': nameCtrl.text.trim(),
-                            if (itemCodeCtrl.text.trim().isNotEmpty)
-                              'itemCode': itemCodeCtrl.text.trim().toUpperCase(),
-                            if (categoryCode != null && categoryCode!.isNotEmpty)
-                              'categoryCode': categoryCode,
-                            'brand': brandCtrl.text.trim().isEmpty
-                                ? null
-                                : brandCtrl.text.trim(),
-                            'unitCode': unitCode,
-                            'size': sizeCtrl.text.trim().isEmpty
-                                ? null
-                                : sizeCtrl.text.trim(),
-                            if (descCtrl.text.trim().isNotEmpty)
-                              'description': descCtrl.text.trim(),
-                            'qtyOnHand': double.tryParse(qtyCtrl.text) ?? 0,
-                          });
-                          AppEventBus.instance.fireErpMutated(
-                            module: 'materials',
-                            entityId: created.id,
-                            action: 'created',
-                          );
-                          if (ctx.mounted) Navigator.pop(ctx, created);
+                          if (multiconfig) {
+                            final createdList = await ctx
+                                .read<BoqRepository>()
+                                .createMaterialsBulk({
+                              'name': nameCtrl.text.trim(),
+                              if (categoryCode != null &&
+                                  categoryCode!.isNotEmpty)
+                                'categoryCode': categoryCode,
+                              'configs': [
+                                for (final cfg in configs)
+                                  {
+                                    'size': cfg.sizeCtrl.text.trim(),
+                                    if (cfg.unitCode != null &&
+                                        cfg.unitCode!.isNotEmpty)
+                                      'unitCode': cfg.unitCode,
+                                    if (cfg.brandCtrl.text.trim().isNotEmpty)
+                                      'brand': cfg.brandCtrl.text.trim(),
+                                    if (cfg.descCtrl.text.trim().isNotEmpty)
+                                      'description': cfg.descCtrl.text.trim(),
+                                    'qtyOnHand':
+                                        double.tryParse(cfg.qtyCtrl.text) ?? 0,
+                                  },
+                              ],
+                            });
+                            for (final item in createdList) {
+                              AppEventBus.instance.fireErpMutated(
+                                module: 'materials',
+                                entityId: item.id,
+                                action: 'created',
+                              );
+                            }
+                            if (ctx.mounted) {
+                              Navigator.pop(
+                                ctx,
+                                createdList.isNotEmpty ? createdList.first : null,
+                              );
+                            }
+                          } else {
+                            final created =
+                                await ctx.read<BoqRepository>().createMaterial({
+                              'name': nameCtrl.text.trim(),
+                              if (itemCodeCtrl.text.trim().isNotEmpty)
+                                'itemCode':
+                                    itemCodeCtrl.text.trim().toUpperCase(),
+                              if (categoryCode != null &&
+                                  categoryCode!.isNotEmpty)
+                                'categoryCode': categoryCode,
+                              'brand': brandCtrl.text.trim().isEmpty
+                                  ? null
+                                  : brandCtrl.text.trim(),
+                              'unitCode': unitCode,
+                              'size': sizeCtrl.text.trim().isEmpty
+                                  ? null
+                                  : sizeCtrl.text.trim(),
+                              if (descCtrl.text.trim().isNotEmpty)
+                                'description': descCtrl.text.trim(),
+                              'qtyOnHand': double.tryParse(qtyCtrl.text) ?? 0,
+                            });
+                            AppEventBus.instance.fireErpMutated(
+                              module: 'materials',
+                              entityId: created.id,
+                              action: 'created',
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx, created);
+                          }
                         } catch (e) {
                           setLocal(() {
                             saving = false;
@@ -463,7 +731,7 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Add'),
+                    : Text(multiconfig ? 'Add ${configs.length} Items' : 'Add'),
               ),
             ],
           );
@@ -477,6 +745,9 @@ Future<ErpMaterial?> showQuickCreateMaterialDialog(BuildContext context) async {
   sizeCtrl.dispose();
   descCtrl.dispose();
   qtyCtrl.dispose();
+  for (final cfg in configs) {
+    cfg.dispose();
+  }
   return result;
 }
 

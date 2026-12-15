@@ -22,7 +22,15 @@ import {
   type VisitorTypeWorkflowConfig,
 } from './visitorWorkflows';
 
-const CP_VISITOR_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP', 'CP', 'CA', 'DSA']);
+const CP_VISITOR_TYPES = new Set([
+  'CHANNEL_PARTNER',
+  'VISITOR_CP',
+  'VISITOR_CA',
+  'VISITOR_DSA',
+  'CP',
+  'CA',
+  'DSA',
+]);
 /** Types that require company + client name on the minimal walk-in form. */
 const COMPANY_CLIENT_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP']);
 const ENTRY_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -709,7 +717,12 @@ export const visitorService = {
 
     let resolvedHubPartnerId = input.hubPartnerId?.trim() || null;
     let resolvedCpName = input.companyName?.trim() || input.visitorName.trim();
-    let isNewCp = Boolean(input.isNewCp) || wf.isUnregisteredCp || visitorType === 'VISITOR_CP';
+    let isNewCp =
+      Boolean(input.isNewCp) ||
+      wf.isUnregisteredCp ||
+      visitorType === 'VISITOR_CP' ||
+      visitorType === 'VISITOR_CA' ||
+      visitorType === 'VISITOR_DSA';
 
     if (isCp && !wf.isUnregisteredCp && !resolvedHubPartnerId) {
       const existingCp = await this.findMatchingHubPartner({
@@ -728,6 +741,16 @@ export const visitorService = {
       }
     } else if (resolvedHubPartnerId) {
       isNewCp = false;
+    }
+
+    if (
+      (visitorType === 'CP' ||
+        visitorType === 'CA' ||
+        visitorType === 'DSA' ||
+        visitorType === 'CHANNEL_PARTNER') &&
+      !resolvedHubPartnerId
+    ) {
+      throw new Error(`Please select an existing registered ${partnerRole || 'Partner'}`);
     }
 
     if (isCp && isNewCp && !String(input.companyName || '').trim()) {

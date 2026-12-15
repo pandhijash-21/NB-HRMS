@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../network/app_config.dart';
 import '../network/dio_client.dart';
+import '../push/ntfy_listener.dart';
 import '../storage/secure_storage_service.dart';
 import '../../features/admin/data/admin_repository.dart';
 import '../../features/attendance/data/attendance_repository.dart';
@@ -44,6 +45,10 @@ class AppRepositories {
       readToken: storage.readToken,
       readTokenCached: () => storage.currentCachedToken,
       unauthorizedGate: unauthorizedGate,
+      onTokenRefreshed: (newToken) async {
+        await storage.writeToken(newToken);
+        await NtfyListener.updateBearer(newToken);
+      },
       baseUrl: AppConfig.apiBaseUrl,
     );
     authRepository = AuthRepository(

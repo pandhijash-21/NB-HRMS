@@ -36,7 +36,7 @@ import { uploadService } from '../personal-education/upload.service';
 import { whatsappService } from './whatsapp.service';
 import { hubApiService } from '../hub/hub.service';
 import { telephonyService } from './telephony.service';
-import { notifyNewOrAllocatedLead } from './crmLeadNotify';
+import { notifyNewOrAllocatedLead, notifyLeadsBatch } from './crmLeadNotify';
 import { sendFinserveClientOtpEmail } from '../../utils/mailer';
 import { effectiveCompanyAdminRoleName, isAdminRole } from '../auth/permissions-map';
 import { deriveDayInOut } from '../attendance/dayPunch.rules';
@@ -2157,6 +2157,7 @@ export const crmService = {
     telecallerId?: number,
     scope: string = 'NB_DEVELOPER',
     subOrganization?: string | null,
+    creatorFallbackEmployeeId?: number | null,
   ) {
     const custom = (dto.customFields && typeof dto.customFields === 'object') ? dto.customFields : {};
     const phone = (dto.phone || custom.phone || custom.Phone || custom.Phone_Number || custom.phone_number || '').toString().trim();
@@ -2185,7 +2186,10 @@ export const crmService = {
     }
 
     let creatorName = 'Admin';
-    let creatorEmployeeId: number | null = null;
+    let creatorEmployeeId: number | null =
+      creatorFallbackEmployeeId != null && Number.isFinite(Number(creatorFallbackEmployeeId))
+        ? Number(creatorFallbackEmployeeId)
+        : null;
     if (createdById) {
       const creatorUser = await prisma.user.findUnique({
         where: { id: createdById },
@@ -2193,18 +2197,20 @@ export const crmService = {
       });
       if (creatorUser) {
         creatorName = creatorUser.employee?.generalInfo?.fullName || creatorUser.username || creatorUser.role?.name || 'Admin';
-        creatorEmployeeId = creatorUser.employeeId || creatorUser.employee?.id || null;
+        creatorEmployeeId = creatorUser.employeeId || creatorUser.employee?.id || creatorEmployeeId;
       }
     }
     custom.createdByName = creatorName;
     if (finalSource === 'MANUAL') {
       custom.isManual = true;
+      custom.manualAllocation = true;
+      custom.skipUntouchedRecovery = true;
     }
 
     // Manual Allocation Rule:
     // 1. If explicit telecallerId was provided, honor it.
     // 2. If MANUAL lead and creator has an employeeId, allocate to themselves
-    //    (e.g. Harsh Vyas adds a lead → it belongs to Harsh).
+    //    until explicitly transferred.
     let allocatedTelecallerId = dto.telecallerId || telecallerId;
     let isSelfAllocated = false;
 
@@ -2318,8 +2324,8 @@ export const crmService = {
       reason: 'manual',
     });
 
-    // If lead was not explicitly allocated to a telecaller, dispatch waiting queue
-    if (!allocatedTelecallerId) {
+    // Only auto-dispatch non-MANUAL leads; MANUAL leads stay with whoever added them until transferred
+    if (!allocatedTelecallerId && finalSource !== 'MANUAL') {
       await this.dispatchWaitingQueue(scope, subOrganization);
     }
 
@@ -3585,6 +3591,13 @@ export const crmService = {
 
     let insertedCount = 0;
     const leadsToInsert: any[] = [];
+    const importedLeadsForNotify: Array<{
+      leadId: string;
+      leadName?: string | null;
+      phone?: string | null;
+      telecallerEmployeeId?: number | null;
+      campaignName?: string | null;
+    }> = [];
     const seenInSheetPhones = new Set<string>();
     const seenInSheetEmails = new Set<string>();
 
@@ -4026,16 +4039,21 @@ export const crmService = {
           })
           .catch((err) => console.error('[CRM WhatsApp Hook Error - Excel]:', err));
 
-        void notifyNewOrAllocatedLead({
+        importedLeadsForNotify.push({
           leadId: createdLead.id,
           leadName: createdLead.name,
           phone: createdLead.phone,
           telecallerEmployeeId: createdLead.telecallerId,
-          scope: campaignScope,
           campaignName: targetCampaign?.name || null,
-          reason: 'excel',
         });
       }
+    }
+
+    if (importedLeadsForNotify.length > 0) {
+      void notifyLeadsBatch(importedLeadsForNotify, {
+        scope: campaignScope,
+        reason: 'excel',
+      });
     }
 
     const dispatchResult = await this.dispatchWaitingQueue(campaignScope, subOrganization);
@@ -6789,6 +6807,13 @@ export const crmService = {
 
     let dispatchedCount = 0;
     const allTouchedCandidates: Cand[] = [];
+    const dispatchedLeadsForNotify: Array<{
+      leadId: string;
+      leadName?: string | null;
+      phone?: string | null;
+      telecallerEmployeeId?: number | null;
+      campaignName?: string | null;
+    }> = [];
 
     for (const lead of queuedLeads) {
       const camp = lead.campaignId ? campaignById.get(lead.campaignId) : null;
@@ -6903,14 +6928,12 @@ export const crmService = {
         },
       });
 
-      void notifyNewOrAllocatedLead({
+      dispatchedLeadsForNotify.push({
         leadId: lead.id,
         leadName: lead.name,
         phone: lead.phone,
         telecallerEmployeeId: candidateWithCapacity.employeeId,
-        scope,
         campaignName: camp?.name || null,
-        reason: 'dispatch',
       });
 
       candidateWithCapacity.availableCapacity--;
@@ -6919,6 +6942,13 @@ export const crmService = {
       if (!allTouchedCandidates.some((c) => c.employeeId === candidateWithCapacity!.employeeId)) {
         allTouchedCandidates.push(candidateWithCapacity);
       }
+    }
+
+    if (dispatchedLeadsForNotify.length > 0) {
+      void notifyLeadsBatch(dispatchedLeadsForNotify, {
+        scope,
+        reason: 'dispatch',
+      });
     }
 
     const remainingQueuedCount = queuedLeads.length - dispatchedCount;
@@ -7130,10 +7160,13 @@ export const crmService = {
             .then(async (u) => {
               if (!u) return;
               const { notifyUsers } = await import('../push/notifyUsers');
+              const campaignSuffix = pool.campaignName ? ` · Campaign: ${pool.campaignName}` : '';
+              const summaryBody = `${count} unworked leads assigned to you${campaignSuffix} · Smart workload rebalance`;
               void notifyUsers({
                 userIds: [u.id],
-                title: `${count} new leads assigned`,
-                body: `${count} unworked leads were balanced to your queue${pool.campaignName ? ` (${pool.campaignName})` : ''}`,
+                title: `${count} new leads assigned to you`,
+                body: summaryBody,
+                pushBody: summaryBody,
                 kind: 'crm_lead',
                 path: '/crm/pre-sales',
                 id: `crm-rebalance:${receiverId}:${Date.now()}`,

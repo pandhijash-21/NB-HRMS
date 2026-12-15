@@ -12,7 +12,7 @@ import {
   resolveSystemAdminPermissions,
 } from '../modules/auth/permissions-map';
 
-const SESSION_TTL = 8 * 60 * 60;
+const SESSION_TTL = 30 * 24 * 60 * 60;
 
 /** One active JWT per user id — newer login overwrites Redis and kicks older devices immediately. */
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -43,22 +43,24 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       }
 
       if (!sessionToken || sessionToken !== token) {
-        const isDisplaced = Boolean(sessionToken && sessionToken !== token);
-        return res.status(401).json(
-          fail(
-            isDisplaced
-              ? 'Session displaced by another sign-in. Please log in again.'
-              : 'Session expired. Please log in again.',
-          ),
-        );
+        const prevToken =
+          !decoded.isImpersonation ? await redis.get(`prev_session:${userId}`).catch(() => null) : null;
+        if (!prevToken || prevToken !== token) {
+          const isDisplaced = Boolean(sessionToken && sessionToken !== token);
+          return res.status(401).json(
+            fail(
+              isDisplaced
+                ? 'Session displaced by another sign-in. Please log in again.'
+                : 'Session expired. Please log in again.',
+            ),
+          );
+        }
       } else {
         // Sliding expiration window: extend active session TTL
         if (decoded.isImpersonation && decoded.impersonatedBy) {
-          await redis.expire(`impersonate:${userId}:${decoded.impersonatedBy}`, SESSION_TTL);
+          await redis.expire(`impersonate:${userId}:${decoded.impersonatedBy}`, 8 * 60 * 60);
         } else {
-          const isRememberMe = Boolean(decoded.rememberMe);
-          const sessionTtl = isRememberMe ? 30 * 24 * 60 * 60 : SESSION_TTL;
-          await redis.expire(`session:${userId}`, sessionTtl);
+          await redis.expire(`session:${userId}`, SESSION_TTL);
         }
       }
     } catch (err) {

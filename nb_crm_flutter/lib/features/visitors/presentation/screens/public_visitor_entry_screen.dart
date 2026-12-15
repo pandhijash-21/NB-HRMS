@@ -128,6 +128,9 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     {'code': 'CA_CUSTOMER', 'label': 'CA Customer', 'requiresCompanyClient': 'false', 'workflowMode': 'CP_CUSTOMER', 'partnerRole': 'CA'},
     {'code': 'DSA_CUSTOMER', 'label': 'DSA Customer', 'requiresCompanyClient': 'false', 'workflowMode': 'CP_CUSTOMER', 'partnerRole': 'DSA'},
     {'code': 'DIRECT_CLIENT', 'label': 'Direct Client', 'requiresCompanyClient': 'false', 'workflowMode': 'DIRECT_CLIENT'},
+    {'code': 'VISITOR_CP', 'label': 'Visitor CP (Unregistered)', 'requiresCompanyClient': 'true', 'workflowMode': 'UNREGISTERED_CP', 'partnerRole': 'CP'},
+    {'code': 'VISITOR_CA', 'label': 'Visitor CA (Unregistered)', 'requiresCompanyClient': 'true', 'workflowMode': 'UNREGISTERED_CP', 'partnerRole': 'CA'},
+    {'code': 'VISITOR_DSA', 'label': 'Visitor DSA (Unregistered)', 'requiresCompanyClient': 'true', 'workflowMode': 'UNREGISTERED_CP', 'partnerRole': 'DSA'},
     {'code': 'OTHER', 'label': 'Other', 'requiresCompanyClient': 'false', 'workflowMode': 'VENDOR_OTHER', 'requiresCustomText': 'true'},
   ];
   List<Map<String, String>> _purposes = const [
@@ -161,8 +164,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     if (fromMeta == 'CP' || fromMeta == 'CA' || fromMeta == 'DSA') return fromMeta;
     final t = _visitorType.toUpperCase();
     if (t == 'CP' || t == 'CP_CUSTOMER' || t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP') return 'CP';
-    if (t == 'CA' || t == 'CA_CUSTOMER') return 'CA';
-    if (t == 'DSA' || t == 'DSA_CUSTOMER') return 'DSA';
+    if (t == 'CA' || t == 'CA_CUSTOMER' || t == 'VISITOR_CA') return 'CA';
+    if (t == 'DSA' || t == 'DSA_CUSTOMER' || t == 'VISITOR_DSA') return 'DSA';
     return null;
   }
 
@@ -187,6 +190,8 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         mode == 'VISITOR_CP' ||
         t == 'CHANNEL_PARTNER' ||
         t == 'VISITOR_CP' ||
+        t == 'VISITOR_CA' ||
+        t == 'VISITOR_DSA' ||
         t == 'CP' ||
         t == 'CA' ||
         t == 'DSA';
@@ -194,17 +199,23 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
 
   bool get _isOtherType => _visitorType.toUpperCase() == 'OTHER' || _activeTypeMeta?['requiresCustomText'] == 'true';
 
+  bool get _isStrictExistingCp {
+    final t = _visitorType.toUpperCase();
+    return t == 'CP' || t == 'CA' || t == 'DSA' || t == 'CHANNEL_PARTNER';
+  }
+
   bool get _needsCompanyClient {
+    if (_isStrictExistingCp) return false;
     final meta = _activeTypeMeta;
     if (meta != null && meta.containsKey('requiresCompanyClient')) {
       return meta['requiresCompanyClient'].toString().toLowerCase() == 'true';
     }
     final t = _visitorType.toUpperCase();
-    return t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
+    return t == 'VISITOR_CP' || t == 'VISITOR_CA' || t == 'VISITOR_DSA';
   }
 
   bool get _needsCompanyForUnregistered =>
-      _isChannelPartner && (_selectedChannelPartner == null && _detectedPartnerStatus != 'REGISTERED');
+      _isChannelPartner && !_isStrictExistingCp && (_selectedChannelPartner == null && _detectedPartnerStatus != 'REGISTERED');
 
   bool get _hasBuildingId => _buildingId.isNotEmpty;
 
@@ -473,6 +484,10 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     }
     if (purpose.isEmpty) {
       setState(() => _error = 'Please select a purpose for your visit.');
+      return;
+    }
+    if (_isStrictExistingCp && _selectedChannelPartner == null) {
+      setState(() => _error = 'Please select an existing ${_activePartnerRole ?? "CP"}.');
       return;
     }
     if (_needsCompanyForUnregistered && _companyCtrl.text.trim().isEmpty) {
@@ -831,15 +846,22 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
           ),
         ],
       ],
-      if (_isChannelPartner && _filteredPartners.isNotEmpty) ...[
+      if (_isChannelPartner && (_isStrictExistingCp || _filteredPartners.isNotEmpty) && !_visitorType.toUpperCase().startsWith('VISITOR_')) ...[
         const SizedBox(height: 12),
-        Text('${_activePartnerRole ?? "Channel Partner"} (if registered)', style: _labelStyle(p)),
+        Text(
+          _isStrictExistingCp
+              ? 'Select existing ${_activePartnerRole ?? "CP"} *'
+              : '${_activePartnerRole ?? "Channel Partner"} (if registered)',
+          style: _labelStyle(p),
+        ),
         const SizedBox(height: 6),
         NbSearchableDropdown<ChannelPartnerOption>(
           key: ValueKey('pub-cp-${_activePartnerRole ?? "all"}-${_selectedChannelPartner?.id ?? "none"}'),
           items: _filteredPartners,
           value: _selectedChannelPartner,
-          hint: 'Search existing ${_activePartnerRole ?? "Partner"} (optional)…',
+          hint: _isStrictExistingCp
+              ? 'Select existing ${_activePartnerRole ?? "CP"} (required)…'
+              : 'Search existing ${_activePartnerRole ?? "Partner"} (optional)…',
           prefixIcon: Icons.handshake_outlined,
           dropdownColor: p.card,
           itemLabel: (cp) => cp.displayName,

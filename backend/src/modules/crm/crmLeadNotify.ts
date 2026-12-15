@@ -124,8 +124,8 @@ export async function notifyNewOrAllocatedLead(opts: {
       socket: true,
       push: true,
       pushBody: allocated
-        ? 'A lead was allocated to you'
-        : 'A new lead requires your attention',
+        ? `1 lead assigned to you${campaign ? ` · Campaign: ${campaign}` : ''} · ${reasonLabel(opts.reason)}`
+        : `New lead received${campaign ? ` · Campaign: ${campaign}` : ''} · Waiting List`,
       id: opts.leadId,
     });
     emitCrmUpdate({ leadId: opts.leadId, reason: opts.reason, scope: opts.scope });
@@ -134,7 +134,25 @@ export async function notifyNewOrAllocatedLead(opts: {
   }
 }
 
-/** Batch-friendly admin+assignee notify for many Excel rows (still one inbox row per lead). */
+function formatCampaignSummary(names: Iterable<string | null | undefined>): string {
+  const unique = [...new Set([...names].map((n) => String(n || '').trim()).filter(Boolean))];
+  if (unique.length === 0) return '';
+  if (unique.length <= 2) return unique.join(', ');
+  return `${unique.slice(0, 2).join(', ')} +${unique.length - 2} more`;
+}
+
+function formatScopeLabel(scope?: string): string {
+  const s = String(scope || '').trim().toUpperCase();
+  if (!s) return '';
+  if (s === 'NB_FINSERVE') return ' · NB Finserve';
+  if (s === 'NB_REALTY' || s === 'REAL_ESTATE') return ' · NB Realty';
+  return ` · ${s}`;
+}
+
+/**
+ * Batch-friendly notify: sends ONE summary push per assigned telecaller (with count,
+ * campaign name & source) and ONE summary push to admins instead of one per lead.
+ */
 export async function notifyLeadsBatch(
   leads: Array<{
     leadId: string;
@@ -145,11 +163,92 @@ export async function notifyLeadsBatch(
   }>,
   opts: { scope?: string; reason: CrmLeadNotifyReason },
 ): Promise<void> {
-  for (const lead of leads) {
+  if (!leads.length) return;
+  if (leads.length === 1) {
     await notifyNewOrAllocatedLead({
-      ...lead,
+      ...leads[0],
       scope: opts.scope,
       reason: opts.reason,
     });
+    return;
+  }
+
+  try {
+    const scopeQ = opts.scope ? `?scope=${encodeURIComponent(String(opts.scope))}` : '';
+    const path = `/crm/pre-sales${scopeQ}`;
+    const scopeLabel = formatScopeLabel(opts.scope);
+    const reasonText = reasonLabel(opts.reason);
+    const ts = Date.now();
+
+    const byTelecaller = new Map<number, typeof leads>();
+    let waitingCount = 0;
+
+    for (const lead of leads) {
+      const empId = lead.telecallerEmployeeId != null ? Number(lead.telecallerEmployeeId) : 0;
+      if (empId > 0) {
+        const list = byTelecaller.get(empId) ?? [];
+        list.push(lead);
+        byTelecaller.set(empId, list);
+      } else {
+        waitingCount++;
+      }
+    }
+
+    const notifiedUserIds = new Set<string>();
+
+    for (const [empId, assignedLeads] of byTelecaller.entries()) {
+      const userId = await resolveUserIdForEmployee(empId);
+      if (!userId) continue;
+      notifiedUserIds.add(userId);
+      const count = assignedLeads.length;
+      const campaignText = formatCampaignSummary(assignedLeads.map((l) => l.campaignName));
+      const title = `${count} new ${count === 1 ? 'lead' : 'leads'} assigned to you`;
+      const summaryBody = `${count} ${count === 1 ? 'lead' : 'leads'} assigned to you${
+        campaignText ? ` · Campaign: ${campaignText}` : ''
+      } · ${reasonText}${scopeLabel}`;
+
+      await notifyUsers({
+        userIds: [userId],
+        title,
+        body: summaryBody,
+        pushBody: summaryBody,
+        kind: 'crm_lead',
+        path,
+        persist: true,
+        socket: true,
+        push: true,
+        id: `crm-batch-${opts.reason}:${empId}:${ts}`,
+      });
+    }
+
+    const adminIds = (await resolveAdminUserIds(opts.scope)).filter(
+      (id) => !notifiedUserIds.has(id),
+    );
+    if (adminIds.length > 0) {
+      const total = leads.length;
+      const allocatedCount = total - waitingCount;
+      const campaignText = formatCampaignSummary(leads.map((l) => l.campaignName));
+      const title = `${total} new leads (${reasonText})`;
+      const summaryBody = `${total} leads${
+        campaignText ? ` · Campaign: ${campaignText}` : ''
+      } · ${allocatedCount} assigned${waitingCount > 0 ? `, ${waitingCount} waiting` : ''}${scopeLabel}`;
+
+      await notifyUsers({
+        userIds: adminIds,
+        title,
+        body: summaryBody,
+        pushBody: summaryBody,
+        kind: 'crm_lead',
+        path,
+        persist: true,
+        socket: true,
+        push: true,
+        id: `crm-batch-admin-${opts.reason}:${ts}`,
+      });
+    }
+
+    emitCrmUpdate({ reason: opts.reason, scope: opts.scope });
+  } catch (err) {
+    console.error('[CRM Batch Lead Notify Error]:', err);
   }
 }

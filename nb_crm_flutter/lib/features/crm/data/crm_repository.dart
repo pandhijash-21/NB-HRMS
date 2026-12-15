@@ -1733,7 +1733,7 @@ class CrmRepository {
   }) async {
     final normalizedProfiles = (profiles ?? const <String>[])
         .map((p) => p.trim().toUpperCase())
-        .where((p) => p == 'CP' || p == 'CA' || p == 'MEMBER')
+        .where((p) => p == 'CP' || p == 'CA' || p == 'DSA' || p == 'MEMBER')
         .toSet()
         .toList();
     return _dio.putEnvelope(

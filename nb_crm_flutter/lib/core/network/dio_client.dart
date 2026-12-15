@@ -71,8 +71,9 @@ class DioClient {
     required Future<String?> Function() readToken,
     required this.unauthorizedGate,
     this.readTokenCached,
+    this.onTokenRefreshed,
     String? baseUrl,
-  }) {
+  }) : _readToken = readToken {
     dio = Dio(
       BaseOptions(
         baseUrl: _normalizeBaseUrl(baseUrl ?? AppConfig.apiBaseUrl),
@@ -93,7 +94,8 @@ class DioClient {
           final path = options.path;
           final isAuthPublic = path.contains('auth/login') ||
               path.contains('auth/forgot-password') ||
-              path.contains('auth/release-session');
+              path.contains('auth/release-session') ||
+              path.contains('auth/refresh');
           final isVisitorPublic = path.contains('visitors/public/');
           final isGuestMeet = options.extra['isGuest'] == true ||
               (path.contains('meet') && options.extra['bearer'] != null);
@@ -186,7 +188,8 @@ class DioClient {
           }
           final isAuthPublic = path.contains('auth/login') ||
               path.contains('auth/forgot-password') ||
-              path.contains('auth/release-session');
+              path.contains('auth/release-session') ||
+              path.contains('auth/refresh');
           final isVisitorPublic = path.contains('visitors/public/');
           final isGuestMeet = error.requestOptions.extra['isGuest'] == true ||
               (path.contains('meet') && error.requestOptions.extra['bearer'] != null);
@@ -197,6 +200,28 @@ class DioClient {
             if (resData is Map) {
               serverMessage = resData['error']?.toString() ??
                   resData['message']?.toString();
+            }
+            final isDisplaced = (serverMessage ?? '').toLowerCase().contains('displaced');
+            if (!isDisplaced && error.requestOptions.extra['skipRefresh'] != true) {
+              final currentToken = await _readToken();
+              if (currentToken != null && currentToken.isNotEmpty) {
+                final newToken = await _refreshTokenSingleFlight(currentToken);
+                if (newToken != null && newToken.isNotEmpty) {
+                  try {
+                    final opts = error.requestOptions;
+                    opts.headers['Authorization'] = 'Bearer $newToken';
+                    opts.extra['skipRefresh'] = true;
+                    final retried = await dio.fetch<dynamic>(opts);
+                    handler.resolve(retried);
+                    return;
+                  } catch (retryErr) {
+                    if (retryErr is DioException) {
+                      handler.next(retryErr);
+                      return;
+                    }
+                  }
+                }
+              }
             }
             await unauthorizedGate.notify(
               reason: serverMessage ?? 'Session expired. Please log in again.',
@@ -211,6 +236,42 @@ class DioClient {
   late final Dio dio;
   final UnauthorizedGate unauthorizedGate;
   final String? Function()? readTokenCached;
+  final Future<String?> Function() _readToken;
+  final Future<void> Function(String newToken)? onTokenRefreshed;
+  Future<String?>? _refreshingFuture;
+
+  Future<String?> _refreshTokenSingleFlight(String currentToken) {
+    final existing = _refreshingFuture;
+    if (existing != null) return existing;
+    final future = _performRefresh(currentToken).whenComplete(() {
+      _refreshingFuture = null;
+    });
+    _refreshingFuture = future;
+    return future;
+  }
+
+  Future<String?> _performRefresh(String currentToken) async {
+    try {
+      final res = await dio.post<dynamic>(
+        'auth/refresh',
+        data: {'token': currentToken},
+        options: Options(
+          headers: {'Authorization': 'Bearer $currentToken'},
+          extra: {'skipRefresh': true},
+        ),
+      );
+      final raw = res.data;
+      final data = raw is Map && raw['data'] is Map ? raw['data'] as Map : (raw is Map ? raw : null);
+      final newToken = data?['token']?.toString();
+      if (newToken != null && newToken.isNotEmpty) {
+        await onTokenRefreshed?.call(newToken);
+        return newToken;
+      }
+    } catch (e) {
+      AppLogger.network.w('Seamless token refresh failed: $e');
+    }
+    return null;
+  }
 
   String get baseUrl => dio.options.baseUrl;
 

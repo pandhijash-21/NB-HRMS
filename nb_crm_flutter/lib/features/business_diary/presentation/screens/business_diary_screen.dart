@@ -201,10 +201,13 @@ class _BusinessDiaryScreenState extends State<BusinessDiaryScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => _DiaryEditorSheet(
-        entryId: id,
-        seed: seed,
-        canManage: _canManage,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: _DiaryEditorSheet(
+          entryId: id,
+          seed: seed,
+          canManage: _canManage,
+        ),
       ),
     );
     if (saved == true) await _reload();
@@ -1352,7 +1355,7 @@ class _DiaryEditorSheetState extends State<_DiaryEditorSheet> {
               padding: const EdgeInsets.only(right: 8),
               child: FilledButton(
                 onPressed: _saving ? null : () => _save(submitToAdmin: true),
-                child: const Text('Submit to Admin'),
+                child: Text(widget.canManage ? 'Publish' : 'Submit to Admin'),
               ),
             ),
           ],

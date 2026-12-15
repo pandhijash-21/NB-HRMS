@@ -43,15 +43,19 @@ class VisitorWorkflowsSheet extends StatefulWidget {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.9,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        builder: (_, __) => VisitorWorkflowsSheet(
-          repo: repo,
-          initialWorkflows: initialWorkflows,
-          onSaved: onSaved,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.9,
+          minChildSize: 0.5,
+          maxChildSize: 0.95,
+          builder: (_, __) => VisitorWorkflowsSheet(
+            repo: repo,
+            initialWorkflows: initialWorkflows,
+            onSaved: onSaved,
+          ),
         ),
       ),
     );

@@ -76,6 +76,16 @@ class BoqRepository {
     );
   }
 
+  Future<List<ErpMaterial>> createMaterialsBulk(Map<String, dynamic> body) async {
+    return _dio.postEnvelope<List<ErpMaterial>>(
+      'erp/resources/materials/bulk',
+      data: body,
+      parse: (raw) => (raw as List? ?? const [])
+          .map((e) => ErpMaterial.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+    );
+  }
+
   Future<ErpMaterial> updateMaterial(String id, Map<String, dynamic> body) async {
     return _dio.patchEnvelope<ErpMaterial>(
       'erp/resources/materials/$id',

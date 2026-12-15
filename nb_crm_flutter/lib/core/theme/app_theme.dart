@@ -36,14 +36,14 @@ abstract final class AppTheme {
     required Color borderColor,
   }) {
     final isDark = brightness == Brightness.dark;
-    final primaryColor = isDark ? AppColors.bronze : AppColors.primaryBlue;
+    final primaryColor = isDark ? AppColors.bronze : AppColors.bronzeDark;
 
     final colorScheme = ColorScheme(
       brightness: brightness,
       primary: primaryColor,
       onPrimary: isDark ? const Color(0xFF161616) : Colors.white,
-      secondary: isDark ? AppColors.bronzeDark : AppColors.primaryBlueDark,
-      onSecondary: Colors.white,
+      secondary: isDark ? AppColors.bronzeDark : AppColors.bronze,
+      onSecondary: isDark ? Colors.white : const Color(0xFF161616),
       error: AppColors.error,
       onError: Colors.white,
       surface: surfaceColor,
@@ -173,9 +173,9 @@ abstract final class AppTheme {
         thickness: 1,
       ),
       tabBarTheme: TabBarThemeData(
-        labelColor: isDark ? colorScheme.primary : Colors.black,
+        labelColor: colorScheme.primary,
         unselectedLabelColor: secondaryTextColor,
-        indicatorColor: isDark ? colorScheme.primary : Colors.black,
+        indicatorColor: colorScheme.primary,
         indicatorSize: TabBarIndicatorSize.tab,
         labelStyle: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14),
         unselectedLabelStyle: GoogleFonts.inter(fontWeight: FontWeight.w500, fontSize: 14),
@@ -183,8 +183,8 @@ abstract final class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: isDark ? const Color(0xFF333333) : const Color(0xFFF3F4F6),
-        selectedColor: isDark ? colorScheme.primary : Colors.black,
-        secondarySelectedColor: isDark ? colorScheme.primary : Colors.black,
+        selectedColor: colorScheme.primary,
+        secondarySelectedColor: colorScheme.primary,
         labelStyle: GoogleFonts.inter(
           fontWeight: FontWeight.w500,
           fontSize: 13,
@@ -193,12 +193,21 @@ abstract final class AppTheme {
         secondaryLabelStyle: GoogleFonts.inter(
           fontWeight: FontWeight.w600,
           fontSize: 13,
-          color: isDark ? const Color(0xFF161616) : Colors.white,
+          color: colorScheme.onPrimary,
         ),
-        checkmarkColor: isDark ? const Color(0xFF161616) : Colors.white,
+        checkmarkColor: colorScheme.onPrimary,
         iconTheme: IconThemeData(color: textColor, size: 18),
         side: BorderSide(color: borderColor),
         deleteIconColor: secondaryTextColor,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: colorScheme.primary,
+          selectedForegroundColor: colorScheme.onPrimary,
+          backgroundColor: surfaceColor,
+          foregroundColor: textColor,
+          side: BorderSide(color: borderColor),
+        ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: colorScheme.primary,

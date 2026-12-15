@@ -139,9 +139,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               await showModalBottomSheet<bool>(
                 context: context,
                 isScrollControlled: true,
-                builder: (_) => const SizedBox(
-                  height: 560,
-                  child: NotificationPrefsSheet(),
+                useSafeArea: true,
+                builder: (ctx) => Padding(
+                  padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+                  child: const SizedBox(
+                    height: 560,
+                    child: NotificationPrefsSheet(),
+                  ),
                 ),
               );
             },

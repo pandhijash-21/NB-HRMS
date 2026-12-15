@@ -25,13 +25,16 @@ Future<EarthProperty?> showEarthPropertySheet({
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _EarthPropertySheet(
-      repository: repository,
-      canWrite: canWrite,
-      existing: existing,
-      latitude: latitude ?? existing?.latitude,
-      longitude: longitude ?? existing?.longitude,
-      place: place,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: _EarthPropertySheet(
+        repository: repository,
+        canWrite: canWrite,
+        existing: existing,
+        latitude: latitude ?? existing?.latitude,
+        longitude: longitude ?? existing?.longitude,
+        place: place,
+      ),
     ),
   );
 }

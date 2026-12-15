@@ -287,6 +287,7 @@ class NbSearchableDropdown<T> extends StatelessWidget {
               : null,
           borderRadius: BorderRadius.circular(10),
           child: InputDecorator(
+            isEmpty: !hasSelection,
             decoration: effectiveDeco.copyWith(
               errorText: fieldState.errorText,
               suffixIcon: Row(
@@ -321,17 +322,28 @@ class NbSearchableDropdown<T> extends StatelessWidget {
                 ],
               ),
             ),
-            child: Text(
-              hasSelection
-                  ? selectedText
-                  : (hint ?? 'Tap to search & select...'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13.5,
-                color: hasSelection ? primaryTextColor : hintTextColor,
-              ),
-            ),
+            child: hasSelection
+                ? Text(
+                    selectedText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: primaryTextColor,
+                    ),
+                  )
+                : (effectiveDeco.labelText != null &&
+                        effectiveDeco.labelText!.trim().isNotEmpty
+                    ? const SizedBox.shrink()
+                    : Text(
+                        hint ?? 'Tap to search & select...',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: hintTextColor,
+                        ),
+                      )),
           ),
         );
       },
@@ -563,18 +575,21 @@ class NbDropdownButtonFormField<T> extends StatelessWidget {
                                     color: primaryTextColor,
                                   ),
                             ))
-                      : DefaultTextStyle(
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: hintColor,
-                          ),
-                          child: hint ??
-                              Text(
-                                decoration.hintText ?? 'Tap to search…',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                      : (decoration.labelText != null &&
+                              decoration.labelText!.trim().isNotEmpty
+                          ? const SizedBox.shrink()
+                          : DefaultTextStyle(
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: hintColor,
                               ),
-                        ),
+                              child: hint ??
+                                  Text(
+                                    decoration.hintText ?? 'Tap to search…',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                            )),
                 ),
                 icon ??
                     Icon(Icons.keyboard_arrow_down_rounded,

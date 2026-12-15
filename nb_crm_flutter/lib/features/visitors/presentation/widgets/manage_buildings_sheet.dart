@@ -29,13 +29,17 @@ class ManageBuildingsSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: false,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => ManageBuildingsSheet(
-        visitorRepo: visitorRepo,
-        employees: employees,
-        buildings: buildings,
-        onBuildingsChanged: onBuildingsChanged,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: ManageBuildingsSheet(
+          visitorRepo: visitorRepo,
+          employees: employees,
+          buildings: buildings,
+          onBuildingsChanged: onBuildingsChanged,
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/app_config.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/push/ntfy_listener.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../data/auth_repository.dart';
 import 'auth_notifier.dart';
@@ -36,6 +37,10 @@ final dioClientProvider = Provider<DioClient>((ref) {
     readToken: storage.readToken,
     readTokenCached: () => storage.currentCachedToken,
     unauthorizedGate: gate,
+    onTokenRefreshed: (newToken) async {
+      await storage.writeToken(newToken);
+      await NtfyListener.updateBearer(newToken);
+    },
     baseUrl: baseUrl,
   );
 });

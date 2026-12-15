@@ -78,6 +78,17 @@ export const authController = {
     return res.json(ok(result));
   },
 
+  async refresh(req: Request, res: Response) {
+    const header = req.headers.authorization;
+    const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+    const bodyToken = typeof req.body?.token === 'string' ? req.body.token : undefined;
+    const result = await authService.refreshSession(bearer || bodyToken);
+    if ('error' in result) {
+      return res.status(result.status ?? 401).json(fail(result.error ?? 'Session expired'));
+    }
+    return res.json(ok(result));
+  },
+
   async changePassword(req: Request, res: Response) {
     const body = ChangePasswordSchema.safeParse(req.body);
     if (!body.success) {

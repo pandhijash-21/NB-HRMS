@@ -155,10 +155,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   final _idNumberCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
   final _remarksCtrl = TextEditingController();
+  final _customOtherCtrl = TextEditingController();
+  final _partnerPhoneCtrl = TextEditingController();
   final _membersCountCtrl = TextEditingController(text: '1');
   final _memberNamesCtrl = TextEditingController();
 
-  String _selectedVisitorType = 'CLIENT';
+  String _selectedVisitorType = 'VISITOR';
   String _selectedPurpose = 'BUSINESS_MEETING';
   // Retained for profile autofill compatibility; not shown on minimal walk-in form.
   // ignore: unused_field, prefer_final_fields
@@ -225,7 +227,32 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         wf.requiresAssignedStaff;
   }
 
-  bool get _needsCompanyClient => _activeWorkflow.requiresCompanyClient;
+  bool get _isStrictExistingCp {
+    final t = _selectedVisitorType.toUpperCase();
+    return t == 'CP' || t == 'CA' || t == 'DSA' || t == 'CHANNEL_PARTNER';
+  }
+
+  String? get _activePartnerRole {
+    final wfRole = _activeWorkflow.partnerRole?.toUpperCase();
+    if (wfRole == 'CP' || wfRole == 'CA' || wfRole == 'DSA') return wfRole;
+    final t = _selectedVisitorType.toUpperCase();
+    if (t == 'CP' || t == 'CP_CUSTOMER' || t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP') return 'CP';
+    if (t == 'CA' || t == 'CA_CUSTOMER' || t == 'VISITOR_CA') return 'CA';
+    if (t == 'DSA' || t == 'DSA_CUSTOMER' || t == 'VISITOR_DSA') return 'DSA';
+    return null;
+  }
+
+  List<ChannelPartnerOption> get _filteredPartners {
+    final role = _activePartnerRole;
+    if (role == null) return _channelPartners;
+    final matched = _channelPartners.where((p) => p.role.toUpperCase() == role).toList();
+    return matched.isNotEmpty ? matched : _channelPartners;
+  }
+
+  bool get _isOtherType =>
+      _selectedVisitorType.toUpperCase() == 'OTHER' || _activeWorkflow.requiresCustomText;
+
+  bool get _needsCompanyClient => !_isStrictExistingCp && _activeWorkflow.requiresCompanyClient;
 
   bool get _isCpCustomerType {
     final wf = _activeWorkflow;
@@ -305,6 +332,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _idNumberCtrl.dispose();
     _vehicleCtrl.dispose();
     _remarksCtrl.dispose();
+    _customOtherCtrl.dispose();
+    _partnerPhoneCtrl.dispose();
     _membersCountCtrl.dispose();
     _memberNamesCtrl.dispose();
     super.dispose();
@@ -780,6 +809,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       availableEmp = toMeetEmp;
     }
 
+    if (_isStrictExistingCp &&
+        _selectedChannelPartner == null &&
+        _returningProfile?.hubPartnerId == null) {
+      _showToast('Please select an existing registered $_selectedVisitorType', isError: true);
+      return;
+    }
+
     if (_needsCompanyClient) {
       if (_companyCtrl.text.trim().isEmpty || _clientCtrl.text.trim().isEmpty) {
         _showToast('Company name and Client name are required for CP / DSA', isError: true);
@@ -800,6 +836,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'clientName': _clientCtrl.text.trim().isNotEmpty ? _clientCtrl.text.trim() : null,
         if (_clientPhoneCtrl.text.trim().isNotEmpty) 'clientPhone': _clientPhoneCtrl.text.trim(),
         'visitorType': _selectedVisitorType,
+        if (_activePartnerRole != null) 'partnerRole': _activePartnerRole,
+        if (_isOtherType && _customOtherCtrl.text.trim().isNotEmpty)
+          'customVisitorTypeText': _customOtherCtrl.text.trim(),
+        if (_remarksCtrl.text.trim().isNotEmpty) 'remarks': _remarksCtrl.text.trim(),
         'purpose': _selectedPurpose,
         'hostEmployeeId': toMeetEmp.employeeId,
         'assignedToEmployeeId': toMeetEmp.employeeId,
@@ -812,11 +852,16 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         'membersCount': 1,
         if (_isChannelPartner) ...{
           'hubPartnerId': _selectedChannelPartner?.id ?? _returningProfile?.hubPartnerId,
-          'isNewCp': _isNewCp || isNewCpWalkIn || _selectedVisitorType.toUpperCase() == 'VISITOR_CP',
+          'isNewCp': !_isStrictExistingCp &&
+              (_isNewCp ||
+                  isNewCpWalkIn ||
+                  _selectedVisitorType.toUpperCase().startsWith('VISITOR_')),
         },
         if (_isCpCustomerType) ...{
           'referredByCpId': _referredByCp?.id,
           'referredByCpName': _referredByCp?.displayName,
+          if (_referredByCp == null && _partnerPhoneCtrl.text.trim().isNotEmpty)
+            'referredByPartnerPhone': _partnerPhoneCtrl.text.trim(),
           'crmLeadId': _cpCustomerMatch?.leadId ?? _returningProfile?.crmLeadId,
           if (_cpCustomerMatch != null) 'cpMatchScore': _cpCustomerMatch!.score,
         },
@@ -847,6 +892,8 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     _idNumberCtrl.clear();
     _vehicleCtrl.clear();
     _remarksCtrl.clear();
+    _customOtherCtrl.clear();
+    _partnerPhoneCtrl.clear();
     _membersCountCtrl.text = '1';
     _memberNamesCtrl.clear();
     setState(() {
@@ -1989,16 +2036,27 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     ),
                   const SizedBox(height: 8),
 
+                  if (_isOtherType) ...[
+                    Text('SPECIFY VISITOR TYPE (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      controller: _customOtherCtrl,
+                      style: GoogleFonts.inter(color: p.textPrimary),
+                      decoration: _inputDecoration(p, hint: 'Enter visitor type details', prefixIcon: Icons.edit_note_rounded),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+
                   if (_isCpCustomerType) ...[
                     Text(
-                      'CP CUSTOMER — REFERRING CHANNEL PARTNER',
+                      '${_activePartnerRole ?? "CP"} CUSTOMER — REFERRING ${_activePartnerRole ?? "PARTNER"}',
                       style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                     ),
                     const SizedBox(height: 6),
                     NbSearchableDropdown<ChannelPartnerOption>(
-                      items: _channelPartners,
+                      items: _filteredPartners,
                       value: _referredByCp,
-                      hint: 'Select which CP owns this customer…',
+                      hint: 'Select which ${_activePartnerRole ?? "CP"} owns this customer…',
                       prefixIcon: Icons.handshake_outlined,
                       dropdownColor: p.card,
                       itemLabel: (cp) => cp.displayName,
@@ -2008,10 +2066,35 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       },
                       decoration: _inputDecoration(
                         p,
-                        hint: 'Select referring CP…',
+                        hint: 'Select referring ${_activePartnerRole ?? "CP"}…',
                         prefixIcon: Icons.handshake_outlined,
                       ),
                     ),
+                    if (_referredByCp == null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '${_activePartnerRole ?? "CP"} COMPANY / FIRM (IF UNREGISTERED)',
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _companyCtrl,
+                        style: GoogleFonts.inter(color: p.textPrimary),
+                        decoration: _inputDecoration(p, hint: '${_activePartnerRole ?? "CP"} company / firm', prefixIcon: Icons.business_rounded),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${_activePartnerRole ?? "CP"} MOBILE NO. (IF UNREGISTERED)',
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _partnerPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        style: GoogleFonts.inter(color: p.textPrimary),
+                        decoration: _inputDecoration(p, hint: '10-digit mobile of ${_activePartnerRole ?? "CP"}', prefixIcon: Icons.phone_rounded),
+                      ),
+                    ],
                     if (_cpCustomerMatch != null) ...[
                       const SizedBox(height: 8),
                       Text(
@@ -2023,18 +2106,22 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     const SizedBox(height: 8),
                   ],
 
-                  if (_isChannelPartner) ...[
-                    if (_channelPartners.isNotEmpty) ...[
+                  if (_isChannelPartner && !_selectedVisitorType.toUpperCase().startsWith('VISITOR_')) ...[
+                    if (_isStrictExistingCp || _channelPartners.isNotEmpty) ...[
                       Text(
-                        'CHANNEL PARTNER (AUTO-FETCH FROM NB HUB)',
+                        _isStrictExistingCp
+                            ? 'SELECT EXISTING $_selectedVisitorType *'
+                            : 'CHANNEL PARTNER (AUTO-FETCH FROM NB HUB)',
                         style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
                       ),
                       const SizedBox(height: 6),
                       NbSearchableDropdown<ChannelPartnerOption>(
-                        key: ValueKey('cp-picker-${_selectedChannelPartner?.id ?? "none"}'),
-                        items: _channelPartners,
+                        key: ValueKey('cp-picker-${_activePartnerRole ?? "all"}-${_selectedChannelPartner?.id ?? "none"}'),
+                        items: _filteredPartners,
                         value: _selectedChannelPartner,
-                        hint: 'Search existing Channel Partner (or enter phone above)...',
+                        hint: _isStrictExistingCp
+                            ? 'Select existing $_selectedVisitorType (required)…'
+                            : 'Search existing ${_activePartnerRole ?? "Channel Partner"}...',
                         prefixIcon: Icons.handshake_outlined,
                         dropdownColor: p.card,
                         itemLabel: (cp) => cp.displayName,
@@ -2110,6 +2197,14 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                     onChanged: (v) {
                       setState(() => _selectedPurpose = v);
                     },
+                  ),
+                  Text('REMARKS (OPTIONAL)', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold)),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    controller: _remarksCtrl,
+                    maxLines: 2,
+                    style: GoogleFonts.inter(color: p.textPrimary),
+                    decoration: _inputDecoration(p, hint: 'Optional notes or remarks', prefixIcon: Icons.notes_rounded),
                   ),
                   const SizedBox(height: 16),
 

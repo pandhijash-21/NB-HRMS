@@ -561,6 +561,85 @@ export const authService = {
   },
 
   /**
+   * Seamless token renewal: accepts an active or expired JWT as long as its signature
+   * is valid AND Redis `session:<userId>` (or 60s `prev_session:<userId>`) still holds it.
+   * Displaced or explicitly logged-out sessions are rejected with 401.
+   */
+  async refreshSession(token: string | undefined | null): Promise<
+    | { token: string; expiresIn: string }
+    | { error: string; status: number }
+  > {
+    if (!token?.trim()) {
+      return { error: 'Missing token', status: 401 };
+    }
+    let decoded: jwt.JwtPayload;
+    try {
+      decoded = jwt.verify(token.trim(), env.JWT_SECRET, { ignoreExpiration: true }) as jwt.JwtPayload;
+    } catch {
+      return { error: 'Invalid token', status: 401 };
+    }
+    const userId = String(decoded.sub ?? '');
+    if (!userId || decoded.isImpersonation) {
+      return { error: 'Session cannot be renewed', status: 401 };
+    }
+
+    try {
+      await connectRedis();
+      const current = await redis.get(`session:${userId}`);
+      const prev = await redis.get(`prev_session:${userId}`).catch(() => null);
+      if (!current) {
+        return { error: 'Session expired. Please log in again.', status: 401 };
+      }
+      if (current !== token.trim()) {
+        if (prev === token.trim()) {
+          return { token: current, expiresIn: decoded.rememberMe ? '30d' : '8h' };
+        }
+        return { error: 'Session displaced by another sign-in. Please log in again.', status: 401 };
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        include: {
+          role: true,
+          employee: { include: { generalInfo: true } },
+        },
+      });
+      if (!user || !user.isActive || user.deletedAt) {
+        await deleteSession(userId, user?.roleId);
+        return { error: 'Account inactive. Please log in again.', status: 401 };
+      }
+
+      const permState = await permissionsForUser(user.id, user.roleId);
+      const isRememberMe = Boolean(decoded.rememberMe);
+      const expiresIn = isRememberMe ? '30d' : '8h';
+      const newToken = jwt.sign(
+        {
+          sub: user.id,
+          username: user.username,
+          roleId: user.roleId,
+          roleName: user.role.name,
+          companyAdminGranted: Boolean(user.companyAdminGranted),
+          employeeId: user.employeeId,
+          organizationId: decoded.organizationId ?? null,
+          subOrganization: user.subOrganization ?? user.employee?.generalInfo?.subOrganization ?? null,
+          employeeViewScope: permState?.employeeViewScope ?? decoded.employeeViewScope ?? 'NONE',
+          permissions: permState?.permissions ?? decoded.permissions ?? {},
+          rememberMe: isRememberMe,
+        },
+        env.JWT_SECRET,
+        { expiresIn },
+      );
+
+      await redis.set(`prev_session:${userId}`, token.trim(), { EX: 60 });
+      await redis.set(`session:${userId}`, newToken, { EX: 30 * 24 * 60 * 60 });
+      return { token: newToken, expiresIn };
+    } catch (err) {
+      console.error('refreshSession failed:', err);
+      return { error: 'Session service temporarily unavailable', status: 503 };
+    }
+  },
+
+  /**
    * Superadmin Impersonation: Bypass auth to log in as any admin or associated account
    * without requiring credentials. Stores token under `impersonate:${targetUserId}:${superadminId}`
    * without displacing or interrupting the target user's regular session.

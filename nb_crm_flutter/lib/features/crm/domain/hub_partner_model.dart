@@ -214,6 +214,10 @@ class HubPartner {
         return 'Associate Partner (AP)';
       case 'CA':
         return 'Chartered Accountant (CA)';
+      case 'DSA':
+        return 'Direct Selling Agent (DSA)';
+      case 'MEMBER':
+        return 'Member';
       default:
         return role;
     }

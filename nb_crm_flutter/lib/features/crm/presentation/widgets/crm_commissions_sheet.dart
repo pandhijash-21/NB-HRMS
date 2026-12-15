@@ -32,12 +32,16 @@ class CrmCommissionsSheet extends StatefulWidget {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.92,
-        minChildSize: 0.55,
-        maxChildSize: 0.96,
-        builder: (_, __) => CrmCommissionsSheet(initialTab: initialTab),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.92,
+          minChildSize: 0.55,
+          maxChildSize: 0.96,
+          builder: (_, __) => CrmCommissionsSheet(initialTab: initialTab),
+        ),
       ),
     );
   }

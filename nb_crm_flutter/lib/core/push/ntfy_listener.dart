@@ -102,6 +102,14 @@ class NtfyListener {
     });
   }
 
+  static Future<void> updateBearer(String newBearer) async {
+    if (_manuallyStopped || _activeKey == null || newBearer.isEmpty) return;
+    _activeBearer = newBearer;
+    if (_sub == null) {
+      unawaited(_connect());
+    }
+  }
+
   static Future<void> stop() async {
     _manuallyStopped = true;
     _reconnectTimer?.cancel();

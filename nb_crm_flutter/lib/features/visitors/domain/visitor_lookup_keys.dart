@@ -30,7 +30,10 @@ final List<LookupOption> kDefaultVisitorTypes = [
   const LookupOption(id: 'v_typ_cac', category: kVisitorType, code: 'CA_CUSTOMER', label: 'CA Customer', sortOrder: 6),
   const LookupOption(id: 'v_typ_dsac', category: kVisitorType, code: 'DSA_CUSTOMER', label: 'DSA Customer', sortOrder: 7),
   const LookupOption(id: 'v_typ_dc', category: kVisitorType, code: 'DIRECT_CLIENT', label: 'Direct Client', sortOrder: 8),
-  const LookupOption(id: 'v_typ_7', category: kVisitorType, code: 'OTHER', label: 'Other', sortOrder: 9),
+  const LookupOption(id: 'v_typ_vcp', category: kVisitorType, code: 'VISITOR_CP', label: 'Visitor CP (Unregistered)', sortOrder: 9),
+  const LookupOption(id: 'v_typ_vca', category: kVisitorType, code: 'VISITOR_CA', label: 'Visitor CA (Unregistered)', sortOrder: 10),
+  const LookupOption(id: 'v_typ_vdsa', category: kVisitorType, code: 'VISITOR_DSA', label: 'Visitor DSA (Unregistered)', sortOrder: 11),
+  const LookupOption(id: 'v_typ_7', category: kVisitorType, code: 'OTHER', label: 'Other', sortOrder: 12),
 ];
 
 final List<LookupOption> kDefaultVisitorPurposes = [

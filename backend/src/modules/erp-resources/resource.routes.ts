@@ -53,6 +53,14 @@ resourceRouter.post('/materials', requireAuth, requirePermission('STORE', 'WRITE
   }
 });
 
+resourceRouter.post('/materials/bulk', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
+  try {
+    return res.status(201).json(ok(await resourceService.createMaterialsBulk(req.body ?? {}, req.user?.id)));
+  } catch (e: unknown) {
+    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+  }
+});
+
 resourceRouter.patch('/materials/:id', requireAuth, requirePermission('STORE', 'WRITE'), async (req: Request, res: Response) => {
   try {
     return res.json(ok(await resourceService.updateMaterial(p(req.params.id), req.body ?? {})));

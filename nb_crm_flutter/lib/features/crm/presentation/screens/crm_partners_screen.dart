@@ -497,6 +497,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
           (_selectedRoleFilter == 'NEW_CP' && p.isNewCp) ||
           (_selectedRoleFilter == 'CP' && p.role == 'CP') ||
           (_selectedRoleFilter == 'AP' && (p.role == 'AP' || p.role == 'CA')) ||
+          (_selectedRoleFilter == 'DSA' && p.role == 'DSA') ||
           (_selectedRoleFilter == 'ACTIVE' && p.isActive) ||
           (_selectedRoleFilter == 'INACTIVE' && !p.isActive);
 
@@ -741,6 +742,8 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                                   DropdownMenuItem(value: 'CP', child: Text('Channel Partner (CP)')),
                                   DropdownMenuItem(value: 'AP', child: Text('Associate Partner (AP)')),
                                   DropdownMenuItem(value: 'CA', child: Text('Chartered Accountant (CA)')),
+                                  DropdownMenuItem(value: 'DSA', child: Text('Direct Selling Agent (DSA)')),
+                                  DropdownMenuItem(value: 'MEMBER', child: Text('Member')),
                                 ],
                                 onChanged: (v) {
                                   if (v != null) setDialogState(() => role = v);
@@ -1832,6 +1835,13 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
+              icon: const Icon(Icons.link_rounded, size: 16),
+              label: Text(isCompact ? 'Links' : 'Onboarding Links'),
+              onPressed: _openOnboardingLinksDialog,
+              style: quietOutline(),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
               icon: const Icon(Icons.fiber_new_rounded, size: 16),
               label: Text(isCompact ? 'New: $_newCpLimit' : 'New CP: $_newCpLimit'),
               onPressed: _openNewCpLimitDialog,
@@ -2238,6 +2248,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               _buildFilterChip('NEW_CP', 'New CP (${_partners.where((p) => p.isNewCp).length})'),
               _buildFilterChip('CP', 'Channel Partners'),
               _buildFilterChip('AP', 'Associate Partners'),
+              _buildFilterChip('DSA', 'DSA Partners'),
               _buildFilterChip('ACTIVE', 'Active'),
               _buildFilterChip('INACTIVE', 'Inactive'),
             ],
@@ -2313,6 +2324,142 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 searchBox,
               ],
             ),
+    );
+  }
+
+  Future<void> _openOnboardingLinksDialog() async {
+    const hubBase = 'https://hub.nbsince1946.com';
+    final links = <({String role, String title, String subtitle, String url, Color color})>[
+      (
+        role: 'CP',
+        title: 'Channel Partner (CP)',
+        subtitle: 'Real estate channel partner onboarding',
+        url: '$hubBase/signup-cp',
+        color: const Color(0xFF0D9488),
+      ),
+      (
+        role: 'CA',
+        title: 'Chartered Accountant (CA)',
+        subtitle: 'CA & professional partner onboarding',
+        url: '$hubBase/signup-ca',
+        color: const Color(0xFF2563EB),
+      ),
+      (
+        role: 'DSA',
+        title: 'Direct Selling Agent (DSA)',
+        subtitle: 'NB Capital DSA partner application & onboarding',
+        url: '$hubBase/signup-dsa',
+        color: const Color(0xFFD97706),
+      ),
+      (
+        role: 'MEMBER',
+        title: 'Internal Member',
+        subtitle: 'NB Hub internal team member onboarding',
+        url: '$hubBase/signup-member',
+        color: const Color(0xFF7C3AED),
+      ),
+    ];
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+        return AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.link_rounded, size: 22),
+              SizedBox(width: 8),
+              Expanded(child: Text('NB Hub Onboarding Links')),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Share these public onboarding links with prospective partners to register directly into NB Hub.',
+                      style: Theme.of(dialogCtx).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    for (final item in links)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isDark ? const Color(0xFF3E3830) : Colors.grey.shade300,
+                          ),
+                          color: isDark ? const Color(0xFF24201C) : const Color(0xFFF8FAFC),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: item.color.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                item.role,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                  color: item.color,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                                  ),
+                                  Text(
+                                    item.url,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark ? const Color(0xFFB3ADA0) : const Color(0xFF475569),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Copy ${item.role} link',
+                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              onPressed: () {
+                                Clipboard.setData(ClipboardData(text: item.url));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('${item.title} link copied: ${item.url}')),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -2524,7 +2671,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final roleColor = partner.role == 'CP'
         ? const Color(0xFF0D9488)
-        : (partner.role == 'AP' ? const Color(0xFF7C3AED) : const Color(0xFF2563EB));
+        : partner.role == 'DSA'
+            ? const Color(0xFFD97706)
+            : (partner.role == 'AP' ? const Color(0xFF7C3AED) : const Color(0xFF2563EB));
     final firm = (partner.companyOrFirmName ?? '').trim();
     final contact = (partner.contactPersonName ?? '').trim();
     final primaryTitle = firm.isNotEmpty ? firm : (contact.isNotEmpty ? contact : partner.username);
@@ -3041,7 +3190,9 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final roleColor = partner.role == 'CP'
         ? const Color(0xFF0D9488)
-        : (partner.role == 'AP' ? const Color(0xFF7C3AED) : const Color(0xFF2563EB));
+        : partner.role == 'DSA'
+            ? const Color(0xFFD97706)
+            : (partner.role == 'AP' ? const Color(0xFF7C3AED) : const Color(0xFF2563EB));
 
     final firm = (partner.companyOrFirmName ?? '').trim();
     final contact = (partner.contactPersonName ?? '').trim();

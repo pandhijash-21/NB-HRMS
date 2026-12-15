@@ -265,6 +265,101 @@ export const resourceService = {
     return row;
   },
 
+  /**
+   * Create multiple material items sharing a base product (e.g. a nail in multiple sizes),
+   * assigning each configuration a strictly unique sequential auto-generated itemCode.
+   */
+  async createMaterialsBulk(body: Record<string, unknown>, userId?: string) {
+    const name = str(body.name);
+    if (!name) throw new Error('Material name is required');
+    const rawConfigs = Array.isArray(body.configs) ? body.configs : [];
+    if (rawConfigs.length === 0) {
+      throw new Error('At least one material configuration is required');
+    }
+
+    const baseCategoryCode = str(body.categoryCode);
+    const baseImageUrl = str(body.imageUrl);
+    const baseActivityId = str(body.activityId);
+    const baseSubtaskId = str(body.subtaskId);
+    const isActive = body.isActive !== false;
+
+    const createdRows = await prisma.$transaction(async (tx) => {
+      const existingCodes = await tx.erpMaterial.findMany({
+        where: { itemCode: { not: null } },
+        select: { itemCode: true },
+      });
+      const usedSet = new Set<string>();
+      let max = 0;
+      for (const r of existingCodes) {
+        const s = String(r.itemCode || '').trim();
+        if (s) usedSet.add(s);
+        const m = s.match(/^0*(\d+)$/);
+        if (m) max = Math.max(max, parseInt(m[1], 10));
+      }
+
+      let nextSerial = max + 1;
+      const rows = [];
+      for (const item of rawConfigs) {
+        const cfg = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        let itemCode = String(nextSerial).padStart(4, '0');
+        while (usedSet.has(itemCode)) {
+          nextSerial++;
+          itemCode = String(nextSerial).padStart(4, '0');
+        }
+        usedSet.add(itemCode);
+        nextSerial++;
+
+        const brandCode = str(cfg.brandCode) ?? str(body.brandCode);
+        const sizeCode = str(cfg.sizeCode) ?? str(body.sizeCode);
+        const brand = str(cfg.brand) ?? brandCode ?? str(body.brand);
+        const size = str(cfg.size) ?? sizeCode ?? str(body.size);
+        const unitCode = str(cfg.unitCode) ?? str(body.unitCode);
+        const description = str(cfg.description) ?? str(body.description);
+        const qtyOnHand = dec(cfg.qtyOnHand);
+
+        const row = await tx.erpMaterial.create({
+          data: {
+            itemCode,
+            categoryCode: str(cfg.categoryCode) ?? baseCategoryCode,
+            brandCode,
+            brand,
+            name,
+            unitCode,
+            sizeCode,
+            size,
+            imageUrl: baseImageUrl,
+            description,
+            activityId: baseActivityId,
+            subtaskId: baseSubtaskId,
+            qtyOnHand,
+            isActive,
+          },
+          include: { activity: true, subtask: true },
+        });
+        if (Number(qtyOnHand) > 0) {
+          await tx.erpMaterialStockLog.create({
+            data: {
+              materialId: row.id,
+              logType: 'INITIAL',
+              quantity: qtyOnHand,
+              remarks: 'Initial stock',
+              createdBy: userId ?? null,
+            },
+          });
+        }
+        rows.push(row);
+      }
+      return rows;
+    });
+
+    for (const row of createdRows) {
+      try {
+        emitErpUpdate('materials', row.id, 'create');
+      } catch (_) {}
+    }
+    return createdRows;
+  },
+
   async updateMaterial(id: string, body: Record<string, unknown>) {
     await prisma.erpMaterial.findUniqueOrThrow({ where: { id } });
     if (body.itemCode !== undefined) {

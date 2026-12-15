@@ -198,11 +198,14 @@ class _AdminAuditStubScreenState extends State<AdminAuditStubScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: theme.scaffoldBackgroundColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: DraggableScrollableSheet(
         initialChildSize: 0.65,
         maxChildSize: 0.9,
         minChildSize: 0.4,
@@ -432,6 +435,7 @@ class _AdminAuditStubScreenState extends State<AdminAuditStubScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

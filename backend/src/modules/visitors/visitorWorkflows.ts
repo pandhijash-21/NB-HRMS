@@ -226,7 +226,7 @@ export const DEFAULT_VISITOR_WORKFLOWS: VisitorTypeWorkflowConfig[] = [
     sortOrder: 102,
     workflowMode: 'REGISTERED_CP',
     partnerRole: 'CP',
-    requiresCompanyClient: true,
+    requiresCompanyClient: false,
     requiresAssignedStaff: true,
     showHubCpPicker: true,
     showReferringCpPicker: false,
@@ -241,8 +241,8 @@ export const DEFAULT_VISITOR_WORKFLOWS: VisitorTypeWorkflowConfig[] = [
   {
     code: 'VISITOR_CP',
     label: 'Visitor CP (Unregistered)',
-    isActive: false,
-    sortOrder: 103,
+    isActive: true,
+    sortOrder: 10,
     workflowMode: 'UNREGISTERED_CP',
     partnerRole: 'CP',
     requiresCompanyClient: true,
@@ -255,7 +255,45 @@ export const DEFAULT_VISITOR_WORKFLOWS: VisitorTypeWorkflowConfig[] = [
     createsLeadOnCheckIn: false,
     syncsLeadToHub: false,
     allowsCpTransfer: false,
-    showInPublicForm: false,
+    showInPublicForm: true,
+  },
+  {
+    code: 'VISITOR_CA',
+    label: 'Visitor CA (Unregistered)',
+    isActive: true,
+    sortOrder: 11,
+    workflowMode: 'UNREGISTERED_CP',
+    partnerRole: 'CA',
+    requiresCompanyClient: true,
+    requiresAssignedStaff: true,
+    showHubCpPicker: false,
+    showReferringCpPicker: false,
+    isUnregisteredCp: true,
+    autoDetectPartner: false,
+    requiresCustomText: false,
+    createsLeadOnCheckIn: false,
+    syncsLeadToHub: false,
+    allowsCpTransfer: false,
+    showInPublicForm: true,
+  },
+  {
+    code: 'VISITOR_DSA',
+    label: 'Visitor DSA (Unregistered)',
+    isActive: true,
+    sortOrder: 12,
+    workflowMode: 'UNREGISTERED_CP',
+    partnerRole: 'DSA',
+    requiresCompanyClient: true,
+    requiresAssignedStaff: true,
+    showHubCpPicker: false,
+    showReferringCpPicker: false,
+    isUnregisteredCp: true,
+    autoDetectPartner: false,
+    requiresCustomText: false,
+    createsLeadOnCheckIn: false,
+    syncsLeadToHub: false,
+    allowsCpTransfer: false,
+    showInPublicForm: true,
   },
   {
     code: 'VENDOR',
@@ -384,6 +422,7 @@ export function mergeVisitorWorkflows(
     byCode.set(def.code, { ...def });
   }
 
+  const LEGACY_INACTIVE = new Set(['CLIENT', 'CHANNEL_PARTNER', 'VENDOR', 'GUEST']);
   if (Array.isArray(lookupRows)) {
     for (let i = 0; i < lookupRows.length; i++) {
       const r = lookupRows[i];
@@ -392,8 +431,10 @@ export function mergeVisitorWorkflows(
       const existing = byCode.get(code);
       if (existing) {
         existing.label = r.label || existing.label;
-        if (typeof r.isActive === 'boolean') existing.isActive = r.isActive;
-        if (typeof r.sortOrder === 'number') existing.sortOrder = r.sortOrder;
+        if (!LEGACY_INACTIVE.has(code)) {
+          if (typeof r.isActive === 'boolean') existing.isActive = r.isActive;
+          if (typeof r.sortOrder === 'number') existing.sortOrder = r.sortOrder;
+        }
       } else {
         const norm = normalizeWorkflowItem(r, i + 20);
         if (norm) byCode.set(norm.code, norm);

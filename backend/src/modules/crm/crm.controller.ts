@@ -313,6 +313,7 @@ export const crmController = {
         explicitTelecallerId,
         getScope(req),
         authUser?.subOrganization,
+        authUser?.employeeId != null ? Number(authUser.employeeId) : undefined,
       );
       res.json(ok(lead));
     } catch (err: any) {

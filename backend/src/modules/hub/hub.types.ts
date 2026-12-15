@@ -1,6 +1,6 @@
 export interface HubPartner {
   id: string;
-  role: 'CP' | 'AP' | string;
+  role: 'CP' | 'AP' | 'CA' | 'DSA' | 'MEMBER' | string;
   email: string;
   username: string;
   /** Never returned by Hub on read; write-only on create/update */
@@ -57,7 +57,7 @@ export interface HubApiResponse<T> {
 }
 
 export interface CreateHubPartnerDto {
-  role: 'CP' | 'AP' | string;
+  role: 'CP' | 'AP' | 'CA' | 'DSA' | 'MEMBER' | string;
   email: string;
   username: string;
   password?: string;

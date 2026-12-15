@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
 import '../../../core/network/dio_client.dart';
 
 class NotificationSettingsRepository {
@@ -173,6 +177,26 @@ class NotificationSettingsRepository {
         'useBrandedShell': useBrandedShell,
       },
       parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<({String url, String? fileName})> uploadNotificationImage({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    final multipart = MultipartFile.fromBytes(bytes, filename: filename);
+    final response = await _dio.dio.post<Map<String, dynamic>>(
+      'notifications/upload-image',
+      data: FormData.fromMap({'file': multipart}),
+    );
+    final body = response.data;
+    if (body == null || body['success'] != true) {
+      throw Exception(body?['error'] ?? 'Upload failed');
+    }
+    final data = Map<String, dynamic>.from(body['data'] as Map);
+    return (
+      url: data['url'] as String,
+      fileName: data['fileName']?.toString(),
     );
   }
 }

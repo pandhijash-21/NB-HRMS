@@ -117,17 +117,40 @@ export interface BrandedEmailShellOptions {
   footerNote?: string;
 }
 
+/** Resolve inline CID attachments for NB logo & construction hero graphic. */
+export function nbEmailInlineAttachments(): Array<{
+  filename: string;
+  path: string;
+  cid: string;
+}> {
+  const candidates = (rel: string) => [
+    path.resolve(__dirname, '../../assets', rel),
+    path.resolve(process.cwd(), 'assets', rel),
+    path.resolve(process.cwd(), 'src/assets', rel),
+  ];
+  const findFirst = (rel: string) => candidates(rel).find((p) => fs.existsSync(p));
+  const out: Array<{ filename: string; path: string; cid: string }> = [];
+  const logoPath = findFirst('nb-logo.png');
+  if (logoPath) {
+    out.push({ filename: 'nb-logo.png', path: logoPath, cid: 'nb-logo' });
+  }
+  const heroPath = findFirst('nb-construction-hero.png');
+  if (heroPath) {
+    out.push({ filename: 'nb-construction-hero.png', path: heroPath, cid: 'nb-construction-hero' });
+  }
+  return out;
+}
+
 /** Luxury-branded responsive HTML email shell for NB Infra Projects LTD. */
 export function renderBrandedEmailShell(opts: BrandedEmailShellOptions): string {
   const accent = opts.accentColor && /^#[0-9A-Fa-f]{6}$/.test(opts.accentColor)
     ? opts.accentColor
-    : '#C4A46A';
+    : '#C5A059';
   const badge = opts.badge ? escapeHtml(opts.badge) : 'NB INFRA PROJECTS LTD.';
-  const bannerHtml = opts.bannerImageUrl
-    ? `<div style="margin:0 0 22px;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
-         <img src="${escapeHtml(opts.bannerImageUrl)}" alt="" style="display:block;width:100%;max-height:240px;object-fit:cover;border:0;" />
-       </div>`
-    : '';
+  const heroSrc = opts.bannerImageUrl ? escapeHtml(opts.bannerImageUrl) : 'cid:nb-construction-hero';
+  const bannerHtml = `<div style="margin:0;border-bottom:2px solid ${accent};background:#141416;">
+    <img src="${heroSrc}" alt="NB Infra Projects Architecture" style="display:block;width:100%;max-height:200px;object-fit:cover;border:0;" />
+  </div>`;
   const slidesHtml =
     opts.slides && opts.slides.length
       ? `<div style="margin:24px 0 8px;">
@@ -169,13 +192,40 @@ export function renderBrandedEmailShell(opts: BrandedEmailShellOptions): string 
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:28px 12px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 12px 32px rgba(15,23,42,0.08);border:1px solid #e2e8f0;">
+          <table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,0.12);border:1px solid #e5dfd3;">
+            <!-- Luxury Brand Bar with Official NB Logo -->
             <tr>
-              <td style="background:linear-gradient(135deg,#141416 0%,#23201b 100%);padding:28px 30px;border-bottom:3px solid ${accent};">
-                <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(196,164,106,0.16);border:1px solid rgba(196,164,106,0.45);color:${accent};font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;margin-bottom:12px;">
-                  ${badge}
-                </div>
-                <h1 style="margin:0;color:#ffffff;font-size:24px;line-height:1.25;font-weight:700;">${escapeHtml(opts.title)}</h1>
+              <td style="background:linear-gradient(135deg,#11100E 0%,#231E17 100%);padding:20px 28px;border-bottom:1px solid rgba(197,160,89,0.35);">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="vertical-align:middle;">
+                      <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td style="padding-right:12px;vertical-align:middle;">
+                            <img src="cid:nb-logo" alt="NB" height="42" style="display:block;height:42px;width:auto;border-radius:8px;border:1px solid rgba(197,160,89,0.45);" />
+                          </td>
+                          <td style="vertical-align:middle;">
+                            <div style="font-size:13px;font-weight:800;letter-spacing:1.2px;color:#ffffff;text-transform:uppercase;">NB INFRA PROJECTS LTD.</div>
+                            <div style="font-size:10.5px;font-weight:600;letter-spacing:1.4px;color:${accent};text-transform:uppercase;margin-top:2px;">BUILDING TRUST SINCE 1946</div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                    <td align="right" style="vertical-align:middle;">
+                      <span style="display:inline-block;padding:5px 11px;border-radius:999px;background:rgba(197,160,89,0.16);border:1px solid rgba(197,160,89,0.5);color:${accent};font-size:10.5px;font-weight:700;letter-spacing:0.9px;text-transform:uppercase;">${badge}</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <!-- Architectural Construction Hero Graphic -->
+            <tr>
+              <td style="padding:0;">${bannerHtml}</td>
+            </tr>
+            <!-- Headline Band -->
+            <tr>
+              <td style="background:#181613;padding:22px 28px;border-bottom:3px solid ${accent};">
+                <h1 style="margin:0;color:#ffffff;font-size:23px;line-height:1.28;font-weight:800;letter-spacing:-0.2px;">${escapeHtml(opts.title)}</h1>
                 ${
                   opts.subtitle
                     ? `<p style="margin:8px 0 0;color:#d6d3d1;font-size:14px;line-height:1.5;">${escapeHtml(opts.subtitle)}</p>`
@@ -184,9 +234,8 @@ export function renderBrandedEmailShell(opts: BrandedEmailShellOptions): string 
               </td>
             </tr>
             <tr>
-              <td style="padding:28px 30px;background:#f8fafc;color:#1e293b;font-size:15px;line-height:1.6;">
-                ${bannerHtml}
-                <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:22px;">
+              <td style="padding:26px 28px;background:#faf8f4;color:#1e293b;font-size:15px;line-height:1.65;">
+                <div style="background:#ffffff;border:1px solid #e7e0d0;border-top:3px solid ${accent};border-radius:12px;padding:22px;box-shadow:0 4px 14px rgba(28,25,23,0.04);">
                   ${opts.bodyHtml}
                 </div>
                 ${slidesHtml}
@@ -244,6 +293,7 @@ export async function sendDynamicCampaignEmail(opts: {
     bcc: unique.join(', '),
     subject: opts.subject,
     html,
+    attachments: nbEmailInlineAttachments(),
   });
   return { sent: unique.length, skipped: false };
 }
@@ -296,6 +346,7 @@ export async function sendDirectGmailEmail(opts: {
     subject: opts.subject,
     text: opts.body,
     html,
+    ...(opts.useBrandedShell ? { attachments: nbEmailInlineAttachments() } : {}),
   });
 
   return { sent: toList.length + ccList.length + bccList.length, skipped: false };

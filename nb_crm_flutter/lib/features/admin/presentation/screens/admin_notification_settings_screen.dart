@@ -657,10 +657,59 @@ class _AdminNotificationSettingsScreenState
                   ),
                   if (displayType == 'banner') ...[
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: bannerUrlCtrl,
-                      decoration: const InputDecoration(labelText: 'Banner Image URL (optional)'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: bannerUrlCtrl,
+                            onChanged: (_) => setLocal(() {}),
+                            decoration: const InputDecoration(labelText: 'Banner Image URL (optional)'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: sending
+                              ? null
+                              : () async {
+                                  final picked = await FilePicker.pickFiles(
+                                    type: FileType.image,
+                                    withData: true,
+                                  );
+                                  if (picked == null || picked.files.isEmpty) return;
+                                  final f = picked.files.first;
+                                  if (f.bytes == null) return;
+                                  try {
+                                    final up = await _repo.uploadNotificationImage(
+                                      bytes: f.bytes!,
+                                      filename: f.name,
+                                    );
+                                    setLocal(() => bannerUrlCtrl.text = up.url);
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Image upload failed: $e')),
+                                      );
+                                    }
+                                  }
+                                },
+                          icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+                          label: const Text('Upload'),
+                        ),
+                      ],
                     ),
+                    if (bannerUrlCtrl.text.trim().startsWith('http')) ...[
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          bannerUrlCtrl.text.trim(),
+                          height: 90,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ],
                   ],
                   if (displayType == 'multi_slide') ...[
                     const SizedBox(height: 12),
@@ -706,7 +755,45 @@ class _AdminNotificationSettingsScreenState
                             ),
                             TextField(controller: slides[i]['title'], decoration: const InputDecoration(labelText: 'Slide Title')),
                             TextField(controller: slides[i]['body'], decoration: const InputDecoration(labelText: 'Slide Body')),
-                            TextField(controller: slides[i]['imageUrl'], decoration: const InputDecoration(labelText: 'Slide Image URL (optional)')),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: slides[i]['imageUrl'],
+                                    decoration: const InputDecoration(labelText: 'Slide Image URL (optional)'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  tooltip: 'Upload slide image',
+                                  icon: const Icon(Icons.cloud_upload_outlined, size: 20),
+                                  onPressed: sending
+                                      ? null
+                                      : () async {
+                                          final picked = await FilePicker.pickFiles(
+                                            type: FileType.image,
+                                            withData: true,
+                                          );
+                                          if (picked == null || picked.files.isEmpty) return;
+                                          final f = picked.files.first;
+                                          if (f.bytes == null) return;
+                                          try {
+                                            final up = await _repo.uploadNotificationImage(
+                                              bytes: f.bytes!,
+                                              filename: f.name,
+                                            );
+                                            setLocal(() => slides[i]['imageUrl']!.text = up.url);
+                                          } catch (e) {
+                                            if (mounted) {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                SnackBar(content: Text('Image upload failed: $e')),
+                                              );
+                                            }
+                                          }
+                                        },
+                                ),
+                              ],
+                            ),
                             TextField(controller: slides[i]['ctaLabel'], decoration: const InputDecoration(labelText: 'CTA Label (optional)')),
                             TextField(controller: slides[i]['ctaPath'], decoration: const InputDecoration(labelText: 'CTA Path / URL (optional)')),
                           ],

@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { env } from '../../config/env';
+import { nbEmailInlineAttachments } from '../../utils/mailer';
 import {
   DEFAULT_VISITOR_MESSAGE_TEMPLATES,
   renderVisitorTemplate,
@@ -71,20 +72,35 @@ export function buildCheckInWelcomeEmailHtml(opts: {
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e7e0d0;box-shadow:0 12px 32px rgba(28,25,23,0.08);">
-          <!-- Header -->
+          <!-- Header with Official NB Logo -->
           <tr>
-            <td style="background:linear-gradient(135deg,#181512 0%,#2b241d 100%);padding:28px 28px 24px;border-bottom:3px solid #c5a059;">
+            <td style="background:linear-gradient(135deg,#11100E 0%,#262018 100%);padding:20px 26px;border-bottom:1px solid rgba(197,160,89,0.4);">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
-                  <td>
-                    <div style="font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#d4b475;">NB SINCE 1946 · VISITOR DESK</div>
-                    <h1 style="margin:6px 0 0;font-size:24px;line-height:1.25;font-weight:800;color:#ffffff;">Welcome to ${escapeHtml(building)}</h1>
+                  <td style="vertical-align:middle;">
+                    <table role="presentation" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td style="padding-right:12px;vertical-align:middle;">
+                          <img src="cid:nb-logo" alt="NB" height="42" style="display:block;height:42px;width:auto;border-radius:8px;border:1px solid rgba(197,160,89,0.45);" />
+                        </td>
+                        <td style="vertical-align:middle;">
+                          <div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#d4b475;">NB INFRA PROJECTS LTD. · SINCE 1946</div>
+                          <h1 style="margin:3px 0 0;font-size:21px;line-height:1.25;font-weight:800;color:#ffffff;">Welcome to ${escapeHtml(building)}</h1>
+                        </td>
+                      </tr>
+                    </table>
                   </td>
-                  <td align="right" style="vertical-align:top;">
+                  <td align="right" style="vertical-align:middle;">
                     <span style="display:inline-block;padding:6px 12px;border-radius:999px;background:#10b981;color:#ffffff;font-size:11px;font-weight:800;letter-spacing:0.6px;">CHECKED IN</span>
                   </td>
                 </tr>
               </table>
+            </td>
+          </tr>
+          <!-- Architectural Construction Hero Banner -->
+          <tr>
+            <td style="padding:0;background:#141416;border-bottom:3px solid #c5a059;">
+              <img src="cid:nb-construction-hero" alt="NB Infra Projects" style="display:block;width:100%;max-height:165px;object-fit:cover;border:0;" />
             </td>
           </tr>
 
@@ -150,12 +166,33 @@ export function buildScheduledVisitEmailHtml(opts: {
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 12px 32px rgba(15,23,42,0.09);">
-          <!-- Header -->
+          <!-- Header with Official NB Logo -->
           <tr>
-            <td style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:28px 28px 24px;border-bottom:4px solid #c5a059;">
-              <div style="font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#facc15;">EXPRESS VISIT INVITATION</div>
-              <h1 style="margin:6px 0 4px;font-size:23px;line-height:1.25;font-weight:800;color:#ffffff;">Your Visit to ${escapeHtml(building)}</h1>
-              <div style="font-size:13px;color:#cbd5e1;">Scheduled for ${escapeHtml(v.scheduledTime || 'Today (IST)')}</div>
+            <td style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:20px 26px;border-bottom:1px solid rgba(197,160,89,0.4);">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="vertical-align:middle;">
+                    <table role="presentation" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td style="padding-right:12px;vertical-align:middle;">
+                          <img src="cid:nb-logo" alt="NB" height="42" style="display:block;height:42px;width:auto;border-radius:8px;border:1px solid rgba(197,160,89,0.5);" />
+                        </td>
+                        <td style="vertical-align:middle;">
+                          <div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#facc15;">EXPRESS VISIT INVITATION · SINCE 1946</div>
+                          <h1 style="margin:3px 0 0;font-size:21px;line-height:1.25;font-weight:800;color:#ffffff;">Your Visit to ${escapeHtml(building)}</h1>
+                          <div style="font-size:12.5px;color:#cbd5e1;margin-top:2px;">Scheduled for ${escapeHtml(v.scheduledTime || 'Today (IST)')}</div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Architectural Construction Hero Banner -->
+          <tr>
+            <td style="padding:0;background:#141416;border-bottom:4px solid #c5a059;">
+              <img src="cid:nb-construction-hero" alt="NB Infra Projects" style="display:block;width:100%;max-height:165px;object-fit:cover;border:0;" />
             </td>
           </tr>
 
@@ -240,6 +277,7 @@ export async function sendVisitorCheckInWelcomeEmail(opts: {
       subject,
       text: introText,
       html,
+      attachments: nbEmailInlineAttachments(),
     });
     return { success: true };
   } catch (e: any) {
@@ -278,6 +316,7 @@ export async function sendVisitorScheduleEmail(opts: {
       subject,
       text: `${introText}\nEntry Code: ${opts.vars.entryCode || ''}\nScheduled: ${opts.vars.scheduledTime || ''}`,
       html,
+      attachments: nbEmailInlineAttachments(),
     });
     return { success: true };
   } catch (e: any) {

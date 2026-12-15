@@ -1,7 +1,14 @@
 import { Router, Request, Response } from 'express';
+import multer from 'multer';
 import { requireAuth } from '../../middleware/auth';
 import { ok, fail } from '../../utils/response';
+import { uploadService } from '../personal-education/upload.service';
 import { notificationsService } from './notifications.service';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 export const notificationsRouter = Router();
 
@@ -174,6 +181,22 @@ notificationsRouter.post('/direct-email', requireAuth, async (req: Request, res:
   } catch (e: unknown) {
     const status = (e as { status?: number })?.status === 403 ? 403 : 400;
     return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to send direct email'));
+  }
+});
+
+notificationsRouter.post('/upload-image', requireAuth, upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) return res.status(400).json(fail('Image file is required'));
+    const url = await uploadService.uploadToCloudinary(req.file, 'notifications/media');
+    return res.json(
+      ok({
+        url,
+        fileName: req.file.originalname || null,
+        mimeType: req.file.mimetype || null,
+      }),
+    );
+  } catch (e: unknown) {
+    return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to upload image'));
   }
 });
 

@@ -342,8 +342,10 @@ crmRouter.get('/leads/:id/download-docs-zip', generalCrmGuard, crmController.dow
 
 // Follow-ups
 crmRouter.get('/follow-ups', generalCrmGuard, crmController.getFollowUps);
+crmRouter.get('/follow-ups/due-reminders', generalCrmGuard, crmController.getDueFollowUpReminders);
 crmRouter.post('/follow-ups', generalCrmGuard, crmController.createFollowUp);
 crmRouter.patch('/follow-ups/:id/complete', generalCrmGuard, crmController.completeFollowUp);
+crmRouter.patch('/follow-ups/:id/snooze', generalCrmGuard, crmController.snoozeFollowUp);
 
 // Visitor Check-In Desk
 crmRouter.get('/visitor-lookup', visitorDeskGuard, crmController.visitorLookup);

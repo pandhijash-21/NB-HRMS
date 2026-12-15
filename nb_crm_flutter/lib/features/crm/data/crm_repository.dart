@@ -642,6 +642,8 @@ class CrmRepository {
     required String status,
     String? scheduledDate,
     String? scheduledTime,
+    int? remindBeforeMinutes,
+    bool includeRemindBefore = false,
     String? scheduledVisitAt,
     String? remarks,
     int? assignedToId,
@@ -654,6 +656,8 @@ class CrmRepository {
         'status': status,
         if (scheduledDate != null) 'scheduledDate': scheduledDate,
         if (scheduledTime != null) 'scheduledTime': scheduledTime,
+        if (includeRemindBefore || remindBeforeMinutes != null)
+          'remindBeforeMinutes': remindBeforeMinutes,
         if (scheduledVisitAt != null) 'scheduledVisitAt': scheduledVisitAt,
         if (remarks != null) 'remarks': remarks,
         if (assignedToId != null) 'assignedToId': assignedToId,
@@ -664,6 +668,24 @@ class CrmRepository {
     );
     notifyLeadMutated();
     return updated;
+  }
+
+  Future<List<CrmFollowUp>> getDueFollowUpReminders() async {
+    return _dio.getEnvelope<List<CrmFollowUp>>(
+      'crm/follow-ups/due-reminders',
+      parse: (raw) => (raw is List ? raw : const [])
+          .map((e) => CrmFollowUp.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+    );
+  }
+
+  Future<void> snoozeFollowUp(String id, {int minutes = 10}) async {
+    await _dio.patchEnvelope<dynamic>(
+      'crm/follow-ups/$id/snooze',
+      data: {'minutes': minutes},
+      parse: (raw) => raw,
+    );
+    notifyLeadMutated();
   }
 
   Future<Map<String, dynamic>> visitorLookup(String phone) async {

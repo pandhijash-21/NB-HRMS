@@ -305,6 +305,21 @@ async function start() {
     console.warn('CRM visit reminder worker setup notice:', err);
   }
 
+  // Follow-up reminders (5/10/15/30 min before scheduled time) — every 30 seconds
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { runFollowUpReminders } = require('./modules/crm/followUpReminder.job') as typeof import('./modules/crm/followUpReminder.job');
+    setTimeout(() => {
+      void runFollowUpReminders();
+    }, 10000);
+    setInterval(() => {
+      void runFollowUpReminders();
+    }, 30 * 1000);
+    console.log('CRM follow-up reminders started (every 30s)');
+  } catch (err) {
+    console.warn('CRM follow-up reminder worker setup notice:', err);
+  }
+
   // Birthday wish emails — every 2 minutes; sends from 10:30 AM IST once/day per employee
   try {
     const { runBirthdayEmails } = require('./modules/personal-education/birthdayEmail.job') as typeof import('./modules/personal-education/birthdayEmail.job');

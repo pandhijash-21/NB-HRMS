@@ -368,6 +368,13 @@ hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Resp
     const scheduledRaw = req.body?.scheduledDate ? String(req.body.scheduledDate) : '';
     const scheduledDate = scheduledRaw ? new Date(scheduledRaw) : new Date();
     const scheduledTime = String(req.body?.scheduledTime || '10:00');
+    const rawRemind = req.body?.remindBeforeMinutes;
+    const remindBeforeMinutes =
+      rawRemind === null || rawRemind === ''
+        ? null
+        : Number.isFinite(Number(rawRemind))
+          ? Math.max(0, Math.min(1440, Math.round(Number(rawRemind))))
+          : 10;
     const status = String(req.body?.status || 'PENDING').toUpperCase();
     if (!leadId || !remarks) {
       return res.status(400).json({ success: false, message: 'leadId and remarks are required' });
@@ -382,6 +389,8 @@ hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Resp
         leadId,
         scheduledDate: Number.isNaN(scheduledDate.getTime()) ? new Date() : scheduledDate,
         scheduledTime,
+        remindBeforeMinutes,
+        remindedAt: null,
         remarks: `${remarks} (via NB Hub by ${actorName})`,
         status: status as any,
         assignedToId: existing.assignedToId || existing.telecallerId || null,

@@ -740,6 +740,8 @@ class CrmFollowUp {
   final String scheduledTime;
   final String? remarks;
   final String status;
+  final int? remindBeforeMinutes;
+  final int? minutesUntil;
   final int? assignedToId;
   final String? assignedToName;
   final DateTime createdAt;
@@ -753,6 +755,8 @@ class CrmFollowUp {
     required this.scheduledTime,
     this.remarks,
     required this.status,
+    this.remindBeforeMinutes,
+    this.minutesUntil,
     this.assignedToId,
     this.assignedToName,
     required this.createdAt,
@@ -780,6 +784,8 @@ class CrmFollowUp {
       scheduledTime: json['scheduledTime']?.toString() ?? '10:00 AM',
       remarks: json['remarks']?.toString(),
       status: json['status']?.toString() ?? 'PENDING',
+      remindBeforeMinutes: (json['remindBeforeMinutes'] as num?)?.toInt(),
+      minutesUntil: (json['minutesUntil'] as num?)?.toInt(),
       assignedToId: (json['assignedToId'] as num?)?.toInt(),
       assignedToName: assignedName,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),

@@ -11,6 +11,7 @@ import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/domain/auth_user.dart';
 import '../../features/auth/domain/permissions.dart';
 import '../../features/auth/presentation/bloc/auth_bloc.dart';
+import '../../features/crm/presentation/widgets/follow_up_reminder_overlay.dart';
 import '../../features/collaboration/presentation/chat_inbox.dart';
 import '../../features/collaboration/presentation/notification_bell.dart';
 import '../../features/crm/data/crm_repository.dart';
@@ -1448,7 +1449,12 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
           );
           context.read<AuthBloc>().add(const AuthClearErrorRequested());
         },
-        child: child,
+        child: Stack(
+          children: [
+            child,
+            const FollowUpReminderOverlay(),
+          ],
+        ),
       ),
     ),
     );

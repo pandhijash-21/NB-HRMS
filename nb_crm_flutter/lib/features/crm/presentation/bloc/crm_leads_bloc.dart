@@ -122,6 +122,8 @@ class CrmLeadsLeadStatusUpdated extends CrmLeadsEvent {
     required this.status,
     this.scheduledDate,
     this.scheduledTime,
+    this.remindBeforeMinutes,
+    this.includeRemindBefore = false,
     this.scheduledVisitAt,
     this.remarks,
     this.assignedToId,
@@ -133,6 +135,8 @@ class CrmLeadsLeadStatusUpdated extends CrmLeadsEvent {
   final String status;
   final String? scheduledDate;
   final String? scheduledTime;
+  final int? remindBeforeMinutes;
+  final bool includeRemindBefore;
   final String? scheduledVisitAt;
   final String? remarks;
   final int? assignedToId;
@@ -1070,6 +1074,8 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
         status: event.status,
         scheduledDate: event.scheduledDate,
         scheduledTime: event.scheduledTime,
+        remindBeforeMinutes: event.remindBeforeMinutes,
+        includeRemindBefore: event.includeRemindBefore,
         scheduledVisitAt: event.scheduledVisitAt,
         remarks: event.remarks,
         assignedToId: event.assignedToId,

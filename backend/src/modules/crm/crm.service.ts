@@ -3351,6 +3351,7 @@ export const crmService = {
         rowNumber: number;
         scheduledDate: string;
         scheduledTime?: string;
+      remindBeforeMinutes?: number | null;
         remarks?: string;
         enabled?: boolean;
       }>;
@@ -4201,6 +4202,7 @@ export const crmService = {
     payload: {
       scheduledDate?: string;
       scheduledTime?: string;
+      remindBeforeMinutes?: number | null;
       scheduledVisitAt?: string | Date;
       remarks?: string;
       assignedToId?: number;
@@ -4328,6 +4330,12 @@ export const crmService = {
                   : 'Follow-up call requested by client'));
 
       const followUpAssignedId = safeAssignedId || existing.telecallerId || userContext?.employeeId || null;
+      const remindBeforeMinutes =
+        payload.remindBeforeMinutes === null
+          ? null
+          : payload.remindBeforeMinutes !== undefined && Number.isFinite(Number(payload.remindBeforeMinutes))
+            ? Math.max(0, Math.min(1440, Math.round(Number(payload.remindBeforeMinutes))))
+            : 10;
 
       if (existingPending) {
         await prisma.crmFollowUp.update({
@@ -4335,6 +4343,8 @@ export const crmService = {
           data: {
             scheduledDate: scheduledDateTime,
             scheduledTime: payload.scheduledTime,
+            remindBeforeMinutes,
+            remindedAt: null,
             remarks: payload.remarks || defaultRemark,
             assignedToId: followUpAssignedId,
             ...(userContext?.userId && { createdById: userContext.userId }),
@@ -4346,6 +4356,8 @@ export const crmService = {
             leadId,
             scheduledDate: scheduledDateTime,
             scheduledTime: payload.scheduledTime,
+            remindBeforeMinutes,
+            remindedAt: null,
             remarks: payload.remarks || defaultRemark,
             assignedToId: followUpAssignedId,
             createdById: userContext?.userId,
@@ -5287,6 +5299,12 @@ export const crmService = {
 
   async createFollowUp(dto: ScheduleFollowUpDto, createdById?: string) {
     const date = new Date(dto.scheduledDate);
+    const remindBeforeMinutes =
+      dto.remindBeforeMinutes === null
+        ? null
+        : dto.remindBeforeMinutes !== undefined && Number.isFinite(Number(dto.remindBeforeMinutes))
+          ? Math.max(0, Math.min(1440, Math.round(Number(dto.remindBeforeMinutes))))
+          : 10;
 
     // Look for existing PENDING follow-up for this lead to update (preventing duplicate active follow-ups)
     const existingFollowUp = await prisma.crmFollowUp.findFirst({
@@ -5304,6 +5322,8 @@ export const crmService = {
         data: {
           scheduledDate: date,
           scheduledTime: dto.scheduledTime,
+          remindBeforeMinutes,
+          remindedAt: null,
           remarks: dto.remarks !== undefined ? dto.remarks : existingFollowUp.remarks,
           assignedToId: dto.assignedToId !== undefined ? dto.assignedToId : existingFollowUp.assignedToId,
           ...(createdById && { createdById }),
@@ -5321,6 +5341,8 @@ export const crmService = {
           leadId: dto.leadId,
           scheduledDate: date,
           scheduledTime: dto.scheduledTime,
+          remindBeforeMinutes,
+          remindedAt: null,
           remarks: dto.remarks,
           assignedToId: dto.assignedToId,
           createdById,
@@ -5351,6 +5373,108 @@ export const crmService = {
         ...(remarks && { remarks }),
       },
     });
+  },
+
+  async snoozeFollowUp(id: string, minutes = 10) {
+    const mins = Math.max(1, Math.min(1440, Math.round(Number(minutes) || 10)));
+    const IST_OFFSET_MS = 330 * 60 * 1000;
+    const targetUtc = new Date(Date.now() + mins * 60 * 1000);
+    const ist = new Date(targetUtc.getTime() + IST_OFFSET_MS);
+    const dateOnly = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()));
+    const hh = String(ist.getUTCHours()).padStart(2, '0');
+    const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+
+    return prisma.crmFollowUp.update({
+      where: { id },
+      data: {
+        scheduledDate: dateOnly,
+        scheduledTime: `${hh}:${mm}`,
+        remindBeforeMinutes: 0,
+        remindedAt: null,
+      },
+      include: {
+        lead: true,
+        assignedTo: {
+          include: { generalInfo: { select: { fullName: true } } },
+        },
+      },
+    });
+  },
+
+  async getDueFollowUpReminders(params: { employeeId?: number | null; scope?: string; isAdmin?: boolean }) {
+    const IST_OFFSET_MS = 330 * 60 * 1000;
+    const nowMs = Date.now();
+    const lookback = new Date(nowMs - 36 * 60 * 60 * 1000);
+    const lookahead = new Date(nowMs + 36 * 60 * 60 * 1000);
+
+    const rows = await prisma.crmFollowUp.findMany({
+      where: {
+        status: 'PENDING',
+        remindBeforeMinutes: { not: null },
+        scheduledDate: { gte: lookback, lte: lookahead },
+        lead: {
+          isDeleted: false,
+          ...(params.scope ? { scope: params.scope } : {}),
+        },
+        ...(params.employeeId && !params.isAdmin
+          ? {
+              OR: [
+                { assignedToId: params.employeeId },
+                { lead: { assignedToId: params.employeeId } },
+                { lead: { telecallerId: params.employeeId } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        lead: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            status: true,
+            scope: true,
+            channelPartnerName: true,
+            leadSource: true,
+            assignedToId: true,
+          },
+        },
+      },
+      orderBy: [{ scheduledDate: 'asc' }, { scheduledTime: 'asc' }],
+      take: 30,
+    });
+
+    return rows
+      .map((fu) => {
+        const d = new Date(fu.scheduledDate);
+        const rawTime = String(fu.scheduledTime || '10:00').trim().toUpperCase();
+        const m12 = rawTime.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+        let hh = 10;
+        let mm = 0;
+        if (m12) {
+          hh = Number(m12[1]) % 12;
+          if (m12[3] === 'PM') hh += 12;
+          mm = Math.max(0, Math.min(59, Number(m12[2]) || 0));
+        } else {
+          const [hhStr, mmStr] = rawTime.split(':');
+          hh = Math.max(0, Math.min(23, Number(hhStr) || 10));
+          mm = Math.max(0, Math.min(59, Number(mmStr) || 0));
+        }
+        // scheduledDate is stored as UTC midnight for the IST calendar date
+        const scheduledUtcMs =
+          Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hh, mm, 0) - IST_OFFSET_MS;
+        const remindMin = fu.remindBeforeMinutes ?? 10;
+        const triggerAtMs = scheduledUtcMs - remindMin * 60 * 1000;
+        const minutesUntil = Math.round((scheduledUtcMs - nowMs) / 60000);
+        return {
+          ...fu,
+          scheduledAtIso: new Date(scheduledUtcMs).toISOString(),
+          triggerAtIso: new Date(triggerAtMs).toISOString(),
+          minutesUntil,
+          isDue: nowMs >= triggerAtMs && nowMs <= scheduledUtcMs + 12 * 60 * 60 * 1000,
+        };
+      })
+      .filter((fu) => fu.isDue);
   },
 
   // ---------------------------------------------------------------------------

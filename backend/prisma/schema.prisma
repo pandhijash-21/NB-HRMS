@@ -4201,11 +4201,13 @@ model CrmFollowUp {
   scheduledDate DateTime @map("scheduled_date")
   scheduledTime String   @map("scheduled_time")
   remarks       String?  @db.Text
-  status        String   @default("PENDING")
-  createdById   String?  @map("created_by_id")
-  assignedToId  Int?     @map("assigned_to_id")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  status              String    @default("PENDING")
+  remindBeforeMinutes Int?      @default(10) @map("remind_before_minutes")
+  remindedAt          DateTime? @map("reminded_at")
+  createdById         String?   @map("created_by_id")
+  assignedToId        Int?      @map("assigned_to_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   lead       CrmLead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
   assignedTo Employee? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
@@ -4213,6 +4215,7 @@ model CrmFollowUp {
   @@index([leadId])
   @@index([scheduledDate])
   @@index([status])
+  @@index([status, remindedAt])
   @@map("crm_follow_ups")
 }
 

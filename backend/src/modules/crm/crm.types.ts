@@ -123,6 +123,7 @@ export interface ScheduleFollowUpDto {
   scheduledTime: string; // HH:mm
   remarks?: string;
   assignedToId?: number | null;
+  remindBeforeMinutes?: number | null;
 }
 
 export interface UpdateCrmSettingsDto {

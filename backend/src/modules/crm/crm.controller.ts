@@ -853,6 +853,33 @@ export const crmController = {
     }
   },
 
+  async snoozeFollowUp(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const minutes = Number(req.body?.minutes ?? 10);
+      const updated = await crmService.snoozeFollowUp(id, minutes);
+      res.json(ok(updated));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to snooze follow-up'));
+    }
+  },
+
+  async getDueFollowUpReminders(req: Request, res: Response) {
+    try {
+      const authUser = (req as any).user;
+      const role = String(authUser?.role || '').toUpperCase();
+      const isAdmin = ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMIN', 'DIRECTOR'].includes(role);
+      const due = await crmService.getDueFollowUpReminders({
+        employeeId: authUser?.employeeId ?? null,
+        scope: getScope(req),
+        isAdmin,
+      });
+      res.json(ok(due));
+    } catch (err: any) {
+      res.status(500).json(fail(err.message || 'Failed to fetch due follow-up reminders'));
+    }
+  },
+
   // Settings & Telephony
   async getSettings(req: Request, res: Response) {
     try {

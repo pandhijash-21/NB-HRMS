@@ -4436,6 +4436,16 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
         ? lead.latestFollowUp!.remarks!
         : 'Client asked to call back';
     final remarksCtrl = TextEditingController(text: initialRemark);
+    int? remindBeforeMinutes = lead.latestFollowUp?.remindBeforeMinutes ?? 10;
+    const reminderOptions = <(int?, String)>[
+      (null, 'No reminder'),
+      (0, 'At time'),
+      (5, '5 min before'),
+      (10, '10 min before'),
+      (15, '15 min before'),
+      (30, '30 min before'),
+      (60, '1 hr before'),
+    ];
 
     showDialog(
       context: context,
@@ -4698,6 +4708,23 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     ),
                     const SizedBox(height: 14),
 
+                    const Text('Remind Me Before', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final opt in reminderOptions)
+                          ChoiceChip(
+                            label: Text(opt.$2, style: const TextStyle(fontSize: 11.5)),
+                            selected: remindBeforeMinutes == opt.$1,
+                            selectedColor: const Color(0xFFEA580C).withValues(alpha: 0.2),
+                            onSelected: (_) => setModalState(() => remindBeforeMinutes = opt.$1),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
                     // Remarks & Quick Note Chips
                     const Text('Call Notes / Remarks *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 6),
@@ -4759,6 +4786,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                     'FOLLOW_UP',
                     scheduledDate: dateIso,
                     scheduledTime: timeFormatted,
+                    remindBeforeMinutes: remindBeforeMinutes,
+                    includeRemindBefore: true,
                     remarks: remarkText,
                   );
 
@@ -13192,6 +13221,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
     String status, {
     String? scheduledDate,
     String? scheduledTime,
+    int? remindBeforeMinutes,
+    bool includeRemindBefore = false,
     String? scheduledVisitAt,
     String? remarks,
     int? assignedToId,
@@ -13204,6 +13235,8 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
             status: status,
             scheduledDate: scheduledDate,
             scheduledTime: scheduledTime,
+            remindBeforeMinutes: remindBeforeMinutes,
+            includeRemindBefore: includeRemindBefore,
             scheduledVisitAt: scheduledVisitAt,
             remarks: remarks,
             assignedToId: assignedToId,

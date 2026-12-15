@@ -389,6 +389,32 @@ visitorRouter.get('/workflows', async (req: Request, res: Response) => {
   }
 });
 
+// ── Config (must stay before /:id) ───────────────────────────────────────────
+
+visitorRouter.get('/config', async (req: Request, res: Response) => {
+  try {
+    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
+    const config = await visitorService.getConfig(subOrg);
+    return res.json(ok(config));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to fetch config'));
+  }
+});
+
+visitorRouter.patch(
+  '/config',
+  requireFeatureOrParent(['DESK_MANAGE', 'DESK_BUILDINGS', 'DESK_MEMBERS'], 'VISITOR_DESK', 'WRITE'),
+  async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const subOrg = (req.query.subOrganization as string | undefined) || user?.subOrganization;
+    const config = await visitorService.updateConfig(subOrg, req.body);
+    return res.json(ok(config));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to update config'));
+  }
+});
+
 visitorRouter.post('/lookup', async (req: Request, res: Response) => {
   try {
     const profile = await visitorService.lookupVisitorOrCp({
@@ -713,28 +739,4 @@ visitorRouter.patch(
   }
 });
 
-// ── Config ───────────────────────────────────────────────────────────────────
 
-visitorRouter.get('/config', async (req: Request, res: Response) => {
-  try {
-    const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
-    const config = await visitorService.getConfig(subOrg);
-    return res.json(ok(config));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to fetch config'));
-  }
-});
-
-visitorRouter.patch(
-  '/config',
-  requireFeatureOrParent(['DESK_BUILDINGS', 'DESK_MEMBERS'], 'VISITOR_DESK', 'WRITE'),
-  async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).user;
-    const subOrg = (req.query.subOrganization as string | undefined) || user?.subOrganization;
-    const config = await visitorService.updateConfig(subOrg, req.body);
-    return res.json(ok(config));
-  } catch (e: any) {
-    return res.status(400).json(fail(e.message || 'Failed to update config'));
-  }
-});

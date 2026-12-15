@@ -287,7 +287,6 @@ class NbSearchableDropdown<T> extends StatelessWidget {
               : null,
           borderRadius: BorderRadius.circular(10),
           child: InputDecorator(
-            isEmpty: !hasSelection,
             decoration: effectiveDeco.copyWith(
               errorText: fieldState.errorText,
               suffixIcon: Row(
@@ -322,28 +321,17 @@ class NbSearchableDropdown<T> extends StatelessWidget {
                 ],
               ),
             ),
-            child: hasSelection
-                ? Text(
-                    selectedText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: primaryTextColor,
-                    ),
-                  )
-                : (effectiveDeco.labelText != null &&
-                        effectiveDeco.labelText!.trim().isNotEmpty
-                    ? const SizedBox.shrink()
-                    : Text(
-                        hint ?? 'Tap to search & select...',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: hintTextColor,
-                        ),
-                      )),
+            child: Text(
+              hasSelection
+                  ? selectedText
+                  : (hint ?? 'Tap to search & select...'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                color: hasSelection ? primaryTextColor : hintTextColor,
+              ),
+            ),
           ),
         );
       },

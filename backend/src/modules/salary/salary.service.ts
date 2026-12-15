@@ -395,7 +395,7 @@ export const salaryService = {
       throw new Error('Record is already marked paid');
     }
 
-    return prisma.employeeSalaryRecord.update({
+    const updated = await prisma.employeeSalaryRecord.update({
       where: { id: recordId },
       data: {
         status: SalaryRecordStatus.PAID,
@@ -408,6 +408,26 @@ export const salaryService = {
         template: { include: { designation: true, payCommission: true } },
       },
     });
+    try {
+      const empUser = await prisma.user.findFirst({
+        where: { employeeId: record.employeeId, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      if (empUser) {
+        const { notifyUsers } = await import('../push/notifyUsers');
+        void notifyUsers({
+          userIds: [empUser.id],
+          title: 'Salary / Payslip published',
+          body: 'Your latest salary payslip has been published and is now available',
+          kind: 'salary_paid',
+          path: '/salary',
+          id: `salary-paid:${record.id}`,
+          catalogKey: 'hr_salary',
+          skipPermissionFilter: true,
+        });
+      }
+    } catch (_) {}
+    return updated;
   },
 
   /** @deprecated use markRecordPaid */

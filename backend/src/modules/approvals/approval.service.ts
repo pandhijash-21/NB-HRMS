@@ -326,10 +326,30 @@ export const approvalService = {
         throw new Error(`Unsupported change-request module: ${req.module}`);
       }
 
-      return prisma.changeRequest.update({
+      const approved = await prisma.changeRequest.update({
         where: { id: requestId },
         data: { status: 'APPROVED', reviewedBy: reviewerId, reviewedAt: new Date() },
       });
+      try {
+        const empUser = await prisma.user.findFirst({
+          where: { employeeId, isActive: true, deletedAt: null },
+          select: { id: true },
+        });
+        if (empUser) {
+          const { notifyUsers } = await import('../push/notifyUsers');
+          void notifyUsers({
+            userIds: [empUser.id],
+            title: 'Profile change approved',
+            body: `Your ${req.module} profile update request was approved`,
+            kind: 'profile',
+            path: '/profile',
+            id: `profile-req:${requestId}:APPROVED`,
+            catalogKey: 'profile_change',
+            skipPermissionFilter: true,
+          });
+        }
+      } catch (_) {}
+      return approved;
     } catch (error) {
       console.error(`[APPROVE] Failed to apply changes for request ${requestId}:`, error);
       throw error;
@@ -341,10 +361,30 @@ export const approvalService = {
     const req = await prisma.changeRequest.findUnique({ where: { id: requestId } });
     if (!req || req.status !== 'PENDING') return null;
 
-    return prisma.changeRequest.update({
+    const rejected = await prisma.changeRequest.update({
       where: { id: requestId },
       data: { status: 'REJECTED', reviewedBy: reviewerId, reviewedAt: new Date() },
     });
+    try {
+      const empUser = await prisma.user.findFirst({
+        where: { employeeId: req.employeeId, isActive: true, deletedAt: null },
+        select: { id: true },
+      });
+      if (empUser) {
+        const { notifyUsers } = await import('../push/notifyUsers');
+        void notifyUsers({
+          userIds: [empUser.id],
+          title: 'Profile change rejected',
+          body: `Your ${req.module} profile update request was rejected`,
+          kind: 'profile',
+          path: '/profile',
+          id: `profile-req:${requestId}:REJECTED`,
+          catalogKey: 'profile_change',
+          skipPermissionFilter: true,
+        });
+      }
+    } catch (_) {}
+    return rejected;
   },
 
   /** Active pending request for a module (rejected ones are not treated as blocking). */

@@ -245,6 +245,29 @@ class VisitorRepository {
     );
   }
 
+  Future<Map<String, dynamic>> publicLookupPartner({
+    required String buildingId,
+    String? phoneNumber,
+    String? visitorName,
+    String? companyName,
+    String? partnerRole,
+  }) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'visitors/public/entry/lookup',
+      data: {
+        'buildingId': buildingId,
+        if (phoneNumber != null && phoneNumber.trim().isNotEmpty) 'phoneNumber': phoneNumber.trim(),
+        if (visitorName != null && visitorName.trim().isNotEmpty) 'visitorName': visitorName.trim(),
+        if (companyName != null && companyName.trim().isNotEmpty) 'companyName': companyName.trim(),
+        if (partnerRole != null && partnerRole.trim().isNotEmpty) 'partnerRole': partnerRole.trim(),
+      },
+      parse: (raw) {
+        if (raw is Map) return Map<String, dynamic>.from(raw);
+        return <String, dynamic>{'matched': false};
+      },
+    );
+  }
+
   Future<VisitorLog> publicSelfCheckIn(Map<String, dynamic> data) async {
     return _dio.postEnvelope<VisitorLog>(
       'visitors/public/entry/check-in',

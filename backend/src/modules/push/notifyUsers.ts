@@ -144,10 +144,23 @@ export async function notifyUsers(input: NotifyUsersInput): Promise<{ recipients
         },
       );
     } catch (err: unknown) {
-      // Duplicate jobId is OK (idempotent). Redis down → skip offline push.
+      // Duplicate jobId is OK (idempotent). If Redis/BullMQ is down, dispatch inline so OS push still works.
       const msg = err instanceof Error ? err.message : String(err);
       if (!/already exists|duplicat/i.test(msg)) {
-        console.warn('[notifyUsers] push enqueue failed:', err);
+        console.warn('[notifyUsers] push enqueue failed, falling back to direct dispatch:', msg);
+        try {
+          const { dispatchPushToUsers } = await import('../../jobs/push/pushDispatch.worker');
+          await dispatchPushToUsers({
+            userIds: unique,
+            title,
+            body: osBody,
+            kind,
+            path,
+            id: input.id,
+          });
+        } catch (directErr) {
+          console.warn('[notifyUsers] direct push fallback failed:', directErr);
+        }
       }
     }
   }

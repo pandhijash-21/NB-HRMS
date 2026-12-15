@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -65,16 +67,39 @@ class _InAppNotificationHostState extends ConsumerState<InAppNotificationHost>
     });
   }
 
-  void _onTap(AppNotice notice) {
+  void _onTap(AppNotice notice, {String? overridePath}) {
     _dismiss();
     ref.read(appNotificationsProvider.notifier).markRead(notice.id);
 
-    final path = notice.path?.trim();
-    if (path != null && path.isNotEmpty) {
-      AppNavigationService.navigateTo(path);
+    final rawPath = (overridePath ?? notice.path)?.trim();
+    if (rawPath != null && rawPath.isNotEmpty) {
+      final cleanPath = _stripRichQuery(rawPath);
+      AppNavigationService.navigateTo(cleanPath.isEmpty ? '/notifications' : cleanPath);
     } else {
       AppNavigationService.navigateTo('/notifications');
     }
+  }
+
+  static String _stripRichQuery(String raw) {
+    final idx = raw.indexOf('__rich=');
+    if (idx == -1) return raw;
+    var prefix = raw.substring(0, idx);
+    if (prefix.endsWith('?') || prefix.endsWith('&')) {
+      prefix = prefix.substring(0, prefix.length - 1);
+    }
+    return prefix;
+  }
+
+  static Map<String, dynamic>? _parseRichPayload(String? path) {
+    if (path == null || !path.contains('__rich=')) return null;
+    try {
+      final uri = Uri.parse(path.startsWith('/') ? 'https://local$path' : path);
+      final raw = uri.queryParameters['__rich'];
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
   }
 
   @override
@@ -95,6 +120,12 @@ class _InAppNotificationHostState extends ConsumerState<InAppNotificationHost>
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final meta = _NotificationKindMeta.resolve(notice.kind);
+    final rich = _parseRichPayload(notice.path);
+    final displayType = rich?['displayType']?.toString() ?? 'standard';
+    final rawSlides = rich?['slides'];
+    final slides = rawSlides is List
+        ? rawSlides.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : const <Map<String, dynamic>>[];
 
     return Positioned(
       top: 0,
@@ -113,13 +144,26 @@ class _InAppNotificationHostState extends ConsumerState<InAppNotificationHost>
                   key: ValueKey(notice.id),
                   direction: DismissDirection.up,
                   onDismissed: (_) => _dismiss(),
-                  child: _NotificationBannerCard(
-                    notice: notice,
-                    meta: meta,
-                    isDark: isDark,
-                    onTap: () => _onTap(notice),
-                    onDismiss: _dismiss,
-                  ),
+                  child: (displayType == 'multi_slide' && slides.isNotEmpty)
+                      ? _MultiSlideNotificationCard(
+                          notice: notice,
+                          meta: meta,
+                          isDark: isDark,
+                          slides: slides,
+                          badge: rich?['badge']?.toString(),
+                          onNavigate: (p) => _onTap(notice, overridePath: p),
+                          onDismiss: _dismiss,
+                        )
+                      : _NotificationBannerCard(
+                          notice: notice,
+                          meta: meta,
+                          isDark: isDark,
+                          bannerImageUrl: rich?['bannerImageUrl']?.toString(),
+                          ctaLabel: rich?['ctaLabel']?.toString(),
+                          isHeroBanner: displayType == 'banner',
+                          onTap: () => _onTap(notice),
+                          onDismiss: _dismiss,
+                        ),
                 ),
               ),
             ),
@@ -137,6 +181,9 @@ class _NotificationBannerCard extends StatelessWidget {
     required this.isDark,
     required this.onTap,
     required this.onDismiss,
+    this.bannerImageUrl,
+    this.ctaLabel,
+    this.isHeroBanner = false,
   });
 
   final AppNotice notice;
@@ -144,12 +191,15 @@ class _NotificationBannerCard extends StatelessWidget {
   final bool isDark;
   final VoidCallback onTap;
   final VoidCallback onDismiss;
+  final String? bannerImageUrl;
+  final String? ctaLabel;
+  final bool isHeroBanner;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      constraints: const BoxConstraints(maxWidth: 500),
+      constraints: BoxConstraints(maxWidth: isHeroBanner ? 640 : 500),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF161B26) : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -251,6 +301,19 @@ class _NotificationBannerCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
+                if (isHeroBanner && bannerImageUrl != null && bannerImageUrl!.trim().isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      bannerImageUrl!.trim(),
+                      height: 130,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -419,6 +482,207 @@ class _NotificationKindMeta {
       label: 'NOTIFICATION',
       icon: Icons.notifications_active_rounded,
       color: Color(0xFFC5A36A), // NB Luxury Gold
+    );
+  }
+}
+
+class _MultiSlideNotificationCard extends StatefulWidget {
+  const _MultiSlideNotificationCard({
+    required this.notice,
+    required this.meta,
+    required this.isDark,
+    required this.slides,
+    required this.onNavigate,
+    required this.onDismiss,
+    this.badge,
+  });
+
+  final AppNotice notice;
+  final _NotificationKindMeta meta;
+  final bool isDark;
+  final List<Map<String, dynamic>> slides;
+  final String? badge;
+  final void Function(String? path) onNavigate;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_MultiSlideNotificationCard> createState() => _MultiSlideNotificationCardState();
+}
+
+class _MultiSlideNotificationCardState extends State<_MultiSlideNotificationCard> {
+  final PageController _pageCtrl = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slides = widget.slides;
+    final hasImage = slides.any((s) => (s['imageUrl']?.toString() ?? '').trim().isNotEmpty);
+
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxWidth: 560),
+      decoration: BoxDecoration(
+        color: widget.isDark ? const Color(0xFF161B26) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFC4A46A).withValues(alpha: 0.45),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: widget.isDark ? 0.45 : 0.16),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFC4A46A).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      (widget.badge?.trim().isNotEmpty == true ? widget.badge! : 'MULTI-SLIDE · ${slides.length}').toUpperCase(),
+                      style: const TextStyle(
+                        color: Color(0xFFC4A46A),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _index > 0
+                        ? () => _pageCtrl.previousPage(duration: const Duration(milliseconds: 240), curve: Curves.easeOut)
+                        : null,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _index < slides.length - 1
+                        ? () => _pageCtrl.nextPage(duration: const Duration(milliseconds: 240), curve: Curves.easeOut)
+                        : null,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: widget.onDismiss,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: hasImage ? 210 : 120,
+                child: PageView.builder(
+                  controller: _pageCtrl,
+                  itemCount: slides.length,
+                  onPageChanged: (i) => setState(() => _index = i),
+                  itemBuilder: (ctx, i) {
+                    final s = slides[i];
+                    final img = s['imageUrl']?.toString().trim() ?? '';
+                    final title = s['title']?.toString() ?? widget.notice.title;
+                    final body = s['body']?.toString() ?? widget.notice.body;
+                    final ctaLabel = s['ctaLabel']?.toString().trim() ?? '';
+                    final ctaPath = s['ctaPath']?.toString().trim();
+                    return InkWell(
+                      onTap: () => widget.onNavigate(ctaPath),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (img.isNotEmpty) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.network(
+                                img,
+                                height: 110,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: widget.isDark ? Colors.white : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            body,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: widget.isDark ? Colors.white70 : const Color(0xFF475569),
+                            ),
+                          ),
+                          if (ctaLabel.isNotEmpty) ...[
+                            const Spacer(),
+                            Text(
+                              '$ctaLabel →',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFC4A46A),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  slides.length,
+                  (i) => Container(
+                    width: i == _index ? 18 : 6,
+                    height: 6,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      color: i == _index
+                          ? const Color(0xFFC4A46A)
+                          : (widget.isDark ? Colors.white24 : Colors.black12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

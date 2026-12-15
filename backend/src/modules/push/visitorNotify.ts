@@ -66,3 +66,45 @@ export async function notifyVisitorHost(opts: {
     }
   }
 }
+
+/** Notify Hub Admins and assigned salesperson when a duplicate lead is created (different CP/CA/DSA). */
+export async function notifyHubAdminsDuplicateLead(opts: {
+  leadId: string;
+  customerName: string;
+  partnerName?: string | null;
+  partnerRole?: string | null;
+  assignedToEmployeeId?: number | null;
+}) {
+  try {
+    const [hubAdmins, empUserId] = await Promise.all([
+      prisma.app2HubAdmin.findMany({
+        where: { isActive: true, userId: { not: null } },
+        select: { userId: true },
+      }),
+      userIdForEmployee(opts.assignedToEmployeeId),
+    ]);
+    const userIds = [
+      ...hubAdmins.map((a) => a.userId).filter((u): u is string => Boolean(u)),
+      ...(empUserId ? [empUserId] : []),
+    ];
+    if (!userIds.length) return;
+
+    const role = opts.partnerRole || 'CP';
+    const partner = opts.partnerName?.trim() || 'another partner';
+    await notifyUsers({
+      userIds,
+      title: `Duplicate lead detected (${role})`,
+      body: `${opts.customerName} visited with ${partner} — review duplicate in Hub/CRM`,
+      kind: 'crm_duplicate',
+      path: `/crm/leads/${encodeURIComponent(opts.leadId)}`,
+      persist: true,
+      socket: true,
+      push: true,
+      id: `crm-dup:${opts.leadId}`,
+      catalogKey: 'crm_lead',
+      skipPermissionFilter: true,
+    });
+  } catch (err) {
+    console.warn('[visitorNotify] duplicate lead notify failed:', err);
+  }
+}

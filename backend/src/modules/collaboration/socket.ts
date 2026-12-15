@@ -206,6 +206,24 @@ export function emitChatNewMessage(
       };
       io.to(`user:${id}`).emit('incoming_call', callPayload);
       io.to(`user:${id}`).emit('push_notify', callPayload);
+      void import('../push/notifyUsers')
+        .then(({ notifyUsers }) =>
+          notifyUsers({
+            userIds: [id],
+            title,
+            body: preview,
+            kind: voice ? 'voice_call' : 'meet_call',
+            path,
+            senderId: message.senderId,
+            persist: true,
+            socket: false,
+            push: true,
+            id: `call:${(message as any).id || Date.now()}:${id}`,
+            catalogKey: 'meet_invite',
+            skipPermissionFilter: true,
+          }),
+        )
+        .catch(() => {});
       continue;
     }
     const tagged = mentioned.has(id);
@@ -231,6 +249,25 @@ export function emitChatNewMessage(
           senderId: message.senderId,
         },
       })
+      .catch(() => {});
+    // Also dispatch offline OS push (Web Push / ntfy / APNs)
+    void import('../push/notifyUsers')
+      .then(({ notifyUsers }) =>
+        notifyUsers({
+          userIds: [id],
+          title,
+          body: preview,
+          kind: 'chat_message',
+          path: '/chat',
+          senderId: message.senderId,
+          persist: false,
+          socket: false,
+          push: true,
+          id: `chat:${(message as any).id || Date.now()}:${id}`,
+          catalogKey: 'chat_message',
+          skipPermissionFilter: true,
+        }),
+      )
       .catch(() => {});
   }
 }

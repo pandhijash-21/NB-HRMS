@@ -2,9 +2,9 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/prisma';
 import { hubApiService } from './hub.service';
 
-const HUB_PROFILES = ['CP', 'CA', 'MEMBER'] as const;
+const HUB_PROFILES = ['CP', 'CA', 'DSA', 'MEMBER'] as const;
 export type HubAdminProfile = (typeof HUB_PROFILES)[number];
-const DEFAULT_PROFILES: HubAdminProfile[] = ['CP', 'CA', 'MEMBER'];
+const DEFAULT_PROFILES: HubAdminProfile[] = ['CP', 'CA', 'DSA', 'MEMBER'];
 
 /**
  * Parse employee codes for Hub admins (employee_general_info.employee_code).

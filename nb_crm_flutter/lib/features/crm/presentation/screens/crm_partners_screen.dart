@@ -161,13 +161,13 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   }
 
   List<String> _parseHubProfiles(dynamic raw) {
-    if (raw is! List || raw.isEmpty) return const ['CP', 'CA', 'MEMBER'];
+    if (raw is! List || raw.isEmpty) return const ['CP', 'CA', 'DSA', 'MEMBER'];
     final cleaned = raw
         .map((e) => e.toString().trim().toUpperCase())
-        .where((p) => p == 'CP' || p == 'CA' || p == 'MEMBER')
+        .where((p) => p == 'CP' || p == 'CA' || p == 'DSA' || p == 'MEMBER')
         .toSet()
         .toList();
-    return cleaned.isEmpty ? const ['CP', 'CA', 'MEMBER'] : cleaned;
+    return cleaned.isEmpty ? const ['CP', 'CA', 'DSA', 'MEMBER'] : cleaned;
   }
 
   Map<String, List<String>> _hubProfilesByCode() {
@@ -282,7 +282,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               onSelected: (v) {
                 setLocal(() {
-                  final set = selection.putIfAbsent(empCode, () => {'CP', 'CA', 'MEMBER'});
+                  final set = selection.putIfAbsent(empCode, () => {'CP', 'CA', 'DSA', 'MEMBER'});
                   if (v) {
                     set.add(profile);
                   } else if (set.length > 1) {
@@ -303,7 +303,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Assign CP / CA / MEMBER per admin. Hub only shows sections granted here.',
+                    'Assign CP / CA / DSA / MEMBER per admin. Hub only shows sections granted here.',
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.35,
@@ -365,7 +365,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                                       onChanged: (v) {
                                         setLocal(() {
                                           if (v == true) {
-                                            selection[code] = {'CP', 'CA', 'MEMBER'};
+                                            selection[code] = {'CP', 'CA', 'DSA', 'MEMBER'};
                                           } else {
                                             selection.remove(code);
                                           }
@@ -381,6 +381,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
                                           children: [
                                             profileChip(code, 'CP'),
                                             profileChip(code, 'CA'),
+                                            profileChip(code, 'DSA'),
                                             profileChip(code, 'MEMBER'),
                                           ],
                                         ),
@@ -479,7 +480,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         }
       }
     }
-    return const {'CP', 'CA', 'MEMBER'};
+    return const {'CP', 'CA', 'DSA', 'MEMBER'};
   }
 
   List<HubPartner> get _filteredPartners {
@@ -488,7 +489,7 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
       final roleUpper = p.role.toUpperCase();
       final mappedProfile = roleUpper == 'AP' ? 'CA' : roleUpper;
       if (allowed.isNotEmpty &&
-          (mappedProfile == 'CP' || mappedProfile == 'CA' || mappedProfile == 'MEMBER') &&
+          (mappedProfile == 'CP' || mappedProfile == 'CA' || mappedProfile == 'DSA' || mappedProfile == 'MEMBER') &&
           !allowed.contains(mappedProfile)) {
         return false;
       }

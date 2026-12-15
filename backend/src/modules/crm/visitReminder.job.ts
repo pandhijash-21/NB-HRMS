@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma';
 import { whatsappService } from './whatsapp.service';
+import { notifyUsers } from '../push/notifyUsers';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 /** Start sending day-of reminders from 07:00 IST */
@@ -126,6 +127,25 @@ export async function runVisitReminders() {
           where: { id: lead.id },
           data: { customFields: nextCustom },
         });
+        const empIds = [...new Set([lead.assignedToId, lead.telecallerId].filter((id): id is number => id != null))];
+        if (empIds.length) {
+          const users = await prisma.user.findMany({
+            where: { employeeId: { in: empIds }, isActive: true, deletedAt: null },
+            select: { id: true },
+          });
+          if (users.length) {
+            void notifyUsers({
+              userIds: users.map((u) => u.id),
+              title: 'Site visit reminder',
+              body: `Scheduled site visit today for ${lead.name || 'lead'} (${projectName})`,
+              kind: 'crm_visit_reminder',
+              path: `/crm/leads/${encodeURIComponent(lead.id)}`,
+              id: `visit-rem:${lead.id}:${ymd}`,
+              catalogKey: 'crm_lead',
+              skipPermissionFilter: true,
+            });
+          }
+        }
         sent++;
         console.log(
           `[Visit Reminder] Sent visit_reminder to ${lead.phone} (lead ${lead.id}, visit ${visitKey})`,

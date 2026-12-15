@@ -39,6 +39,31 @@ export async function pushRecentAlert(alert: LocationUnavailableAlert) {
   } catch (err) {
     console.warn('[tracking-alert] redis push failed', err);
   }
+  try {
+    const { prisma } = await import('../../config/prisma');
+    const admins = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        role: { name: { in: ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'HR'] } },
+      },
+      select: { id: true },
+      take: 25,
+    });
+    if (admins.length) {
+      const { notifyUsers } = await import('../push/notifyUsers');
+      void notifyUsers({
+        userIds: admins.map((a) => a.id),
+        title: 'Location unavailable',
+        body: `${alert.fullName}'s location is unavailable (${alert.reason || 'signal lost'})`,
+        kind: 'tracking_location_unavailable',
+        path: '/tracking',
+        id: `loc-unavail:${alert.id}`,
+        catalogKey: 'tracking_location_unavailable',
+        skipPermissionFilter: true,
+      });
+    }
+  } catch (_) {}
 }
 
 export async function getActiveLocationAlerts(): Promise<LocationUnavailableAlert[]> {

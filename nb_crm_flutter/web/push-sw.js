@@ -28,6 +28,8 @@ self.addEventListener('push', (event) => {
     data: { path, kind: data.kind, id: data.id },
     icon: '/icons/Icon-192.png',
     badge: '/icons/Icon-192.png',
+    tag: data.id ? `nb-push-${data.id}` : `nb-push-${data.kind || 'general'}`,
+    renotify: true,
     vibrate: [120, 60, 120],
   };
   event.waitUntil(self.registration.showNotification(title, options));

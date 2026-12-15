@@ -56,6 +56,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
   bool _loadingCps = false;
   String? _selectedNewCpId;
   bool _enableCpTransfer = false;
+  bool _reassignAssignedTo = false;
   String? _transferToCpId;
   final TextEditingController _transferRemarksController = TextEditingController();
 
@@ -79,7 +80,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
     if (_loadingCps) return;
     setState(() => _loadingCps = true);
     try {
-      final list = await context.read<CrmRepository>().getHubPartners(role: 'CP');
+      final list = await context.read<CrmRepository>().getHubPartners();
       if (mounted) {
         setState(() {
           _registeredCps = list;
@@ -1186,6 +1187,24 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
             _autoSaveDraft();
           },
         ),
+        if (exists) ...[
+          const SizedBox(height: 6),
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text(
+              'Also change Assigned To (lead owner)',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+            ),
+            subtitle: const Text(
+              'Leave unchecked to only update Handled By for this visit.',
+              style: TextStyle(fontSize: 11),
+            ),
+            value: _reassignAssignedTo,
+            onChanged: (v) => setState(() => _reassignAssignedTo = v ?? false),
+          ),
+        ],
         const SizedBox(height: 16),
 
         const Text('Reception Notes (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
@@ -1286,6 +1305,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                         'leadId': lead!['id'],
                         'phone': digits,
                         'assignedToId': _selectedSalesId,
+                        'reassignAssignedTo': _reassignAssignedTo,
                         'remarks': combinedRemarks,
                         if (_enableCpTransfer && targetCp != null) 'transferToCpId': targetCp.id,
                         if (_enableCpTransfer && targetCp != null) 'transferToCpName': targetCp.displayName,

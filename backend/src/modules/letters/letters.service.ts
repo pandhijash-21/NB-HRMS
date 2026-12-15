@@ -303,26 +303,44 @@ export const lettersService = {
       },
     });
 
-    if (!existingFinal) {
-      return prisma.employeeLetterDocument.create({
-        data: {
-          employeeId: draft.employeeId,
-          templateId: draft.templateId,
-          status: LetterDocumentStatus.FINAL,
-          contentHtml: draft.contentHtml,
-          createdBy: params.actorId,
-          updatedBy: params.actorId,
-        },
+    const saved = !existingFinal
+      ? await prisma.employeeLetterDocument.create({
+          data: {
+            employeeId: draft.employeeId,
+            templateId: draft.templateId,
+            status: LetterDocumentStatus.FINAL,
+            contentHtml: draft.contentHtml,
+            createdBy: params.actorId,
+            updatedBy: params.actorId,
+          },
+        })
+      : await prisma.employeeLetterDocument.update({
+          where: { id: existingFinal.id },
+          data: {
+            contentHtml: draft.contentHtml,
+            updatedBy: params.actorId,
+          },
+        });
+    try {
+      const empUser = await prisma.user.findFirst({
+        where: { employeeId: draft.employeeId, isActive: true, deletedAt: null },
+        select: { id: true },
       });
-    }
-
-    return prisma.employeeLetterDocument.update({
-      where: { id: existingFinal.id },
-      data: {
-        contentHtml: draft.contentHtml,
-        updatedBy: params.actorId,
-      },
-    });
+      if (empUser) {
+        const { notifyUsers } = await import('../push/notifyUsers');
+        void notifyUsers({
+          userIds: [empUser.id],
+          title: 'HR Letter issued',
+          body: `${draft.template?.name || 'Official letter'} has been issued to you`,
+          kind: 'letter_issued',
+          path: '/letters',
+          id: `letter-final:${saved.id}`,
+          catalogKey: 'hr_letter',
+          skipPermissionFilter: true,
+        });
+      }
+    } catch (_) {}
+    return saved;
   },
 };
 

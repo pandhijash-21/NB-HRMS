@@ -22,9 +22,9 @@ import {
   type VisitorTypeWorkflowConfig,
 } from './visitorWorkflows';
 
-const CP_VISITOR_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP']);
+const CP_VISITOR_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP', 'CP', 'CA', 'DSA']);
 /** Types that require company + client name on the minimal walk-in form. */
-const COMPANY_CLIENT_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP', 'DSA', 'CP']);
+const COMPANY_CLIENT_TYPES = new Set(['CHANNEL_PARTNER', 'VISITOR_CP']);
 const ENTRY_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export type ScanVia = 'PUBLIC_FORM' | 'ENTRY_CODE';
@@ -89,6 +89,8 @@ export interface CheckInVisitorInput {
   govIdType?: string;
   govIdNumber?: string;
   visitorType: string;
+  customVisitorTypeText?: string;
+  partnerRole?: string;
   purpose: string;
   meetingLocation?: string;
   hostEmployeeId: number;
@@ -112,6 +114,7 @@ export interface CheckInVisitorInput {
   expectedAt?: string;
   referredByCpId?: string;
   referredByCpName?: string;
+  referredByPartnerPhone?: string;
   crmLeadId?: string;
   cpMatchScore?: number;
   /** DESK | PUBLIC_FORM | ENTRY_CODE | QR_DESK | QR_LINK */
@@ -241,6 +244,7 @@ export const visitorService = {
     handledById?: number | null;
     hubPartnerId?: string | null;
     channelPartnerName?: string | null;
+    partnerRole?: string | null;
     crmLeadId?: string | null;
     remarks?: string | null;
     receptionistId?: string | null;
@@ -299,12 +303,93 @@ export const visitorService = {
       });
 
       const shouldAssignCpDirectly = Boolean(cpId && !existing.hubPartnerId);
-      const shouldTransferCp = Boolean(
-        params.allowsCpTransfer !== false &&
-          cpId &&
+      const isDifferentCp = Boolean(
+        cpId &&
           existing.hubPartnerId &&
           existing.hubPartnerId !== cpId,
       );
+
+      // Plan rule: if customer comes with a DIFFERENT CP/CA/DSA, create a duplicate lead and show to Admin in Hub
+      if (isDifferentCp && cpId) {
+        const defaultCamp = await crmService.ensureDefaultCampaign('PRE_SALES');
+        const dupLead = await prisma.crmLead.create({
+          data: {
+            campaignId: defaultCamp.id,
+            phone: cleanDigits || params.customerPhone,
+            name: params.customerName.trim(),
+            status: 'SITE_VISIT_DONE',
+            scheduledVisitAt: now,
+            visitedAt: now,
+            assignedToId: emp.id,
+            leadSource: 'Channel Partner',
+            hubPartnerId: cpId,
+            channelPartnerName: cpName,
+            referenceType: params.partnerRole || 'CHANNEL_PARTNER',
+            referenceName: cpName,
+            createdById: params.receptionistId || null,
+            customFields: {
+              source: 'Channel Partner',
+              partnerRole: params.partnerRole || 'CP',
+              isDuplicate: true,
+              duplicateOfLeadId: existing.id,
+              duplicateOfLeadName: existing.name,
+              duplicateOfPhone: existing.phone,
+              duplicateOfCpId: existing.hubPartnerId,
+              duplicateOfCpName: existing.channelPartnerName || null,
+              duplicateReason: `Customer visited with different ${params.partnerRole || 'CP'} (${cpName || cpId}); existing lead belongs to ${existing.channelPartnerName || existing.hubPartnerId}`,
+              duplicateMarkedAt: now.toISOString(),
+              siteVisitCount: 1,
+              lastVisitWording: 'once',
+              lastVisitOrdinal: '1st',
+              currentlyHandledById: handledById,
+              currentlyHandledByName: handledByName,
+              remarks: checkInRemark,
+              siteVisits: [
+                {
+                  visitNumber: 1,
+                  wording: 'once',
+                  ordinal: '1st',
+                  visitedAt: now.toISOString(),
+                  salesRepId: handledById,
+                  salesRepName: handledByName,
+                  remarks: checkInRemark,
+                },
+              ],
+              ...(params.email ? { email: params.email } : {}),
+              ...(params.companyName ? { companyName: params.companyName } : {}),
+              hub_partner_id: cpId,
+              channel_partner: cpName,
+            },
+          },
+        });
+
+        await prisma.crmFollowUp.create({
+          data: {
+            leadId: dupLead.id,
+            scheduledDate: now,
+            scheduledTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+            status: 'COMPLETED',
+            remarks: `Visitor Desk check-in with different ${params.partnerRole || 'CP'} (${cpName || cpId}) [DUPLICATE DETECTED]. ${handledRemark}. Assigned to ${salesRepName}.${userRemark ? ` Notes: ${userRemark}` : ''}`,
+            assignedToId: handledById,
+            createdById: params.receptionistId || null,
+          },
+        });
+
+        try {
+          emitErpUpdate('crm', 'leads', 'duplicate-detected');
+        } catch (_) {}
+        try {
+          const { notifyHubAdminsDuplicateLead } = require('../push/visitorNotify') as typeof import('../push/visitorNotify');
+          void notifyHubAdminsDuplicateLead({
+            leadId: dupLead.id,
+            customerName: params.customerName.trim(),
+            partnerName: cpName,
+            partnerRole: params.partnerRole,
+            assignedToEmployeeId: emp.id,
+          });
+        } catch (_) {}
+        return dupLead.id;
+      }
 
       const prevRemark = typeof custom.remarks === 'string' ? custom.remarks.trim() : '';
       const mergedLeadRemarks = prevRemark
@@ -351,25 +436,6 @@ export const visitorService = {
         },
       });
 
-      if (shouldTransferCp && cpId && params.receptionistId) {
-        const { hubAdminsService } = await import('../hub/hub-admins.service');
-        const canTransfer = await hubAdminsService.isCpAdmin({ id: params.receptionistId });
-        if (canTransfer) {
-          await crmService
-            .transferLeadToCp(
-              existing.id,
-              {
-                toCpId: cpId,
-                toCpName: cpName || undefined,
-                remarks: params.remarks?.trim() || 'Customer visited with registered Channel Partner at Visitor Desk',
-                source: 'FRONT_DESK',
-              },
-              { userId: params.receptionistId },
-            )
-            .catch(() => {});
-        }
-      }
-
       try {
         emitErpUpdate('crm', 'leads', 'visitor-checkin');
       } catch (_) {}
@@ -389,11 +455,12 @@ export const visitorService = {
         leadSource,
         hubPartnerId: cpId,
         channelPartnerName: cpName,
-        referenceType: cpId ? 'CHANNEL_PARTNER' : null,
+        referenceType: params.partnerRole || (cpId ? 'CHANNEL_PARTNER' : null),
         referenceName: cpName,
         createdById: params.receptionistId || null,
         customFields: {
           source: leadSource,
+          ...(params.partnerRole ? { partnerRole: params.partnerRole } : {}),
           siteVisitCount: 1,
           lastVisitWording: 'once',
           lastVisitOrdinal: '1st',
@@ -448,6 +515,8 @@ export const visitorService = {
     email?: string | null;
     companyName?: string | null;
     cpName: string;
+    partnerRole?: string | null;
+    referredByPartnerPhone?: string | null;
     assignedToId: number;
     handledById?: number | null;
     remarks?: string | null;
@@ -506,11 +575,13 @@ export const visitorService = {
         leadSource: 'Visitor CP',
         hubPartnerId: null,
         channelPartnerName: params.cpName,
-        referenceType: 'VISITOR_CP',
+        referenceType: params.partnerRole || 'VISITOR_CP',
         referenceName: params.cpName,
         createdById: params.receptionistId || null,
         customFields: {
           source: 'Visitor CP',
+          partnerRole: params.partnerRole || 'CP',
+          ...(params.referredByPartnerPhone ? { referredByPartnerPhone: params.referredByPartnerPhone } : {}),
           isVisitorCpLead: true,
           isDuplicate,
           ...(duplicateOf
@@ -560,6 +631,18 @@ export const visitorService = {
     try {
       emitErpUpdate('crm', 'leads', 'visitor-checkin');
     } catch (_) {}
+    if (isDuplicate) {
+      try {
+        const { notifyHubAdminsDuplicateLead } = require('../push/visitorNotify') as typeof import('../push/visitorNotify');
+        void notifyHubAdminsDuplicateLead({
+          leadId: newLead.id,
+          customerName: params.customerName.trim(),
+          partnerName: params.cpName,
+          partnerRole: params.partnerRole,
+          assignedToEmployeeId: emp.id,
+        });
+      } catch (_) {}
+    }
     return newLead.id;
   },
 
@@ -617,6 +700,13 @@ export const visitorService = {
     const assignedToId = needsAssigned ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
     const handledById = needsAssigned ? (input.currentlyHandledById ?? assignedToId ?? effectiveHostId) : null;
 
+    const partnerRole = (input.partnerRole?.trim().toUpperCase() ||
+      wf.partnerRole ||
+      (isCp || isCpCustomer ? 'CP' : null)) as 'CP' | 'CA' | 'DSA' | null;
+    const referredByPartnerPhone = input.referredByPartnerPhone
+      ? normalizeIndianMobile(input.referredByPartnerPhone) || input.referredByPartnerPhone.trim()
+      : null;
+
     let resolvedHubPartnerId = input.hubPartnerId?.trim() || null;
     let resolvedCpName = input.companyName?.trim() || input.visitorName.trim();
     let isNewCp = Boolean(input.isNewCp) || wf.isUnregisteredCp || visitorType === 'VISITOR_CP';
@@ -627,6 +717,7 @@ export const visitorService = {
         email: input.email,
         visitorName: input.visitorName,
         companyName: input.companyName,
+        partnerRole: partnerRole || undefined,
       });
       if (existingCp) {
         resolvedHubPartnerId = existingCp.id;
@@ -639,11 +730,15 @@ export const visitorService = {
       isNewCp = false;
     }
 
+    if (isCp && isNewCp && !String(input.companyName || '').trim()) {
+      throw new Error(`Company name is required for unregistered ${partnerRole || 'CP'}`);
+    }
+
     const effectiveCustomerCpId = isCpCustomer
       ? (input.referredByCpId?.trim() || null)
       : (isCp && !isNewCp ? resolvedHubPartnerId : null);
     const effectiveCustomerCpName = isCpCustomer
-      ? (input.referredByCpName?.trim() || null)
+      ? (input.referredByCpName?.trim() || input.companyName?.trim() || null)
       : (isCp && !isNewCp ? resolvedCpName : null);
 
     let linkedCrmLeadId = input.crmLeadId?.trim() || null;
@@ -659,7 +754,7 @@ export const visitorService = {
       const leadCustomerName =
         wf.workflowMode === 'REGISTERED_CP'
           ? String(input.clientName || '').trim()
-          : input.visitorName.trim();
+          : (String(input.clientName || '').trim() || input.visitorName.trim());
       const leadCustomerPhone =
         wf.workflowMode === 'REGISTERED_CP'
           ? (normalizeIndianMobile(input.clientPhone) || phone)
@@ -675,21 +770,33 @@ export const visitorService = {
           handledById: handledById ?? leadAssigneeId,
           hubPartnerId: wf.syncsLeadToHub ? effectiveCustomerCpId : null,
           channelPartnerName: wf.syncsLeadToHub ? effectiveCustomerCpName : null,
+          partnerRole,
           crmLeadId: linkedCrmLeadId,
           remarks: input.remarks,
           receptionistId,
           allowsCpTransfer: wf.allowsCpTransfer,
         });
       }
-    } else if (checkInNow && isCp && isNewCp && Boolean(input.clientName?.trim())) {
+    } else if (
+      checkInNow &&
+      ((isCp && isNewCp && Boolean(input.clientName?.trim())) ||
+        (isCpCustomer && !effectiveCustomerCpId && Boolean(effectiveCustomerCpName || referredByPartnerPhone)))
+    ) {
       const leadAssigneeId = assignedToId ?? handledById ?? effectiveHostId;
-      const customerPhone = normalizeIndianMobile(input.clientPhone) || phone;
+      const customerName = isCpCustomer
+        ? (String(input.clientName || '').trim() || input.visitorName.trim())
+        : String(input.clientName || '').trim();
+      const customerPhone = isCpCustomer
+        ? phone
+        : (normalizeIndianMobile(input.clientPhone) || phone);
       linkedCrmLeadId = await this.createVisitorCpLeadWithDuplicateCheck({
-        customerName: String(input.clientName || '').trim(),
+        customerName,
         customerPhone,
         email: input.email,
         companyName: input.companyName,
-        cpName: resolvedCpName,
+        cpName: effectiveCustomerCpName || resolvedCpName,
+        partnerRole,
+        referredByPartnerPhone,
         assignedToId: leadAssigneeId,
         handledById: handledById ?? leadAssigneeId,
         remarks: input.remarks,
@@ -712,7 +819,8 @@ export const visitorService = {
         memberNames: normalizeMemberNames(input.memberNames),
         expectedAt: expectedAt,
         referredByCpId: isCpCustomer ? (input.referredByCpId?.trim() || null) : null,
-        referredByCpName: isCpCustomer ? (input.referredByCpName?.trim() || null) : null,
+        referredByCpName: isCpCustomer ? (effectiveCustomerCpName || null) : null,
+        referredByPartnerPhone: isCpCustomer ? referredByPartnerPhone : null,
         crmLeadId: linkedCrmLeadId,
         cpMatchScore: isCpCustomer && Number.isFinite(Number(input.cpMatchScore))
           ? Math.round(Number(input.cpMatchScore))
@@ -728,6 +836,8 @@ export const visitorService = {
         govIdType: input.govIdType || null,
         govIdNumber: input.govIdNumber?.trim() || null,
         visitorType,
+        customVisitorTypeText: input.customVisitorTypeText?.trim() || null,
+        partnerRole,
         purpose: input.purpose.trim(),
         meetingLocation: input.meetingLocation?.trim() || null,
         hostEmployeeId: effectiveHostId,
@@ -1049,13 +1159,20 @@ export const visitorService = {
     email?: string;
     visitorName?: string;
     companyName?: string;
+    partnerRole?: string;
   }) {
+    const roleFilter = input.partnerRole ? input.partnerRole.trim().toUpperCase() : null;
     const phone10 = last10(input.phoneNumber);
     if (phone10.length >= 10) {
       const byPhone = await hubApiService.lookupChannelPartnerByPhone(phone10).catch(() => null);
-      if (byPhone) return byPhone;
+      if (byPhone && (!roleFilter || String((byPhone as any).role || 'CP').toUpperCase() === roleFilter)) {
+        return byPhone;
+      }
     }
-    const partners = await hubApiService.listChannelPartners().catch(() => []);
+    const allPartners = await hubApiService.listChannelPartners().catch(() => []);
+    const partners = roleFilter
+      ? allPartners.filter((p) => String((p as any).role || 'CP').toUpperCase() === roleFilter)
+      : allPartners;
     if (!partners.length) return null;
 
     const email = (input.email || '').trim().toLowerCase();
@@ -1675,6 +1792,9 @@ export const visitorService = {
       update: patch,
     });
     const visitorWorkflows = await this.getVisitorWorkflows(subOrganization);
+    try {
+      emitErpUpdate('visitors', 'workflows', 'updated');
+    } catch (_) {}
     return { ...saved, visitorWorkflows };
   },
 
@@ -1700,7 +1820,15 @@ export const visitorService = {
       code: w.code,
       label: w.label,
       requiresCompanyClient: w.requiresCompanyClient,
+      requiresAssignedStaff: w.requiresAssignedStaff,
+      showHubCpPicker: w.showHubCpPicker,
+      showReferringCpPicker: w.showReferringCpPicker,
+      isUnregisteredCp: w.isUnregisteredCp,
+      autoDetectPartner: w.autoDetectPartner,
+      requiresCustomText: w.requiresCustomText,
+      partnerRole: w.partnerRole ?? null,
       workflowMode: w.workflowMode,
+      showInPublicForm: w.showInPublicForm,
     }));
 
     // Dynamic visitor purposes from reception-managed system_lookups (same source as desk).
@@ -1739,6 +1867,7 @@ export const visitorService = {
       const cps = await hubApiService.listChannelPartners();
       channelPartners = (Array.isArray(cps) ? cps : []).map((cp: any) => ({
         id: String(cp.id),
+        role: String(cp.role || 'CP').toUpperCase(),
         company_or_firm_name: cp.company_or_firm_name ?? cp.companyOrFirmName ?? null,
         contact_person_name: cp.contact_person_name ?? cp.contactPersonName ?? null,
         username: cp.username ?? null,
@@ -1828,6 +1957,49 @@ export const visitorService = {
     }));
   },
 
+  async publicLookupPartner(
+    input: {
+      buildingId: string;
+      phoneNumber?: string;
+      visitorName?: string;
+      companyName?: string;
+      partnerRole?: string;
+    },
+    rateKey: string,
+  ) {
+    const buildingId = String(input.buildingId || '').trim();
+    if (!buildingId) throw new VisitorScanError('buildingId is required', undefined, 400);
+    const rl = checkRateLimit(`visitor-public-lookup:${rateKey}:${buildingId}`, 30, 10 * 60 * 1000);
+    if (!rl.ok) {
+      throw new VisitorScanError(`Too many lookup attempts. Try again in ${rl.retryAfterSec}s`, undefined, 429);
+    }
+    const building = await (prisma as any).visitorBuilding.findFirst({
+      where: { id: buildingId, isActive: true },
+      select: { id: true },
+    });
+    if (!building) throw new VisitorScanError('Building not found or inactive', undefined, 404);
+
+    const matched = await this.findMatchingHubPartner({
+      phoneNumber: input.phoneNumber,
+      visitorName: input.visitorName,
+      companyName: input.companyName,
+      partnerRole: input.partnerRole,
+    });
+    if (!matched) {
+      return { matched: false, status: 'UNREGISTERED' as const };
+    }
+    return {
+      matched: true,
+      status: 'REGISTERED' as const,
+      partnerId: matched.id,
+      role: String((matched as any).role || 'CP').toUpperCase(),
+      companyName: matched.company_or_firm_name || null,
+      contactPersonName: matched.contact_person_name || null,
+      assignedToEmployeeId: matched.assigned_to_employee_id ?? null,
+      assignedToName: matched.assigned_to_name ?? null,
+    };
+  },
+
   async publicSelfCheckIn(
     input: {
       visitorName: string;
@@ -1835,12 +2007,16 @@ export const visitorService = {
       hostEmployeeId: number;
       purpose: string;
       visitorType?: string;
+      customVisitorTypeText?: string;
+      partnerRole?: string;
       companyName?: string;
       clientName?: string;
       clientPhone?: string;
       hubPartnerId?: string;
       referredByCpId?: string;
       referredByCpName?: string;
+      referredByPartnerPhone?: string;
+      remarks?: string;
       assignedToEmployeeId?: number;
       currentlyHandledById?: number;
       buildingId?: string;
@@ -1883,12 +2059,16 @@ export const visitorService = {
           hostEmployeeId: hostId,
           purpose: input.purpose,
           visitorType,
+          customVisitorTypeText: input.customVisitorTypeText,
+          partnerRole: input.partnerRole,
           companyName: input.companyName,
           clientName: input.clientName,
           clientPhone: input.clientPhone,
           hubPartnerId: input.hubPartnerId,
           referredByCpId: input.referredByCpId,
           referredByCpName: input.referredByCpName,
+          referredByPartnerPhone: input.referredByPartnerPhone,
+          remarks: input.remarks,
           assignedToEmployeeId: input.assignedToEmployeeId ?? hostId,
           currentlyHandledById: input.currentlyHandledById ?? hostId,
           buildingId: building.id,

@@ -14,6 +14,10 @@ class NtfyListener {
   static HttpClient? _client;
   static StreamSubscription<String>? _sub;
   static String? _activeKey;
+  static String? _activeBearer;
+  static Timer? _reconnectTimer;
+  static bool _manuallyStopped = false;
+  static int _reconnectAttempts = 0;
 
   static Future<void> start({
     required String sseUrl,
@@ -22,21 +26,39 @@ class NtfyListener {
     final key = sseUrl;
     if (_activeKey == key && _sub != null) return;
     await stop();
+    _manuallyStopped = false;
+    _reconnectAttempts = 0;
     _activeKey = key;
+    _activeBearer = authorizationBearer;
+    await _connect();
+  }
+
+  static Future<void> _connect() async {
+    final sseUrl = _activeKey;
+    final bearer = _activeBearer;
+    if (_manuallyStopped || sseUrl == null || bearer == null) return;
 
     try {
+      await _sub?.cancel();
+      _sub = null;
+      _client?.close(force: true);
       _client = HttpClient();
       final req = await _client!.getUrl(Uri.parse(sseUrl));
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $authorizationBearer');
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
       req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
       req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) {
         AppLogger.app.w('ntfy SSE proxy HTTP ${res.statusCode}');
-        await stop();
+        if (res.statusCode == 401 || res.statusCode == 403) {
+          await stop();
+          return;
+        }
+        _scheduleReconnect();
         return;
       }
 
+      _reconnectAttempts = 0;
       final lines = res.transform(utf8.decoder).transform(const LineSplitter());
       final buf = StringBuffer();
       _sub = lines.listen(
@@ -53,25 +75,43 @@ class NtfyListener {
         },
         onError: (Object e) {
           AppLogger.app.w('ntfy SSE error: $e');
+          _scheduleReconnect();
         },
         onDone: () {
           AppLogger.app.i('ntfy SSE closed');
+          _scheduleReconnect();
         },
         cancelOnError: false,
       );
       AppLogger.app.i('ntfy SSE subscribed via API proxy');
     } catch (e) {
       AppLogger.app.w('ntfy SSE start failed: $e');
-      await stop();
+      _scheduleReconnect();
     }
   }
 
+  static void _scheduleReconnect() {
+    if (_manuallyStopped || _activeKey == null) return;
+    _reconnectTimer?.cancel();
+    final delaySec = (3 * (1 << _reconnectAttempts.clamp(0, 3))).clamp(3, 30);
+    _reconnectAttempts++;
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () {
+      if (!_manuallyStopped) {
+        unawaited(_connect());
+      }
+    });
+  }
+
   static Future<void> stop() async {
+    _manuallyStopped = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     await _sub?.cancel();
     _sub = null;
     _client?.close(force: true);
     _client = null;
     _activeKey = null;
+    _activeBearer = null;
   }
 
   static Future<void> _handlePayload(String raw) async {

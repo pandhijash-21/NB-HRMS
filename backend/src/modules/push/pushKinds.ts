@@ -12,6 +12,10 @@ export const PUSH_MODULES = [
   'payment',
   'profile',
   'meet',
+  'chat',
+  'hr',
+  'erp',
+  'tracking',
 ] as const;
 
 export type PushModule = (typeof PUSH_MODULES)[number];
@@ -24,6 +28,7 @@ export const URGENT_PUSH_KINDS = new Set([
   'voice_call',
   'meet_call',
   'meet',
+  'chat_message',
   /** Self-test from /api/push/test — must not be suppressed by quiet hours. */
   'push_test',
 ]);
@@ -43,6 +48,10 @@ export function kindToModule(kind: string): PushModule {
   if (k === 'payment' || k === 'payment_due') return 'payment';
   if (k === 'profile') return 'profile';
   if (k === 'meet' || k === 'voice_call' || k === 'meet_call') return 'meet';
+  if (k === 'chat' || k.startsWith('chat_')) return 'chat';
+  if (k === 'salary' || k.startsWith('salary_') || k === 'payslip' || k === 'letter' || k.startsWith('letter_') || k === 'recruitment' || k.startsWith('recruitment_')) return 'hr';
+  if (k.startsWith('erp_') || k === 'boq' || k === 'work_order' || k === 'dpr' || k === 'tender') return 'erp';
+  if (k.startsWith('tracking')) return 'tracking';
   return 'announce';
 }
 
@@ -59,6 +68,10 @@ export const DEFAULT_MODULE_PREFS: Record<PushModule, boolean> = {
   payment: true,
   profile: true,
   meet: true,
+  chat: true,
+  hr: true,
+  erp: true,
+  tracking: true,
 };
 
 /** Lock-screen safe body for CRM (no phone / PII). */

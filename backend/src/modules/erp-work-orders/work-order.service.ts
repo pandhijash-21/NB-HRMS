@@ -267,10 +267,25 @@ export const workOrderService = {
   async updateApproval(id: string, approvalStatus: string, userId?: string) {
     const allowed = ['PENDING', 'APPROVED', 'REJECTED', 'NOT_APPLICABLE'];
     if (!allowed.includes(approvalStatus)) throw new Error('Invalid approval status');
-    await prisma.erpWorkOrder.update({
+    const updated = await prisma.erpWorkOrder.update({
       where: { id },
       data: { approvalStatus: approvalStatus as never, updatedBy: userId ?? null },
     });
+    try {
+      if (updated.createdBy) {
+        const { notifyUsers } = await import('../push/notifyUsers');
+        void notifyUsers({
+          userIds: [updated.createdBy],
+          title: `Work order ${approvalStatus.toLowerCase()}`,
+          body: `Work order ${updated.workOrderId || updated.id} is now ${approvalStatus}`,
+          kind: 'erp_work_order',
+          path: '/erp/work-orders',
+          id: `wo-approval:${updated.id}:${approvalStatus}`,
+          catalogKey: 'erp_project',
+          skipPermissionFilter: true,
+        });
+      }
+    } catch (_) {}
     return this.getById(id);
   },
 

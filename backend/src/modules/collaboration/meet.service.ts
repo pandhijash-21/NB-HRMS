@@ -731,6 +731,20 @@ export const meetService = {
     } catch (err) {
       console.warn('Meeting invite email failed:', err);
     }
+    try {
+      const { notifyUsers } = await import('../push/notifyUsers');
+      void notifyUsers({
+        userIds: unique,
+        title: `Meeting invite: ${meeting.title}`,
+        body: `${host?.name || 'Host'} invited you (${when})`,
+        kind: 'meet',
+        path: `/meet/r/${meeting.code}`,
+        senderId: meeting.hostUserId,
+        id: `meet-inv:${meeting.id}`,
+        catalogKey: 'meet_invite',
+        skipPermissionFilter: true,
+      });
+    } catch (_) {}
     return {
       meetingId,
       title: meeting.title,

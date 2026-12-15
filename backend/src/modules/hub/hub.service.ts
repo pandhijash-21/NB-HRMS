@@ -323,7 +323,7 @@ export class HubApiService {
               employee_code: a.employeeCode,
               profiles: Array.isArray(a.profiles) && a.profiles.length
                 ? a.profiles
-                : ['CP', 'CA', 'MEMBER'],
+                : ['CP', 'CA', 'DSA', 'MEMBER'],
             })),
             employeeCodes,
             employee_codes: employeeCodes,
@@ -656,6 +656,9 @@ export class HubApiService {
         hubPartnerId: lead.hubPartnerId,
         relationType,
         assignedToName: lead.assignedTo?.generalInfo?.fullName || null,
+        currentlyHandledById: cf.currentlyHandledById ?? null,
+        currentlyHandledByName: cf.currentlyHandledByName || null,
+        partnerRole: cf.partnerRole || lead.referenceType || null,
         telecallerName: lead.telecaller?.generalInfo?.fullName || null,
         siteVisitCount: visitCount,
         visitedAt: lead.visitedAt ? new Date(lead.visitedAt).toISOString() : null,
@@ -698,6 +701,8 @@ export class HubApiService {
         transferredFromCpName: lead.cpTransfers?.[0]?.fromCpName || null,
         isDuplicate: cf.isDuplicate === true,
         duplicateOfLeadId: cf.duplicateOfLeadId || null,
+        duplicateOfLeadName: cf.duplicateOfLeadName || null,
+        duplicateReason: cf.duplicateReason || null,
       };
     };
 

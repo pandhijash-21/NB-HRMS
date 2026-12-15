@@ -8,7 +8,8 @@ export type CrmLeadNotifyReason =
   | 'dispatch'
   | 'transfer'
   | 'manual'
-  | 're_inquiry';
+  | 're_inquiry'
+  | 'rebalance';
 
 async function resolveAdminUserIds(_scope?: string): Promise<string[]> {
   const admins = await prisma.user.findMany({
@@ -64,6 +65,8 @@ function reasonLabel(reason: CrmLeadNotifyReason): string {
       return 'Manual entry';
     case 're_inquiry':
       return 'Re-inquiry';
+    case 'rebalance':
+      return 'Smart workload rebalance';
     default:
       return 'CRM';
   }

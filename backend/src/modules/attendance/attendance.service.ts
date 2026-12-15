@@ -1763,6 +1763,15 @@ export const attendanceService = {
           // Redis unavailable
         }
       }
+      // Smart Lead Dispatch & Rebalance when a telecaller punches in
+      void import('../crm/crm.service')
+        .then(async ({ crmService }) => {
+          for (const sc of ['NB_DEVELOPER', 'NB_FINSERVE']) {
+            await crmService.dispatchWaitingQueue(sc).catch(() => {});
+            await crmService.rebalanceUnworkedLeads(sc).catch(() => {});
+          }
+        })
+        .catch(() => {});
     }
 
     return {

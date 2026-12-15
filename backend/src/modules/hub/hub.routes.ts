@@ -120,11 +120,11 @@ hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
         },
       });
     }
-    const allowed = new Set(['CP', 'CA', 'MEMBER']);
+    const allowed = new Set(['CP', 'CA', 'DSA', 'MEMBER']);
     const profiles = (row.profiles || [])
       .map((p) => String(p || '').trim().toUpperCase())
       .filter((p) => allowed.has(p));
-    const effectiveProfiles = profiles.length ? profiles : ['CP', 'CA', 'MEMBER'];
+    const effectiveProfiles = profiles.length ? profiles : ['CP', 'CA', 'DSA', 'MEMBER'];
     res.json({
       success: true,
       data: {
@@ -136,6 +136,7 @@ hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
         uiSections: {
           showCpSection: effectiveProfiles.includes('CP'),
           showCaSection: effectiveProfiles.includes('CA'),
+          showDsaSection: effectiveProfiles.includes('DSA'),
           showMemberSection: effectiveProfiles.includes('MEMBER'),
           allowedSections: effectiveProfiles,
         },
@@ -158,3 +159,40 @@ hubBridgeRouter.get('/admins', async (_req: Request, res: Response) => {
 
 /** Hub app: fetch configurable New CP tab limit (x). */
 hubBridgeRouter.get('/new-cp-limit', hubController.getNewCpLimit);
+
+/** Hub app: allow active Hub Admins to decide/update CP/CA/DSA commission rate. */
+hubBridgeRouter.patch('/partners/:id/commission', async (req: Request, res: Response) => {
+  try {
+    const partnerId = String(req.params.id || '').trim();
+    if (!partnerId) {
+      return res.status(400).json({ success: false, message: 'Partner ID is required' });
+    }
+    const employeeCode = String(
+      req.body?.employeeCode || req.body?.employee_code || req.headers['x-hub-admin-code'] || '',
+    ).trim();
+    if (employeeCode) {
+      const { prisma } = await import('../../config/prisma');
+      const adminRow = await prisma.app2HubAdmin.findFirst({
+        where: { employeeCode, isActive: true },
+      });
+      if (!adminRow) {
+        return res.status(403).json({ success: false, message: 'Only active Hub Admins can update partner commission' });
+      }
+    }
+    const rawRate = req.body?.commissionRate ?? req.body?.commission_rate;
+    const commissionRate = rawRate === null || rawRate === '' ? null : Number(rawRate);
+    if (commissionRate !== null && (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100)) {
+      return res.status(400).json({ success: false, message: 'commissionRate must be between 0 and 100' });
+    }
+    const commissionNotes =
+      req.body?.commissionNotes ?? req.body?.commission_notes ?? undefined;
+    const saved = await hubApiService.upsertPartnerAssignment({
+      hubPartnerId: partnerId,
+      commissionRate,
+      commissionNotes,
+    });
+    res.json({ success: true, data: saved });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to update partner commission' });
+  }
+});

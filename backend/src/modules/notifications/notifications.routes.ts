@@ -46,6 +46,117 @@ notificationsRouter.post('/broadcast', requireAuth, async (req: Request, res: Re
   }
 });
 
+notificationsRouter.post('/broadcast-rich', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.broadcastRich(
+      {
+        id: req.user!.id,
+        role: req.user!.role ?? req.user!.roleName,
+        companyAdminGranted: req.user!.companyAdminGranted,
+        subOrganization: req.user!.subOrganization,
+      },
+      req.body || {},
+    );
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Dynamic broadcast failed'));
+  }
+});
+
+function broadcastActor(req: Request) {
+  return {
+    id: req.user!.id,
+    role: req.user!.role ?? req.user!.roleName,
+    companyAdminGranted: req.user!.companyAdminGranted,
+    subOrganization: req.user!.subOrganization,
+  };
+}
+
+notificationsRouter.get('/audiences', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.listAudienceLists(broadcastActor(req));
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to list audiences'));
+  }
+});
+
+notificationsRouter.post('/audiences', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.createAudienceList(broadcastActor(req), req.body || {});
+    return res.status(201).json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to create audience'));
+  }
+});
+
+notificationsRouter.delete('/audiences/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.deleteAudienceList(broadcastActor(req), String(req.params.id));
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to delete audience'));
+  }
+});
+
+notificationsRouter.post('/audiences/:id/members', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const members = Array.isArray(req.body?.members) ? req.body.members : [req.body];
+    const data = await notificationsService.addAudienceMembers(
+      broadcastActor(req),
+      String(req.params.id),
+      members,
+    );
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to add members'));
+  }
+});
+
+notificationsRouter.post('/audiences/:id/import-csv', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.importCsvToAudienceList(
+      broadcastActor(req),
+      String(req.params.id),
+      String(req.body?.csvText || ''),
+    );
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'CSV import failed'));
+  }
+});
+
+notificationsRouter.delete('/audiences/:id/members/:memberId', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = await notificationsService.removeAudienceMember(
+      broadcastActor(req),
+      String(req.params.id),
+      String(req.params.memberId),
+    );
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to remove member'));
+  }
+});
+
+notificationsRouter.get('/partners-targeting', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const role = req.query.role ? String(req.query.role) : undefined;
+    const data = await notificationsService.listPartnersForTargeting(broadcastActor(req), role);
+    return res.json(ok(data));
+  } catch (e: unknown) {
+    const status = (e as { status?: number })?.status === 403 ? 403 : 400;
+    return res.status(status).json(fail(e instanceof Error ? e.message : 'Failed to load partners'));
+  }
+});
+
 notificationsRouter.post('/read-all', requireAuth, async (req: Request, res: Response) => {
   try {
     const data = await notificationsService.markAllRead(req.user!.id);

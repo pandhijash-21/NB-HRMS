@@ -55,4 +55,93 @@ class NotificationSettingsRepository {
     if (data is! List) return const [];
     return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
+
+  Future<Map<String, dynamic>> sendRichBroadcast(Map<String, dynamic> payload) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'notifications/broadcast-rich',
+      data: payload,
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listAudienceLists() async {
+    final data = await _dio.getEnvelope<Object?>(
+      'notifications/audiences',
+      parse: (raw) => raw,
+    );
+    if (data is! List) return const [];
+    return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>> createAudienceList({
+    required String name,
+    String? description,
+  }) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'notifications/audiences',
+      data: {
+        'name': name,
+        if (description != null && description.trim().isNotEmpty) 'description': description.trim(),
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<void> deleteAudienceList(String id) async {
+    await _dio.deleteEnvelope<Map<String, dynamic>>(
+      'notifications/audiences/$id',
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<Map<String, dynamic>> addAudienceMember(
+    String listId, {
+    String? name,
+    required String email,
+    String? phone,
+    String? partnerRole,
+  }) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'notifications/audiences/$listId/members',
+      data: {
+        'members': [
+          {
+            if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+            'email': email.trim(),
+            if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+            if (partnerRole != null && partnerRole.trim().isNotEmpty) 'partnerRole': partnerRole.trim(),
+            'sourceType': 'MANUAL',
+          },
+        ],
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<Map<String, dynamic>> importCsvToAudienceList(String listId, String csvText) {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'notifications/audiences/$listId/import-csv',
+      data: {'csvText': csvText},
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<void> removeAudienceMember(String listId, String memberId) async {
+    await _dio.deleteEnvelope<Map<String, dynamic>>(
+      'notifications/audiences/$listId/members/$memberId',
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listPartnersForTargeting({String? role}) async {
+    final data = await _dio.getEnvelope<Object?>(
+      'notifications/partners-targeting',
+      queryParameters: {
+        if (role != null && role.trim().isNotEmpty) 'role': role.trim(),
+      },
+      parse: (raw) => raw,
+    );
+    if (data is! List) return const [];
+    return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
 }

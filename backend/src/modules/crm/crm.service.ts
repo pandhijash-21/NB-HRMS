@@ -951,7 +951,7 @@ export const crmService = {
           const cap = await this.getTelecallerCapacity(id, campaignScope, settings);
           if (cap.availableCapacity > 0) withCapacity.push(id);
         }
-        const rrPool = withCapacity.length > 0 ? withCapacity : [];
+        const rrPool = withCapacity.length > 0 ? withCapacity : pool;
         if (rrPool.length > 0) {
           const counts = await prisma.crmLead.groupBy({
             by: ['telecallerId'],
@@ -1181,6 +1181,10 @@ export const crmService = {
         by: 'WEBHOOK',
         at: arrivedAt,
       });
+    }
+
+    if (isMultiCampaignAssignees && webhookAssignedTelecallerId) {
+      (webhookCustom as any).autoAllocated = true;
     }
 
     const lead = await prisma.crmLead.create({
@@ -5562,18 +5566,21 @@ export const crmService = {
         remarks: dto.remarks?.trim() || null,
       });
 
+      const shouldReassignOwner = Boolean((dto as any).reassignAssignedTo === true && isSuperAdmin);
       const updated = await prisma.crmLead.update({
         where: { id: dto.leadId },
         data: {
           status: 'SITE_VISIT_DONE',
           visitedAt: now,
           scheduledVisitAt: existing.scheduledVisitAt || now,
-          assignedToId: emp.id,
+          assignedToId: shouldReassignOwner ? emp.id : (existing.assignedToId ?? emp.id),
           customFields: {
             ...custom,
             siteVisitCount: currentVisitNumber,
             lastVisitWording: wording,
             lastVisitOrdinal: ordinal,
+            currentlyHandledById: emp.id,
+            currentlyHandledByName: salesRepName,
             siteVisits: previousVisits,
           },
           ...(dto.leadSource && { leadSource: dto.leadSource }),
@@ -5864,6 +5871,38 @@ export const crmService = {
         },
       });
     }
+
+    try {
+      const { notifyUsers } = await import('../push/notifyUsers');
+      const [empUsers, hubAdmins] = await Promise.all([
+        lead.assignedToId
+          ? prisma.user.findMany({
+              where: { employeeId: lead.assignedToId, isActive: true, deletedAt: null },
+              select: { id: true },
+            })
+          : Promise.resolve([]),
+        prisma.app2HubAdmin.findMany({
+          where: { isActive: true, userId: { not: null } },
+          select: { userId: true },
+        }),
+      ]);
+      const recipientIds = [
+        ...empUsers.map((u) => u.id),
+        ...hubAdmins.map((a) => a.userId).filter((u): u is string => Boolean(u)),
+      ];
+      if (recipientIds.length) {
+        void notifyUsers({
+          userIds: recipientIds,
+          title: 'Partner lead transferred',
+          body: `${lead.name || 'Lead'} transferred to ${targetCpName}`,
+          kind: 'crm_transfer',
+          path: `/crm/leads/${encodeURIComponent(lead.id)}`,
+          id: `cp-transfer:${historyEntry.id}`,
+          catalogKey: 'crm_lead',
+          skipPermissionFilter: true,
+        });
+      }
+    } catch (_) {}
 
     return {
       lead: updatedLead,
@@ -6743,6 +6782,7 @@ export const crmService = {
           });
         }
       }
+      list.sort((a, b) => a.currentWorkload - b.currentWorkload);
       candidateCache.set(key, list);
       return list;
     };
@@ -6789,10 +6829,11 @@ export const crmService = {
 
       const candidates = await buildCandidates(cacheKey, poolIds, {
         campaignScoped,
-        // Single owner ignores capacity; multi-assignee RR respects capacity (WL when full)
-        ignoreCapacity: singleCampaignOwner,
+        // Never leave leads stuck in Waiting List when at least 1 eligible telecaller is punched in;
+        // prefer under-capacity telecallers first, otherwise assign to least-loaded punched-in telecaller.
+        ignoreCapacity: true,
       });
-      if (candidates.length === 0) continue; // all at capacity → stay on WL
+      if (candidates.length === 0) continue;
 
       let startIdx = rrIndex.get(cacheKey) || 0;
       let candidateWithCapacity: Cand | null = null;
@@ -6846,8 +6887,11 @@ export const crmService = {
         customFields.campaignDedicatedAllocation = true;
         customFields.dedicatedTelecallerId = candidateWithCapacity.employeeId;
       } else if (campaignScoped) {
-        // Multi-assignee campaign: may return to WL if untouched (then re-dispatch among pool)
+        // Multi-assignee campaign: auto-allocated, eligible for smart rebalance if unworked
         customFields.campaignPoolAllocation = true;
+        customFields.autoAllocated = true;
+      } else {
+        customFields.autoAllocated = true;
       }
 
       await prisma.crmLead.update({
@@ -6885,6 +6929,230 @@ export const crmService = {
       activeTelecallersCount: allTouchedCandidates.length || globalEligibleIds.length,
       candidateDetails: allTouchedCandidates,
     };
+  },
+
+  /**
+   * Smart Rebalance: When a telecaller punches in / becomes available, redistribute
+   * ONLY auto-allocated & unworked (NOT_STARTED, no calls/follow-ups, not manually
+   * assigned/transferred) leads from higher-loaded telecallers to lower-loaded
+   * punched-in telecallers, strictly respecting `scope` and campaign assignees.
+   * Single-telecaller campaigns are never rebalanced.
+   */
+  async rebalanceUnworkedLeads(
+    scope: string = 'NB_DEVELOPER',
+    subOrganization?: string | null,
+  ): Promise<{ rebalancedCount: number }> {
+    const globalEligibleIds = await this.getEligibleTelecallers(scope, subOrganization, {
+      requirePunchIn: true,
+      requireActive: true,
+    });
+
+    const campaigns = await prisma.crmCampaign.findMany({
+      where: { scope },
+      select: { id: true, name: true, assignedTelecallerIds: true },
+    });
+
+    // Build pools: global pool (0-assignee campaigns) + each multi-assignee campaign pool
+    type PoolDef = {
+      key: string;
+      campaignIds: string[];
+      telecallerIds: number[];
+      campaignName: string | null;
+    };
+    const pools: PoolDef[] = [];
+    const globalCampaignIds: string[] = [];
+
+    for (const camp of campaigns) {
+      const assignedIds = Array.isArray((camp as any).assignedTelecallerIds)
+        ? (camp as any).assignedTelecallerIds.map(Number).filter((n: number) => !isNaN(n) && n > 0)
+        : [];
+      if (assignedIds.length === 1) {
+        // Single-telecaller campaign: all leads belong to that telecaller, never rebalance
+        continue;
+      }
+      if (assignedIds.length > 1) {
+        const active = await this.resolveActiveAssigneeIds(assignedIds);
+        const punched: number[] = [];
+        for (const id of active) {
+          if (await this.isPunchedInToday(id)) punched.push(id);
+        }
+        if (punched.length >= 2) {
+          pools.push({
+            key: `camp:${camp.id}`,
+            campaignIds: [camp.id],
+            telecallerIds: punched,
+            campaignName: camp.name,
+          });
+        }
+      } else {
+        globalCampaignIds.push(camp.id);
+      }
+    }
+
+    if (globalEligibleIds.length >= 2 && globalCampaignIds.length > 0) {
+      pools.push({
+        key: `global:${scope}`,
+        campaignIds: globalCampaignIds,
+        telecallerIds: globalEligibleIds,
+        campaignName: null,
+      });
+    }
+
+    let rebalancedCount = 0;
+
+    for (const pool of pools) {
+      const workloads = new Map<number, number>();
+      for (const empId of pool.telecallerIds) {
+        const wl = await this.getTelecallerWorkload(empId, scope);
+        workloads.set(empId, wl);
+      }
+
+      // Fetch unworked NOT_STARTED leads in this pool that are NOT assigned to sales and have NO follow-ups/calls
+      const candidateLeads = await prisma.crmLead.findMany({
+        where: {
+          scope,
+          isDeleted: false,
+          campaignId: { in: pool.campaignIds },
+          telecallerId: { in: pool.telecallerIds },
+          assignedToId: null,
+          status: CrmLeadStatus.NOT_STARTED,
+          lastCallAt: null,
+          followUps: { none: {} },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, name: true, phone: true, telecallerId: true, customFields: true, campaignId: true },
+        take: 200,
+      });
+
+      // Strict filter: ONLY auto-allocated & unworked (never manual / self-allocated / transferred / dedicated)
+      const eligibleByOwner = new Map<number, typeof candidateLeads>();
+      for (const l of candidateLeads) {
+        if (!l.telecallerId) continue;
+        const cf = (l.customFields as Record<string, any>) || {};
+        const isManualOrTransferred =
+          cf.selfAllocated === true ||
+          cf.manualAllocation === true ||
+          cf.adminAllocated === true ||
+          cf.manualReassigned === true ||
+          cf.skipUntouchedRecovery === true ||
+          cf.campaignDedicatedAllocation === true;
+        if (isManualOrTransferred) continue;
+        const arr = eligibleByOwner.get(l.telecallerId) || [];
+        arr.push(l);
+        eligibleByOwner.set(l.telecallerId, arr);
+      }
+
+      const receivedCounts = new Map<number, number>();
+      const sampleLeadByReceiver = new Map<number, { id: string; name: string | null; phone: string }>();
+
+      while (true) {
+        let minId: number | null = null;
+        let minWl = Infinity;
+        let maxId: number | null = null;
+        let maxWl = -1;
+
+        for (const empId of pool.telecallerIds) {
+          const wl = workloads.get(empId) ?? 0;
+          if (wl < minWl) {
+            minWl = wl;
+            minId = empId;
+          }
+          const ownerEligible = eligibleByOwner.get(empId);
+          if (ownerEligible && ownerEligible.length > 0 && wl > maxWl) {
+            maxWl = wl;
+            maxId = empId;
+          }
+        }
+
+        if (minId == null || maxId == null || minId === maxId || maxWl - minWl <= 1) {
+          break;
+        }
+
+        const donorQueue = eligibleByOwner.get(maxId);
+        const leadToMove = donorQueue?.shift();
+        if (!leadToMove) break;
+
+        const nowIso = new Date().toISOString();
+        const oldCf = (leadToMove.customFields as Record<string, any>) || {};
+        let nextCf: Record<string, any> = {
+          ...oldCf,
+          autoAllocated: true,
+          rebalancedFromTelecallerId: maxId,
+          rebalancedAt: nowIso,
+          allocatedAt: nowIso,
+        };
+        nextCf = appendLeadEvent(nextCf, {
+          type: 'REBALANCED',
+          summary: `Smart workload rebalance from telecaller #${maxId} to #${minId}`,
+          by: 'SYSTEM',
+          at: nowIso,
+        });
+
+        await prisma.crmLead.update({
+          where: { id: leadToMove.id },
+          data: {
+            telecallerId: minId,
+            customFields: nextCf,
+          },
+        });
+
+        workloads.set(maxId, maxWl - 1);
+        workloads.set(minId, minWl + 1);
+        rebalancedCount++;
+        receivedCounts.set(minId, (receivedCounts.get(minId) ?? 0) + 1);
+        if (!sampleLeadByReceiver.has(minId)) {
+          sampleLeadByReceiver.set(minId, {
+            id: leadToMove.id,
+            name: leadToMove.name,
+            phone: leadToMove.phone,
+          });
+        }
+      }
+
+      for (const [receiverId, count] of receivedCounts.entries()) {
+        const sample = sampleLeadByReceiver.get(receiverId);
+        if (count === 1 && sample) {
+          void notifyNewOrAllocatedLead({
+            leadId: sample.id,
+            leadName: sample.name,
+            phone: sample.phone,
+            telecallerEmployeeId: receiverId,
+            scope,
+            campaignName: pool.campaignName,
+            reason: 'rebalance',
+          });
+        } else if (count > 1) {
+          void prisma.user
+            .findFirst({
+              where: { employeeId: receiverId, isActive: true, deletedAt: null },
+              select: { id: true },
+            })
+            .then(async (u) => {
+              if (!u) return;
+              const { notifyUsers } = await import('../push/notifyUsers');
+              void notifyUsers({
+                userIds: [u.id],
+                title: `${count} new leads assigned`,
+                body: `${count} unworked leads were balanced to your queue${pool.campaignName ? ` (${pool.campaignName})` : ''}`,
+                kind: 'crm_lead',
+                path: '/crm/pre-sales',
+                id: `crm-rebalance:${receiverId}:${Date.now()}`,
+                catalogKey: 'crm_lead',
+                skipPermissionFilter: true,
+              });
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    if (rebalancedCount > 0) {
+      try {
+        emitErpUpdate('crm', 'leads', 'rebalanced');
+      } catch (_) {}
+    }
+
+    return { rebalancedCount };
   },
 
   // ---------------------------------------------------------------------------

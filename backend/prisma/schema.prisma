@@ -4478,6 +4478,39 @@ model NotificationTypeSetting {
   @@map("notification_type_settings")
 }
 
+/// Reusable saved audience list for Admin dynamic mail & notification campaigns.
+model NotificationAudienceList {
+  id              String                       @id @default(uuid())
+  name            String
+  description     String?                      @db.Text
+  subOrganization String?                      @map("sub_organization")
+  createdBy       String?                      @map("created_by")
+  createdAt       DateTime                     @default(now()) @map("created_at")
+  updatedAt       DateTime                     @updatedAt @map("updated_at")
+  members         NotificationAudienceMember[]
+
+  @@index([subOrganization])
+  @@map("notification_audience_lists")
+}
+
+/// Individual contact / email / user / partner inside a saved audience list.
+model NotificationAudienceMember {
+  id          String                   @id @default(uuid())
+  listId      String                   @map("list_id")
+  name        String?
+  email       String?
+  phone       String?
+  userId      String?                  @map("user_id")
+  partnerRole String?                  @map("partner_role") // CP, CA, DSA, MEMBER, OTHER
+  sourceType  String                   @default("MANUAL") @map("source_type") // MANUAL | CSV_UPLOAD | PARTNER | EMPLOYEE
+  createdAt   DateTime                 @default(now()) @map("created_at")
+  list        NotificationAudienceList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@unique([listId, email])
+  @@index([listId])
+  @@map("notification_audience_members")
+}
+
 /// Extra recipients for a catalog type (email addresses, user ids, or role names).
 model NotificationTypeRecipient {
   id        String   @id @default(uuid())
@@ -4543,8 +4576,10 @@ model VisitorLog {
   govIdType       String?   @map("gov_id_type")
   govIdNumber     String?   @map("gov_id_number")
   
-  visitorType     String    @default("CLIENT") @map("visitor_type")
-  purpose         String
+  visitorType           String    @default("CLIENT") @map("visitor_type")
+  customVisitorTypeText String?   @map("custom_visitor_type_text")
+  partnerRole           String?   @map("partner_role") // CP, CA, DSA
+  purpose               String
   meetingLocation String?   @map("meeting_location")
   
   hostEmployeeId  Int       @map("host_employee_id")
@@ -4578,9 +4613,10 @@ model VisitorLog {
   /// When the scheduled entry code was redeemed (single-use)
   codeUsedAt             DateTime? @map("code_used_at")
   cancelledAt            DateTime? @map("cancelled_at")
-  /// CP who brought this customer (visitor type CP_CUSTOMER)
+  /// CP / CA / DSA who brought this customer (visitor type CP_CUSTOMER / CA_CUSTOMER / DSA_CUSTOMER)
   referredByCpId         String?   @map("referred_by_cp_id")
   referredByCpName       String?   @map("referred_by_cp_name")
+  referredByPartnerPhone String?   @map("referred_by_partner_phone")
   crmLeadId              String?   @map("crm_lead_id")
   cpMatchScore           Int?      @map("cp_match_score")
   checkInVia             String?   @map("check_in_via") // DESK, QR_DESK, QR_LINK, PUBLIC_FORM, ENTRY_CODE

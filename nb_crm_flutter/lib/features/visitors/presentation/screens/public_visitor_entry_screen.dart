@@ -98,16 +98,21 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   final _companyCtrl = TextEditingController();
   final _clientCtrl = TextEditingController();
   final _clientPhoneCtrl = TextEditingController();
+  final _customOtherCtrl = TextEditingController();
+  final _partnerPhoneCtrl = TextEditingController();
+  final _remarksCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
   final _hostSearchCtrl = TextEditingController();
 
   bool _loadingMeta = true;
   bool _submitting = false;
   bool _searchingHosts = false;
+  bool _lookingUpPartner = false;
   bool _codeMode = false;
   String? _error;
   String? _success;
   String? _hostSearchError;
+  String? _detectedPartnerStatus; // 'REGISTERED' | 'UNREGISTERED' | null
   late final String _buildingId;
   String? _buildingName;
   List<Map<String, dynamic>> _hosts = const [];
@@ -115,15 +120,15 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   ChannelPartnerOption? _selectedChannelPartner;
   ChannelPartnerOption? _referredByCp;
   List<Map<String, String>> _visitorTypes = const [
-    {'code': 'CHANNEL_PARTNER', 'label': 'Channel Partner', 'requiresCompanyClient': 'true'},
-    {'code': 'VISITOR', 'label': 'Visitor', 'requiresCompanyClient': 'false'},
-    {'code': 'CLIENT', 'label': 'Client / Customer', 'requiresCompanyClient': 'false'},
-    {'code': 'CP_CUSTOMER', 'label': 'CP Customer', 'requiresCompanyClient': 'false'},
-    {'code': 'DSA', 'label': 'DSA', 'requiresCompanyClient': 'true'},
-    {'code': 'VISITOR_CP', 'label': 'Visitor CP (Unregistered)', 'requiresCompanyClient': 'true'},
-    {'code': 'VENDOR', 'label': 'Vendor / Partner', 'requiresCompanyClient': 'false'},
-    {'code': 'PERSONAL_GUEST', 'label': 'Personal Guest', 'requiresCompanyClient': 'false'},
-    {'code': 'OTHER', 'label': 'Other', 'requiresCompanyClient': 'false'},
+    {'code': 'VISITOR', 'label': 'Visitor', 'requiresCompanyClient': 'false', 'workflowMode': 'DIRECT_CLIENT'},
+    {'code': 'CP', 'label': 'CP', 'requiresCompanyClient': 'false', 'workflowMode': 'REGISTERED_CP', 'partnerRole': 'CP', 'autoDetectPartner': 'true'},
+    {'code': 'CA', 'label': 'CA', 'requiresCompanyClient': 'false', 'workflowMode': 'REGISTERED_CP', 'partnerRole': 'CA', 'autoDetectPartner': 'true'},
+    {'code': 'DSA', 'label': 'DSA', 'requiresCompanyClient': 'false', 'workflowMode': 'REGISTERED_CP', 'partnerRole': 'DSA', 'autoDetectPartner': 'true'},
+    {'code': 'CP_CUSTOMER', 'label': 'CP Customer', 'requiresCompanyClient': 'false', 'workflowMode': 'CP_CUSTOMER', 'partnerRole': 'CP'},
+    {'code': 'CA_CUSTOMER', 'label': 'CA Customer', 'requiresCompanyClient': 'false', 'workflowMode': 'CP_CUSTOMER', 'partnerRole': 'CA'},
+    {'code': 'DSA_CUSTOMER', 'label': 'DSA Customer', 'requiresCompanyClient': 'false', 'workflowMode': 'CP_CUSTOMER', 'partnerRole': 'DSA'},
+    {'code': 'DIRECT_CLIENT', 'label': 'Direct Client', 'requiresCompanyClient': 'false', 'workflowMode': 'DIRECT_CLIENT'},
+    {'code': 'OTHER', 'label': 'Other', 'requiresCompanyClient': 'false', 'workflowMode': 'VENDOR_OTHER', 'requiresCustomText': 'true'},
   ];
   List<Map<String, String>> _purposes = const [
     {'code': 'BUSINESS_MEETING', 'label': 'Business Meeting'},
@@ -135,9 +140,11 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     {'code': 'OTHER', 'label': 'Other'},
   ];
   Map<String, dynamic>? _selectedHost;
-  String _visitorType = 'CLIENT';
+  String _visitorType = 'VISITOR';
   String _purpose = 'BUSINESS_MEETING';
   Timer? _hostDebounce;
+  Timer? _partnerLookupDebounce;
+  Timer? _metaSyncTimer;
 
   VisitorRepository get _repo => context.read<VisitorRepository>();
 
@@ -149,22 +156,43 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     return null;
   }
 
+  String? get _activePartnerRole {
+    final fromMeta = _activeTypeMeta?['partnerRole']?.toUpperCase();
+    if (fromMeta == 'CP' || fromMeta == 'CA' || fromMeta == 'DSA') return fromMeta;
+    final t = _visitorType.toUpperCase();
+    if (t == 'CP' || t == 'CP_CUSTOMER' || t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP') return 'CP';
+    if (t == 'CA' || t == 'CA_CUSTOMER') return 'CA';
+    if (t == 'DSA' || t == 'DSA_CUSTOMER') return 'DSA';
+    return null;
+  }
+
+  List<ChannelPartnerOption> get _filteredPartners {
+    final role = _activePartnerRole;
+    if (role == null) return _channelPartners;
+    final matched = _channelPartners.where((p) => p.role.toUpperCase() == role).toList();
+    return matched.isNotEmpty ? matched : _channelPartners;
+  }
+
   bool get _isCpCustomerType {
     final t = _visitorType.toUpperCase();
     final mode = (_activeTypeMeta?['workflowMode'] ?? '').toUpperCase();
-    return mode == 'CP_CUSTOMER' || t == 'CP_CUSTOMER';
+    return mode == 'CP_CUSTOMER' || t == 'CP_CUSTOMER' || t == 'CA_CUSTOMER' || t == 'DSA_CUSTOMER';
   }
 
   bool get _isChannelPartner {
     final t = _visitorType.toUpperCase();
     final mode = (_activeTypeMeta?['workflowMode'] ?? '').toUpperCase();
     return mode == 'REGISTERED_CP' ||
+        mode == 'UNREGISTERED_CP' ||
         mode == 'VISITOR_CP' ||
         t == 'CHANNEL_PARTNER' ||
         t == 'VISITOR_CP' ||
         t == 'CP' ||
+        t == 'CA' ||
         t == 'DSA';
   }
+
+  bool get _isOtherType => _visitorType.toUpperCase() == 'OTHER' || _activeTypeMeta?['requiresCustomText'] == 'true';
 
   bool get _needsCompanyClient {
     final meta = _activeTypeMeta;
@@ -172,8 +200,11 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       return meta['requiresCompanyClient'].toString().toLowerCase() == 'true';
     }
     final t = _visitorType.toUpperCase();
-    return t == 'CHANNEL_PARTNER' || t == 'DSA' || t == 'CP' || t == 'VISITOR_CP';
+    return t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
   }
+
+  bool get _needsCompanyForUnregistered =>
+      _isChannelPartner && (_selectedChannelPartner == null && _detectedPartnerStatus != 'REGISTERED');
 
   bool get _hasBuildingId => _buildingId.isNotEmpty;
 
@@ -182,7 +213,15 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _buildingId = widget.buildingId.trim();
+    _phoneCtrl.addListener(_schedulePartnerAutoDetect);
+    _companyCtrl.addListener(_schedulePartnerAutoDetect);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMeta());
+    // Realtime sync: silently keep dropdowns, purposes & partner list in sync with Desk
+    _metaSyncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && _hasBuildingId && !_loadingMeta && !_submitting) {
+        _loadMeta(silent: true);
+      }
+    });
   }
 
   @override
@@ -196,11 +235,16 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hostDebounce?.cancel();
+    _partnerLookupDebounce?.cancel();
+    _metaSyncTimer?.cancel();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _companyCtrl.dispose();
     _clientCtrl.dispose();
     _clientPhoneCtrl.dispose();
+    _customOtherCtrl.dispose();
+    _partnerPhoneCtrl.dispose();
+    _remarksCtrl.dispose();
     _codeCtrl.dispose();
     _hostSearchCtrl.dispose();
     super.dispose();
@@ -221,6 +265,12 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
                 'requiresCompanyClient': item['requiresCompanyClient'].toString(),
               if (item.containsKey('workflowMode') && item['workflowMode'] != null)
                 'workflowMode': item['workflowMode'].toString(),
+              if (item.containsKey('partnerRole') && item['partnerRole'] != null)
+                'partnerRole': item['partnerRole'].toString(),
+              if (item.containsKey('autoDetectPartner'))
+                'autoDetectPartner': item['autoDetectPartner'].toString(),
+              if (item.containsKey('requiresCustomText'))
+                'requiresCustomText': item['requiresCustomText'].toString(),
             });
           }
         }
@@ -294,6 +344,59 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
     final raw = e.toString().replaceFirst('Exception: ', '').trim();
     if (raw.isEmpty || raw == 'null') return fallback;
     return raw;
+  }
+
+  void _schedulePartnerAutoDetect() {
+    if (!_isChannelPartner || !_hasBuildingId) return;
+    final phoneDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final company = _companyCtrl.text.trim();
+    if (phoneDigits.length < 10 && company.length < 3) {
+      if (_detectedPartnerStatus != null) {
+        setState(() => _detectedPartnerStatus = null);
+      }
+      return;
+    }
+    _partnerLookupDebounce?.cancel();
+    _partnerLookupDebounce = Timer(const Duration(milliseconds: 350), () async {
+      if (!mounted || !_isChannelPartner) return;
+      setState(() => _lookingUpPartner = true);
+      try {
+        final res = await _repo.publicLookupPartner(
+          buildingId: _buildingId,
+          phoneNumber: phoneDigits.length >= 10 ? phoneDigits : null,
+          visitorName: _nameCtrl.text.trim(),
+          companyName: company.isNotEmpty ? company : null,
+          partnerRole: _activePartnerRole,
+        );
+        if (!mounted) return;
+        final matched = res['matched'] == true;
+        final pid = res['partnerId']?.toString();
+        ChannelPartnerOption? found;
+        if (matched && pid != null) {
+          for (final cp in _channelPartners) {
+            if (cp.id == pid) {
+              found = cp;
+              break;
+            }
+          }
+        }
+        setState(() {
+          _lookingUpPartner = false;
+          _detectedPartnerStatus = matched ? 'REGISTERED' : 'UNREGISTERED';
+          if (found != null) {
+            _selectedChannelPartner = found;
+            if (_companyCtrl.text.trim().isEmpty && (found.companyOrFirmName ?? '').trim().isNotEmpty) {
+              _companyCtrl.text = found.companyOrFirmName!.trim();
+            }
+            if (_nameCtrl.text.trim().isEmpty && (found.contactPersonName ?? '').trim().isNotEmpty) {
+              _nameCtrl.text = found.contactPersonName!.trim();
+            }
+          }
+        });
+      } catch (_) {
+        if (mounted) setState(() => _lookingUpPartner = false);
+      }
+    });
   }
 
   void _onHostQueryChanged(String v) {
@@ -372,13 +475,17 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
       setState(() => _error = 'Please select a purpose for your visit.');
       return;
     }
+    if (_needsCompanyForUnregistered && _companyCtrl.text.trim().isEmpty) {
+      setState(() => _error = 'Company name is required for unregistered ${_activePartnerRole ?? "CP"}.');
+      return;
+    }
     if (_needsCompanyClient) {
       if (_companyCtrl.text.trim().isEmpty) {
-        setState(() => _error = 'Company name is required for CP / DSA.');
+        setState(() => _error = 'Company name is required for ${_activePartnerRole ?? "CP / DSA"}.');
         return;
       }
       if (_clientCtrl.text.trim().isEmpty) {
-        setState(() => _error = 'Client name is required for CP / DSA.');
+        setState(() => _error = 'Client name is required for ${_activePartnerRole ?? "CP / DSA"}.');
         return;
       }
     }
@@ -402,16 +509,21 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         'purpose': purpose,
         'visitorType': _visitorType,
         'buildingId': _buildingId,
-        if (_needsCompanyClient) 'companyName': _companyCtrl.text.trim(),
-        if (_needsCompanyClient) 'clientName': _clientCtrl.text.trim(),
-        if (_needsCompanyClient && _clientPhoneCtrl.text.trim().isNotEmpty)
-          'clientPhone': _clientPhoneCtrl.text.trim(),
+        if (_activePartnerRole != null) 'partnerRole': _activePartnerRole,
+        if (_isOtherType && _customOtherCtrl.text.trim().isNotEmpty)
+          'customVisitorTypeText': _customOtherCtrl.text.trim(),
+        if (_companyCtrl.text.trim().isNotEmpty) 'companyName': _companyCtrl.text.trim(),
+        if (_clientCtrl.text.trim().isNotEmpty) 'clientName': _clientCtrl.text.trim(),
+        if (_clientPhoneCtrl.text.trim().isNotEmpty) 'clientPhone': _clientPhoneCtrl.text.trim(),
         if (_isChannelPartner && _selectedChannelPartner != null)
           'hubPartnerId': _selectedChannelPartner!.id,
         if (_isCpCustomerType && _referredByCp != null) ...{
           'referredByCpId': _referredByCp!.id,
           'referredByCpName': _referredByCp!.displayName,
         },
+        if (_isCpCustomerType && _referredByCp == null && _partnerPhoneCtrl.text.trim().isNotEmpty)
+          'referredByPartnerPhone': _partnerPhoneCtrl.text.trim(),
+        if (_remarksCtrl.text.trim().isNotEmpty) 'remarks': _remarksCtrl.text.trim(),
       });
       final when = DateFormat(kVisitorFacingTimePattern).format(pass.checkInTime.toLocal());
       if (!mounted) return;
@@ -426,8 +538,12 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         _companyCtrl.clear();
         _clientCtrl.clear();
         _clientPhoneCtrl.clear();
+        _customOtherCtrl.clear();
+        _partnerPhoneCtrl.clear();
+        _remarksCtrl.clear();
         _selectedChannelPartner = null;
         _referredByCp = null;
+        _detectedPartnerStatus = null;
         _hostSearchCtrl.clear();
         _selectedHost = null;
         _hosts = const [];
@@ -618,48 +734,119 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         ],
         onChanged: (v) => setState(() {
           _visitorType = v ?? _visitorTypes.first['code']!;
-          if (!_isChannelPartner) _selectedChannelPartner = null;
+          if (!_isChannelPartner) {
+            _selectedChannelPartner = null;
+            _detectedPartnerStatus = null;
+          }
           if (!_isCpCustomerType) _referredByCp = null;
           _error = null;
         }),
         decoration: _decoration(p, 'Visitor type'),
         dropdownColor: p.card,
       ),
-      if (_isCpCustomerType && _channelPartners.isNotEmpty) ...[
+      if (_isOtherType) ...[
         const SizedBox(height: 12),
-        Text('Referring Channel Partner', style: _labelStyle(p)),
+        Text('Specify visitor type (optional)', style: _labelStyle(p)),
         const SizedBox(height: 6),
-        NbSearchableDropdown<ChannelPartnerOption>(
-          key: ValueKey('pub-ref-cp-${_referredByCp?.id ?? "none"}'),
-          items: _channelPartners,
-          value: _referredByCp,
-          hint: 'Select which Channel Partner referred you…',
-          prefixIcon: Icons.handshake_outlined,
-          dropdownColor: p.card,
-          itemLabel: (cp) => cp.displayName,
-          itemSubtitle: (cp) => cp.contactPersonName ?? '',
-          onChanged: (val) => setState(() {
-            _referredByCp = val;
-            _error = null;
-          }),
-          decoration: _decoration(p, 'Select referring Channel Partner'),
+        TextField(
+          controller: _customOtherCtrl,
+          style: TextStyle(color: p.text),
+          decoration: _decoration(p, 'Enter visitor type details'),
         ),
       ],
-      if (_isChannelPartner && _channelPartners.isNotEmpty) ...[
+      if (_isChannelPartner && (_lookingUpPartner || _detectedPartnerStatus != null)) ...[
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            if (_lookingUpPartner)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _detectedPartnerStatus == 'REGISTERED' ? p.okBg : p.chipBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Text(
+                  _detectedPartnerStatus == 'REGISTERED'
+                      ? 'Auto-detected: Registered ${_activePartnerRole ?? "CP"}'
+                      : 'Auto-detected: Unregistered ${_activePartnerRole ?? "CP"} (Company name required)',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _detectedPartnerStatus == 'REGISTERED' ? p.okFg : p.text,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+      if (_isCpCustomerType) ...[
+        if (_filteredPartners.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('Referring ${_activePartnerRole ?? "CP"} (if registered)', style: _labelStyle(p)),
+          const SizedBox(height: 6),
+          NbSearchableDropdown<ChannelPartnerOption>(
+            key: ValueKey('pub-ref-cp-${_activePartnerRole ?? "all"}-${_referredByCp?.id ?? "none"}'),
+            items: _filteredPartners,
+            value: _referredByCp,
+            hint: 'Select which ${_activePartnerRole ?? "Channel Partner"} referred you…',
+            prefixIcon: Icons.handshake_outlined,
+            dropdownColor: p.card,
+            itemLabel: (cp) => cp.displayName,
+            itemSubtitle: (cp) => cp.contactPersonName ?? '',
+            onChanged: (val) => setState(() {
+              _referredByCp = val;
+              if (val != null && _companyCtrl.text.trim().isEmpty && (val.companyOrFirmName ?? '').trim().isNotEmpty) {
+                _companyCtrl.text = val.companyOrFirmName!.trim();
+              }
+              _error = null;
+            }),
+            decoration: _decoration(p, 'Select referring ${_activePartnerRole ?? "Partner"}'),
+          ),
+        ],
+        if (_referredByCp == null) ...[
+          const SizedBox(height: 12),
+          Text('${_activePartnerRole ?? "CP"} Company / Firm (if unregistered)', style: _labelStyle(p)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _companyCtrl,
+            style: TextStyle(color: p.text),
+            decoration: _decoration(p, '${_activePartnerRole ?? "CP"} company / firm'),
+          ),
+          const SizedBox(height: 12),
+          Text('${_activePartnerRole ?? "CP"} Mobile No. (if unregistered)', style: _labelStyle(p)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _partnerPhoneCtrl,
+            keyboardType: TextInputType.phone,
+            style: TextStyle(color: p.text),
+            inputFormatters: [_IndianMobileInputFormatter()],
+            decoration: _decoration(p, '10-digit mobile of ${_activePartnerRole ?? "CP"}'),
+          ),
+        ],
+      ],
+      if (_isChannelPartner && _filteredPartners.isNotEmpty) ...[
         const SizedBox(height: 12),
-        Text('Channel Partner (if registered)', style: _labelStyle(p)),
+        Text('${_activePartnerRole ?? "Channel Partner"} (if registered)', style: _labelStyle(p)),
         const SizedBox(height: 6),
         NbSearchableDropdown<ChannelPartnerOption>(
-          key: ValueKey('pub-cp-${_selectedChannelPartner?.id ?? "none"}'),
-          items: _channelPartners,
+          key: ValueKey('pub-cp-${_activePartnerRole ?? "all"}-${_selectedChannelPartner?.id ?? "none"}'),
+          items: _filteredPartners,
           value: _selectedChannelPartner,
-          hint: 'Search existing Channel Partner (optional)…',
+          hint: 'Search existing ${_activePartnerRole ?? "Partner"} (optional)…',
           prefixIcon: Icons.handshake_outlined,
           dropdownColor: p.card,
           itemLabel: (cp) => cp.displayName,
           itemSubtitle: (cp) => cp.contactPersonName ?? '',
           onChanged: (val) => setState(() {
             _selectedChannelPartner = val;
+            _detectedPartnerStatus = val != null ? 'REGISTERED' : null;
             if (val != null) {
               if (_companyCtrl.text.trim().isEmpty && (val.companyOrFirmName ?? '').trim().isNotEmpty) {
                 _companyCtrl.text = val.companyOrFirmName!.trim();
@@ -670,7 +857,20 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
             }
             _error = null;
           }),
-          decoration: _decoration(p, 'Search existing Channel Partner'),
+          decoration: _decoration(p, 'Search existing ${_activePartnerRole ?? "Partner"}'),
+        ),
+      ],
+      if (_needsCompanyForUnregistered && !_needsCompanyClient) ...[
+        const SizedBox(height: 12),
+        Text('Company name * (required for unregistered ${_activePartnerRole ?? "CP"})', style: _labelStyle(p)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _companyCtrl,
+          style: TextStyle(color: p.text),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          decoration: _decoration(p, 'Company / firm'),
         ),
       ],
       if (_needsCompanyClient) ...[
@@ -840,6 +1040,15 @@ class _PublicVisitorEntryScreenState extends State<PublicVisitorEntryScreen> wit
         }),
         decoration: _decoration(p, 'Select purpose'),
         dropdownColor: p.card,
+      ),
+      const SizedBox(height: 12),
+      Text('Remarks (optional)', style: _labelStyle(p)),
+      const SizedBox(height: 6),
+      TextField(
+        controller: _remarksCtrl,
+        maxLines: 2,
+        style: TextStyle(color: p.text),
+        decoration: _decoration(p, 'Any additional notes or remarks'),
       ),
       const SizedBox(height: 20),
       SizedBox(

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -107,6 +108,7 @@ class PushPlatform {
       }
 
       final apiBase = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+      await prefs.setString('push_api_base_url', apiBase);
       final sseUrl = '$apiBase/push/ntfy/sse/${Uri.encodeComponent(topic)}';
       await NtfyListener.start(sseUrl: sseUrl, authorizationBearer: jwt);
       AppLogger.app.i('ntfy topic registered: $topic');
@@ -132,9 +134,53 @@ class PushPlatform {
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
-    // Catch-up runs when the app process is spun up by WorkManager.
-    // Full Dio auth may be unavailable here — best-effort local only.
-    // Foreground path uses PushService.runCatchUp after login.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final apiBase = (prefs.getString('push_api_base_url') ?? AppConfig.apiBaseUrl)
+          .replaceAll(RegExp(r'/+$'), '');
+      String? jwt;
+      try {
+        jwt = await SecureStorageService().readToken();
+      } catch (_) {}
+      jwt ??= prefs.getString('access_token');
+      if (jwt == null || jwt.isEmpty) return true;
+
+      final since = prefs.getString('push_catchup_since');
+      final uri = Uri.parse('$apiBase/push/catch-up').replace(
+        queryParameters: {
+          if (since != null && since.isNotEmpty) 'since': since,
+        },
+      );
+
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+      try {
+        final req = await client.getUrl(uri);
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $jwt');
+        req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        final res = await req.close();
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final body = await res.transform(utf8.decoder).join();
+          final decoded = jsonDecode(body);
+          final items = decoded is Map && decoded['data'] is List
+              ? decoded['data'] as List
+              : (decoded is List ? decoded : const []);
+          for (final raw in items) {
+            if (raw is Map) {
+              final title = raw['title']?.toString() ?? 'NB CRM';
+              final msg = raw['body']?.toString() ?? '';
+              final path = raw['path']?.toString();
+              await AppPushNotifier.show(title: title, body: msg, payload: path);
+            }
+          }
+          await prefs.setString(
+            'push_catchup_since',
+            DateTime.now().toUtc().toIso8601String(),
+          );
+        }
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {}
     return Future.value(true);
   });
 }

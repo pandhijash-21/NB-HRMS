@@ -519,6 +519,20 @@ export const recruitmentService = {
         include: candidateInclude,
       });
     });
+    try {
+      const { notifyUsers } = await import('../push/notifyUsers');
+      void notifyUsers({
+        userIds: [input.interviewerUserId],
+        title: 'Interview scheduled',
+        body: `Round ${nextNumber} scheduled for ${updated.fullName}`,
+        kind: 'recruitment_interview',
+        path: '/recruitment',
+        senderId: actorId,
+        id: `interview:${updated.id}:${nextNumber}`,
+        catalogKey: 'recruitment_update',
+        skipPermissionFilter: true,
+      });
+    } catch (_) {}
     return enrichCandidate(updated);
   },
 

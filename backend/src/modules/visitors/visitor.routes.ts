@@ -121,6 +121,25 @@ visitorPublicRouter.get('/entry/hosts', async (req: Request, res: Response) => {
   }
 });
 
+visitorPublicRouter.post('/entry/lookup', async (req: Request, res: Response) => {
+  try {
+    const rateKey = clientRateKey(req);
+    const result = await visitorService.publicLookupPartner(
+      {
+        buildingId: String(req.body?.buildingId || ''),
+        phoneNumber: req.body?.phoneNumber || req.body?.phone,
+        visitorName: req.body?.visitorName || req.body?.name,
+        companyName: req.body?.companyName || req.body?.company,
+        partnerRole: req.body?.partnerRole,
+      },
+      rateKey,
+    );
+    return res.json(ok(result));
+  } catch (e: any) {
+    return sendScanError(res, e);
+  }
+});
+
 visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) => {
   try {
     const rateKey = clientRateKey(req);
@@ -131,12 +150,16 @@ visitorPublicRouter.post('/entry/check-in', async (req: Request, res: Response) 
         hostEmployeeId: Number(req.body?.hostEmployeeId || req.body?.toMeetEmployeeId),
         purpose: req.body?.purpose,
         visitorType: req.body?.visitorType,
+        customVisitorTypeText: req.body?.customVisitorTypeText,
+        partnerRole: req.body?.partnerRole,
         companyName: req.body?.companyName || req.body?.company,
         clientName: req.body?.clientName || req.body?.client,
         clientPhone: req.body?.clientPhone,
         hubPartnerId: req.body?.hubPartnerId,
         referredByCpId: req.body?.referredByCpId,
         referredByCpName: req.body?.referredByCpName,
+        referredByPartnerPhone: req.body?.referredByPartnerPhone,
+        remarks: req.body?.remarks,
         assignedToEmployeeId: req.body?.assignedToEmployeeId != null ? Number(req.body.assignedToEmployeeId) : undefined,
         currentlyHandledById: req.body?.currentlyHandledById != null ? Number(req.body.currentlyHandledById) : undefined,
         buildingId: req.body?.buildingId,

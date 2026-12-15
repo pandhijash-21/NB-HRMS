@@ -96,6 +96,158 @@ function getFinserveTransporter() {
   return _finserveTransporter;
 }
 
+export interface DynamicEmailSlide {
+  title: string;
+  body: string;
+  imageUrl?: string | null;
+  ctaLabel?: string | null;
+  ctaUrl?: string | null;
+}
+
+export interface BrandedEmailShellOptions {
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  bodyHtml: string;
+  bannerImageUrl?: string | null;
+  slides?: DynamicEmailSlide[];
+  ctaLabel?: string | null;
+  ctaUrl?: string | null;
+  accentColor?: string;
+  footerNote?: string;
+}
+
+/** Luxury-branded responsive HTML email shell for NB Infra Projects LTD. */
+export function renderBrandedEmailShell(opts: BrandedEmailShellOptions): string {
+  const accent = opts.accentColor && /^#[0-9A-Fa-f]{6}$/.test(opts.accentColor)
+    ? opts.accentColor
+    : '#C4A46A';
+  const badge = opts.badge ? escapeHtml(opts.badge) : 'NB INFRA PROJECTS LTD.';
+  const bannerHtml = opts.bannerImageUrl
+    ? `<div style="margin:0 0 22px;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
+         <img src="${escapeHtml(opts.bannerImageUrl)}" alt="" style="display:block;width:100%;max-height:240px;object-fit:cover;border:0;" />
+       </div>`
+    : '';
+  const slidesHtml =
+    opts.slides && opts.slides.length
+      ? `<div style="margin:24px 0 8px;">
+           ${opts.slides
+             .map(
+               (s, idx) => `
+               <div style="background:#ffffff;border:1px solid #e2e8f0;border-left:4px solid ${accent};border-radius:10px;padding:16px;margin-bottom:12px;">
+                 ${
+                   s.imageUrl
+                     ? `<img src="${escapeHtml(s.imageUrl)}" alt="" style="display:block;width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:12px;border:0;" />`
+                     : ''
+                 }
+                 <div style="font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:${accent};margin-bottom:4px;">Highlight ${idx + 1}</div>
+                 <div style="font-size:16px;font-weight:700;color:#0f172a;margin-bottom:6px;">${escapeHtml(s.title)}</div>
+                 <div style="font-size:14px;color:#475569;line-height:1.55;">${toHtmlBlock(s.body)}</div>
+                 ${
+                   s.ctaLabel && s.ctaUrl
+                     ? `<div style="margin-top:10px;"><a href="${escapeHtml(s.ctaUrl)}" style="font-size:13px;font-weight:600;color:#1d3459;text-decoration:none;">${escapeHtml(s.ctaLabel)} &rarr;</a></div>`
+                     : ''
+                 }
+               </div>`,
+             )
+             .join('')}
+         </div>`
+      : '';
+  const ctaHtml =
+    opts.ctaLabel && opts.ctaUrl
+      ? `<div style="margin:26px 0 6px;text-align:center;">
+           <a href="${escapeHtml(opts.ctaUrl)}" style="display:inline-block;background:linear-gradient(135deg,#1A1A1C 0%,#2d2a26 100%);color:${accent};font-weight:700;font-size:14px;padding:13px 28px;border-radius:10px;text-decoration:none;border:1px solid ${accent};letter-spacing:0.4px;">
+             ${escapeHtml(opts.ctaLabel)}
+           </a>
+         </div>`
+      : '';
+
+  return `
+  <!DOCTYPE html>
+  <html>
+  <body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:28px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 12px 32px rgba(15,23,42,0.08);border:1px solid #e2e8f0;">
+            <tr>
+              <td style="background:linear-gradient(135deg,#141416 0%,#23201b 100%);padding:28px 30px;border-bottom:3px solid ${accent};">
+                <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(196,164,106,0.16);border:1px solid rgba(196,164,106,0.45);color:${accent};font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;margin-bottom:12px;">
+                  ${badge}
+                </div>
+                <h1 style="margin:0;color:#ffffff;font-size:24px;line-height:1.25;font-weight:700;">${escapeHtml(opts.title)}</h1>
+                ${
+                  opts.subtitle
+                    ? `<p style="margin:8px 0 0;color:#d6d3d1;font-size:14px;line-height:1.5;">${escapeHtml(opts.subtitle)}</p>`
+                    : ''
+                }
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px 30px;background:#f8fafc;color:#1e293b;font-size:15px;line-height:1.6;">
+                ${bannerHtml}
+                <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:22px;">
+                  ${opts.bodyHtml}
+                </div>
+                ${slidesHtml}
+                ${ctaHtml}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 30px;background:#ffffff;border-top:1px solid #e2e8f0;text-align:center;">
+                <p style="margin:0;font-size:12px;color:#64748b;">
+                  ${escapeHtml(opts.footerNote || 'NB Infra Projects LTD. · Real Estate & Financial Services')}
+                </p>
+                <p style="margin:4px 0 0;font-size:11px;color:#94a3b8;">
+                  Automated notification from NB CRM & HRMS Platform
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
+}
+
+export async function sendDynamicCampaignEmail(opts: {
+  to: string[];
+  subject: string;
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  body: string;
+  bannerImageUrl?: string | null;
+  slides?: DynamicEmailSlide[];
+  ctaLabel?: string | null;
+  ctaUrl?: string | null;
+  accentColor?: string;
+}) {
+  const t = getTransporter();
+  if (!t || opts.to.length === 0) return { sent: 0, skipped: true };
+  const unique = [...new Set(opts.to.filter(Boolean))];
+  if (unique.length === 0) return { sent: 0, skipped: true };
+  const html = renderBrandedEmailShell({
+    badge: opts.badge,
+    title: opts.title,
+    subtitle: opts.subtitle,
+    bodyHtml: `<div style="color:#1e293b;font-size:15px;line-height:1.65;">${toHtmlBlock(opts.body)}</div>`,
+    bannerImageUrl: opts.bannerImageUrl,
+    slides: opts.slides,
+    ctaLabel: opts.ctaLabel,
+    ctaUrl: opts.ctaUrl,
+    accentColor: opts.accentColor,
+  });
+  await t.sendMail({
+    from: `"NB Infra Projects LTD." <${env.SMTP_FROM ?? env.SMTP_USER}>`,
+    bcc: unique.join(', '),
+    subject: opts.subject,
+    html,
+  });
+  return { sent: unique.length, skipped: false };
+}
+
 export async function sendAccountCreatedEmail(
   to: string,
   employeeId: number,
@@ -108,14 +260,21 @@ export async function sendAccountCreatedEmail(
     from:    `"NB Infra Projects LTD." <${env.SMTP_FROM ?? env.SMTP_USER}>`,
     to,
     subject: 'Your HRMS Account Has Been Created',
-    html: `
-      <h2>Welcome to HRMS</h2>
-      <p>Your account has been created. Use the following credentials to log in:</p>
-      <p><strong>Employee ID:</strong> ${employeeId}</p>
-      <p><strong>Temporary Password:</strong> ${tempPassword}</p>
-      <p>You will be required to change your password on first login.</p>
-      <p>Login at: <a href="${env.FRONTEND_URL}">${env.FRONTEND_URL}</a></p>
-    `,
+    html: renderBrandedEmailShell({
+      badge: 'Account Onboarding',
+      title: 'Welcome to NB HRMS & CRM',
+      subtitle: 'Your employee account is ready. Use your credentials below to sign in.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Your account has been created by your administrator.</p>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin:12px 0;">
+          <p style="margin:0 0 8px;"><strong>Employee ID:</strong> ${employeeId}</p>
+          <p style="margin:0;"><strong>Temporary Password:</strong> <code style="background:#1A1A1C;color:#C4A46A;padding:3px 8px;border-radius:6px;">${escapeHtml(tempPassword)}</code></p>
+        </div>
+        <p style="margin:12px 0 0;font-size:13px;color:#64748b;">You will be required to change your password on first login.</p>
+      `,
+      ctaLabel: 'Open NB CRM Portal',
+      ctaUrl: env.FRONTEND_URL,
+    }),
   });
 }
 
@@ -131,14 +290,20 @@ export async function sendPasswordResetEmail(
     from:    `"NB Infra Projects LTD." <${env.SMTP_FROM ?? env.SMTP_USER}>`,
     to,
     subject: 'Your HRMS Password Has Been Reset',
-    html: `
-      <h2>Password Reset</h2>
-      <p>Your password has been reset by an administrator.</p>
-      <p><strong>Employee ID:</strong> ${employeeId}</p>
-      <p><strong>Temporary Password:</strong> ${tempPassword}</p>
-      <p>Please log in and change your password immediately.</p>
-      <p>Login at: <a href="${env.FRONTEND_URL}">${env.FRONTEND_URL}</a></p>
-    `,
+    html: renderBrandedEmailShell({
+      badge: 'Security Notice',
+      title: 'Password Reset',
+      subtitle: 'Your password was reset by an administrator.',
+      bodyHtml: `
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin:8px 0;">
+          <p style="margin:0 0 8px;"><strong>Employee ID:</strong> ${employeeId}</p>
+          <p style="margin:0;"><strong>Temporary Password:</strong> <code style="background:#1A1A1C;color:#C4A46A;padding:3px 8px;border-radius:6px;">${escapeHtml(tempPassword)}</code></p>
+        </div>
+        <p style="margin:12px 0 0;font-size:13px;color:#64748b;">Please log in and change your password immediately.</p>
+      `,
+      ctaLabel: 'Sign In Now',
+      ctaUrl: env.FRONTEND_URL,
+    }),
   });
 }
 

@@ -543,11 +543,14 @@ class VisitorTypeWorkflowConfig {
   final bool isActive;
   final int sortOrder;
   final String workflowMode; // DIRECT_CLIENT, REGISTERED_CP, UNREGISTERED_CP, CP_CUSTOMER, VENDOR_OTHER
+  final String? partnerRole; // CP, CA, DSA
   final bool requiresCompanyClient;
   final bool requiresAssignedStaff;
   final bool showHubCpPicker;
   final bool showReferringCpPicker;
   final bool isUnregisteredCp;
+  final bool autoDetectPartner;
+  final bool requiresCustomText;
   final bool createsLeadOnCheckIn;
   final bool syncsLeadToHub;
   final bool allowsCpTransfer;
@@ -559,11 +562,14 @@ class VisitorTypeWorkflowConfig {
     this.isActive = true,
     this.sortOrder = 0,
     this.workflowMode = 'VENDOR_OTHER',
+    this.partnerRole,
     this.requiresCompanyClient = false,
     this.requiresAssignedStaff = false,
     this.showHubCpPicker = false,
     this.showReferringCpPicker = false,
     this.isUnregisteredCp = false,
+    this.autoDetectPartner = false,
+    this.requiresCustomText = false,
     this.createsLeadOnCheckIn = false,
     this.syncsLeadToHub = false,
     this.allowsCpTransfer = false,
@@ -577,11 +583,14 @@ class VisitorTypeWorkflowConfig {
       isActive: json['isActive'] ?? true,
       sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
       workflowMode: (json['workflowMode'] ?? 'VENDOR_OTHER').toString().toUpperCase(),
+      partnerRole: json['partnerRole']?.toString(),
       requiresCompanyClient: json['requiresCompanyClient'] == true,
       requiresAssignedStaff: json['requiresAssignedStaff'] == true,
       showHubCpPicker: json['showHubCpPicker'] == true,
       showReferringCpPicker: json['showReferringCpPicker'] == true,
       isUnregisteredCp: json['isUnregisteredCp'] == true,
+      autoDetectPartner: json['autoDetectPartner'] == true,
+      requiresCustomText: json['requiresCustomText'] == true,
       createsLeadOnCheckIn: json['createsLeadOnCheckIn'] == true,
       syncsLeadToHub: json['syncsLeadToHub'] == true,
       allowsCpTransfer: json['allowsCpTransfer'] == true,

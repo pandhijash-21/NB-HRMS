@@ -243,6 +243,26 @@ export const commissionService = {
     try {
       emitErpUpdate('crm', 'commissions', 'deal-created');
     } catch (_) {}
+    try {
+      const { notifyUsers } = await import('../push/notifyUsers');
+      const hubAdmins = await prisma.app2HubAdmin.findMany({
+        where: { isActive: true, userId: { not: null } },
+        select: { userId: true },
+      });
+      const adminIds = hubAdmins.map((a) => a.userId).filter((u): u is string => Boolean(u));
+      if (adminIds.length) {
+        void notifyUsers({
+          userIds: adminIds,
+          title: 'Booking confirmed — commission pending',
+          body: `Commission approval pending for ${lead.name || 'deal'}`,
+          kind: 'crm_commission',
+          path: '/crm/partners',
+          id: `comm-created:${lead.id}`,
+          catalogKey: 'crm_lead',
+          skipPermissionFilter: true,
+        });
+      }
+    } catch (_) {}
   },
 
   async listDealCommissions(
@@ -343,6 +363,27 @@ export const commissionService = {
     try {
       emitErpUpdate('crm', 'commissions', isApprove ? 'approved' : 'rejected');
     } catch (_) {}
+    if (updated.beneficiaryType === 'SALESPERSON' && updated.employeeId != null) {
+      try {
+        const { notifyUsers } = await import('../push/notifyUsers');
+        const users = await prisma.user.findMany({
+          where: { employeeId: Number(updated.employeeId), isActive: true, deletedAt: null },
+          select: { id: true },
+        });
+        if (users.length) {
+          void notifyUsers({
+            userIds: users.map((u) => u.id),
+            title: isApprove ? 'Sales commission approved' : 'Sales commission rejected',
+            body: `Deal commission for ${updated.leadName || 'booking'} (${updated.status})`,
+            kind: 'crm_commission',
+            path: '/crm/partners',
+            id: `comm-decision:${updated.id}:${updated.status}`,
+            catalogKey: 'crm_lead',
+            skipPermissionFilter: true,
+          });
+        }
+      } catch (_) {}
+    }
 
     return {
       ...updated,

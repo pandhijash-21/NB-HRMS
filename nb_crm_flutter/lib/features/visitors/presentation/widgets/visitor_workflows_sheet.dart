@@ -69,6 +69,20 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
   late List<VisitorTypeWorkflowConfig> _items;
   bool _saving = false;
   String? _error;
+  int _tabIndex = 0; // 0 = Workflows, 1 = WhatsApp & Email
+
+  // Global WhatsApp & Email template state
+  bool _waCheckInEnabled = true;
+  bool _waScheduleEnabled = true;
+  bool _emailCheckInEnabled = true;
+  bool _emailScheduleEnabled = true;
+  final _waCheckInCtrl = TextEditingController(text: VisitorMessageTemplates.defaultWhatsappCheckIn);
+  final _waScheduleCtrl = TextEditingController(text: VisitorMessageTemplates.defaultWhatsappSchedule);
+  final _emailCheckInSubjCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailCheckInSubject);
+  final _emailCheckInBodyCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailCheckInBody);
+  final _emailScheduleSubjCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailScheduleSubject);
+  final _emailScheduleBodyCtrl = TextEditingController(text: VisitorMessageTemplates.defaultEmailScheduleBody);
+  TextEditingController? _activeTplCtrl;
 
   static const _modes = <({String value, String label, String hint})>[
     (value: 'DIRECT_CLIENT', label: 'Direct Client', hint: 'Standard walk-in client (no CP or lead sync)'),
@@ -82,6 +96,52 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
   void initState() {
     super.initState();
     _items = List<VisitorTypeWorkflowConfig>.from(widget.initialWorkflows);
+    _activeTplCtrl = _waCheckInCtrl;
+    _loadTemplates();
+  }
+
+  @override
+  void dispose() {
+    _waCheckInCtrl.dispose();
+    _waScheduleCtrl.dispose();
+    _emailCheckInSubjCtrl.dispose();
+    _emailCheckInBodyCtrl.dispose();
+    _emailScheduleSubjCtrl.dispose();
+    _emailScheduleBodyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadTemplates() async {
+    try {
+      final cfg = await widget.repo.getConfig();
+      if (!mounted) return;
+      final t = cfg.messageTemplates;
+      setState(() {
+        _waCheckInEnabled = t.whatsappCheckInEnabled;
+        _waScheduleEnabled = t.whatsappScheduleEnabled;
+        _emailCheckInEnabled = t.emailCheckInEnabled;
+        _emailScheduleEnabled = t.emailScheduleEnabled;
+        _waCheckInCtrl.text = t.whatsappCheckInTemplate;
+        _waScheduleCtrl.text = t.whatsappScheduleTemplate;
+        _emailCheckInSubjCtrl.text = t.emailCheckInSubject;
+        _emailCheckInBodyCtrl.text = t.emailCheckInBody;
+        _emailScheduleSubjCtrl.text = t.emailScheduleSubject;
+        _emailScheduleBodyCtrl.text = t.emailScheduleBody;
+      });
+    } catch (_) {}
+  }
+
+  void _insertPlaceholder(String token) {
+    final ctrl = _activeTplCtrl ?? _waCheckInCtrl;
+    final sel = ctrl.selection;
+    final text = ctrl.text;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    final next = text.replaceRange(start, end, token);
+    ctrl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + token.length),
+    );
   }
 
   Future<void> _saveAll() async {
@@ -90,8 +150,33 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
       _error = null;
     });
     try {
+      final templates = VisitorMessageTemplates(
+        whatsappCheckInEnabled: _waCheckInEnabled,
+        whatsappCheckInTemplate: _waCheckInCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultWhatsappCheckIn
+            : _waCheckInCtrl.text.trim(),
+        whatsappScheduleEnabled: _waScheduleEnabled,
+        whatsappScheduleTemplate: _waScheduleCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultWhatsappSchedule
+            : _waScheduleCtrl.text.trim(),
+        emailCheckInEnabled: _emailCheckInEnabled,
+        emailCheckInSubject: _emailCheckInSubjCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultEmailCheckInSubject
+            : _emailCheckInSubjCtrl.text.trim(),
+        emailCheckInBody: _emailCheckInBodyCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultEmailCheckInBody
+            : _emailCheckInBodyCtrl.text.trim(),
+        emailScheduleEnabled: _emailScheduleEnabled,
+        emailScheduleSubject: _emailScheduleSubjCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultEmailScheduleSubject
+            : _emailScheduleSubjCtrl.text.trim(),
+        emailScheduleBody: _emailScheduleBodyCtrl.text.trim().isEmpty
+            ? VisitorMessageTemplates.defaultEmailScheduleBody
+            : _emailScheduleBodyCtrl.text.trim(),
+      );
       final updated = await widget.repo.updateConfig({
         'visitorWorkflows': _items.map((e) => e.toJson()).toList(),
+        'messageTemplates': templates.toJson(),
       });
       if (!mounted) return;
       widget.onSaved(updated.visitorWorkflows);
@@ -231,17 +316,38 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _saving ? null : _addCustomType,
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Add Type'),
-                ),
-                const SizedBox(width: 6),
+                if (_tabIndex == 0) ...[
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _addCustomType,
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('Add Type'),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: Icon(Icons.close_rounded, color: textMuted),
                 ),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(
+                  value: 0,
+                  icon: Icon(Icons.account_tree_outlined, size: 16),
+                  label: Text('Visitor Workflows'),
+                ),
+                ButtonSegment(
+                  value: 1,
+                  icon: Icon(Icons.mark_chat_read_outlined, size: 16),
+                  label: Text('WhatsApp & Email'),
+                ),
+              ],
+              selected: {_tabIndex},
+              onSelectionChanged: (s) => setState(() => _tabIndex = s.first),
             ),
           ),
           Divider(height: 1, color: border),
@@ -251,7 +357,9 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
               child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12.5)),
             ),
           Expanded(
-            child: ListView.separated(
+            child: _tabIndex == 1
+                ? _buildMessagesTab(card: card, border: border, textPrimary: textPrimary, textMuted: textMuted, gold: gold)
+                : ListView.separated(
               padding: const EdgeInsets.all(14),
               itemCount: _items.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -382,13 +490,159 @@ class _VisitorWorkflowsSheetState extends State<VisitorWorkflowsSheet> {
                   icon: _saving
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.save_rounded, size: 18),
-                  label: Text(_saving ? 'Saving…' : 'Save Workflows'),
+                  label: Text(_saving ? 'Saving…' : 'Save Settings'),
                 ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildMessagesTab({
+    required Color card,
+    required Color border,
+    required Color textPrimary,
+    required Color textMuted,
+    required Color gold,
+  }) {
+    Widget tplField(String label, TextEditingController ctrl, {int maxLines = 3}) {
+      return TextField(
+        controller: ctrl,
+        maxLines: maxLines,
+        onTap: () => _activeTplCtrl = ctrl,
+        style: GoogleFonts.inter(fontSize: 13, color: textPrimary),
+        decoration: InputDecoration(
+          labelText: label,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Personalization Variables (tap to insert into active field)',
+                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: gold),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final token in VisitorMessageTemplates.availablePlaceholders)
+                    ActionChip(
+                      label: Text(token, style: GoogleFonts.spaceMono(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _insertPlaceholder(token),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '1. Check-In Welcome (Global Default)',
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: textPrimary),
+              ),
+              Text(
+                'Sent automatically on Desk Check-In, Self Check-In, and Entry Code check-in. Email is sent only if provided.',
+                style: GoogleFonts.inter(fontSize: 11.5, color: textMuted),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Send WhatsApp Welcome on Check-In'),
+                value: _waCheckInEnabled,
+                activeTrackColor: gold,
+                onChanged: (v) => setState(() => _waCheckInEnabled = v),
+              ),
+              tplField('Check-In WhatsApp Message', _waCheckInCtrl, maxLines: 4),
+              const SizedBox(height: 10),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Send Welcome Email on Check-In (optional visitor email)'),
+                value: _emailCheckInEnabled,
+                activeTrackColor: gold,
+                onChanged: (v) => setState(() => _emailCheckInEnabled = v),
+              ),
+              tplField('Check-In Email Subject', _emailCheckInSubjCtrl, maxLines: 1),
+              const SizedBox(height: 8),
+              tplField('Check-In Email Greeting / Intro', _emailCheckInBodyCtrl, maxLines: 2),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '2. Scheduled Visit & Entry Code (Global Default)',
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: textPrimary),
+              ),
+              Text(
+                'Sent when scheduling/rescheduling a visit (includes 6-character Entry Code & 1-hour early arrival window).',
+                style: GoogleFonts.inter(fontSize: 11.5, color: textMuted),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Send WhatsApp + Entry Code on Schedule'),
+                value: _waScheduleEnabled,
+                activeTrackColor: gold,
+                onChanged: (v) => setState(() => _waScheduleEnabled = v),
+              ),
+              tplField('Scheduled Visit WhatsApp Message', _waScheduleCtrl, maxLines: 4),
+              const SizedBox(height: 10),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Send Scheduled Visit Email + Code (optional visitor email)'),
+                value: _emailScheduleEnabled,
+                activeTrackColor: gold,
+                onChanged: (v) => setState(() => _emailScheduleEnabled = v),
+              ),
+              tplField('Scheduled Email Subject', _emailScheduleSubjCtrl, maxLines: 1),
+              const SizedBox(height: 8),
+              tplField('Scheduled Email Greeting / Intro', _emailScheduleBodyCtrl, maxLines: 2),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

@@ -650,6 +650,108 @@ class VisitorTypeWorkflowConfig {
   }
 }
 
+class VisitorMessageTemplates {
+  final bool whatsappCheckInEnabled;
+  final String whatsappCheckInTemplate;
+  final bool whatsappScheduleEnabled;
+  final String whatsappScheduleTemplate;
+  final bool emailCheckInEnabled;
+  final String emailCheckInSubject;
+  final String emailCheckInBody;
+  final bool emailScheduleEnabled;
+  final String emailScheduleSubject;
+  final String emailScheduleBody;
+
+  const VisitorMessageTemplates({
+    this.whatsappCheckInEnabled = true,
+    this.whatsappCheckInTemplate = defaultWhatsappCheckIn,
+    this.whatsappScheduleEnabled = true,
+    this.whatsappScheduleTemplate = defaultWhatsappSchedule,
+    this.emailCheckInEnabled = true,
+    this.emailCheckInSubject = defaultEmailCheckInSubject,
+    this.emailCheckInBody = defaultEmailCheckInBody,
+    this.emailScheduleEnabled = true,
+    this.emailScheduleSubject = defaultEmailScheduleSubject,
+    this.emailScheduleBody = defaultEmailScheduleBody,
+  });
+
+  static const String defaultWhatsappCheckIn =
+      'Welcome to *{{buildingName}}*, {{visitorName}}!\n'
+      'You are checked in at {{gateName}} to meet *{{hostName}}* ({{purpose}}).\n'
+      'Pass No: *{{passNumber}}*\n'
+      'We wish you a pleasant visit with NB Since 1946.';
+
+  static const String defaultWhatsappSchedule =
+      '*NB Visitor Desk — Visit Scheduled*\n'
+      'Hi {{visitorName}}, your visit at *{{buildingName}}* with *{{hostName}}* is scheduled for {{scheduledTime}}.\n'
+      'Your Express Entry Code: *{{entryCode}}*\n'
+      'At reception ({{gateName}}), scan the Self Check-IN QR and choose "I have a code".\n'
+      'Note: Early check-in opens 1 hour before your scheduled time and remains valid for the rest of the day (IST).';
+
+  static const String defaultEmailCheckInSubject =
+      'Welcome to {{buildingName}} — Your Visitor Pass ({{passNumber}})';
+
+  static const String defaultEmailCheckInBody =
+      'Warm welcome, {{visitorName}}! Your check-in at {{buildingName}} ({{gateName}}) is confirmed. {{hostName}} has been notified of your arrival.';
+
+  static const String defaultEmailScheduleSubject =
+      'Scheduled Visit & Entry Code {{entryCode}} — {{buildingName}}';
+
+  static const String defaultEmailScheduleBody =
+      'Hi {{visitorName}}, your upcoming visit to {{buildingName}} is confirmed. Present the 6-character Express Entry Code below at {{gateName}} (early check-in opens 1 hour before your slot).';
+
+  static const List<String> availablePlaceholders = [
+    '{{visitorName}}',
+    '{{phone}}',
+    '{{visitorType}}',
+    '{{companyName}}',
+    '{{clientName}}',
+    '{{buildingName}}',
+    '{{gateName}}',
+    '{{buildingAddress}}',
+    '{{hostName}}',
+    '{{handledByName}}',
+    '{{purpose}}',
+    '{{passNumber}}',
+    '{{entryCode}}',
+    '{{scheduledTime}}',
+    '{{checkInTime}}',
+  ];
+
+  factory VisitorMessageTemplates.fromJson(Map<String, dynamic> json) {
+    String strOr(String key, String fallback) {
+      final v = json[key]?.toString() ?? '';
+      return v.trim().isNotEmpty ? v : fallback;
+    }
+
+    return VisitorMessageTemplates(
+      whatsappCheckInEnabled: json['whatsappCheckInEnabled'] ?? true,
+      whatsappCheckInTemplate: strOr('whatsappCheckInTemplate', defaultWhatsappCheckIn),
+      whatsappScheduleEnabled: json['whatsappScheduleEnabled'] ?? true,
+      whatsappScheduleTemplate: strOr('whatsappScheduleTemplate', defaultWhatsappSchedule),
+      emailCheckInEnabled: json['emailCheckInEnabled'] ?? true,
+      emailCheckInSubject: strOr('emailCheckInSubject', defaultEmailCheckInSubject),
+      emailCheckInBody: strOr('emailCheckInBody', defaultEmailCheckInBody),
+      emailScheduleEnabled: json['emailScheduleEnabled'] ?? true,
+      emailScheduleSubject: strOr('emailScheduleSubject', defaultEmailScheduleSubject),
+      emailScheduleBody: strOr('emailScheduleBody', defaultEmailScheduleBody),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'whatsappCheckInEnabled': whatsappCheckInEnabled,
+        'whatsappCheckInTemplate': whatsappCheckInTemplate,
+        'whatsappScheduleEnabled': whatsappScheduleEnabled,
+        'whatsappScheduleTemplate': whatsappScheduleTemplate,
+        'emailCheckInEnabled': emailCheckInEnabled,
+        'emailCheckInSubject': emailCheckInSubject,
+        'emailCheckInBody': emailCheckInBody,
+        'emailScheduleEnabled': emailScheduleEnabled,
+        'emailScheduleSubject': emailScheduleSubject,
+        'emailScheduleBody': emailScheduleBody,
+      };
+}
+
 class VisitorDeskConfig {
   final bool requirePhoto;
   final bool requireGovtId;
@@ -657,6 +759,7 @@ class VisitorDeskConfig {
   final int overstayThresholdHours;
   final String passNumberPrefix;
   final bool autoNotifyHost;
+  final VisitorMessageTemplates messageTemplates;
   final List<VisitorTypeWorkflowConfig> visitorWorkflows;
 
   const VisitorDeskConfig({
@@ -666,11 +769,13 @@ class VisitorDeskConfig {
     this.overstayThresholdHours = 4,
     this.passNumberPrefix = 'NB-VIS-',
     this.autoNotifyHost = true,
+    this.messageTemplates = const VisitorMessageTemplates(),
     this.visitorWorkflows = const [],
   });
 
   factory VisitorDeskConfig.fromJson(Map<String, dynamic> json) {
     final rawWf = json['visitorWorkflows'];
+    final rawTpl = json['messageTemplates'] ?? json['message_templates'];
     return VisitorDeskConfig(
       requirePhoto: json['requirePhoto'] ?? json['require_photo'] ?? false,
       requireGovtId: json['requireGovtId'] ?? json['require_govt_id'] ?? false,
@@ -678,6 +783,9 @@ class VisitorDeskConfig {
       overstayThresholdHours: (json['overstayThresholdHours'] ?? json['overstay_threshold_hours'] as num?)?.toInt() ?? 4,
       passNumberPrefix: json['passNumberPrefix']?.toString() ?? json['pass_number_prefix']?.toString() ?? 'NB-VIS-',
       autoNotifyHost: json['autoNotifyHost'] ?? json['auto_notify_host'] ?? true,
+      messageTemplates: rawTpl is Map
+          ? VisitorMessageTemplates.fromJson(Map<String, dynamic>.from(rawTpl))
+          : const VisitorMessageTemplates(),
       visitorWorkflows: rawWf is List
           ? rawWf.map((e) => VisitorTypeWorkflowConfig.fromJson(Map<String, dynamic>.from(e as Map))).toList()
           : const [],
@@ -698,6 +806,14 @@ class VisitorBuilding {
   final String? attendanceLocationId;
   final String? attendanceLocationName;
   final bool isActive;
+  final bool whatsappEnabled;
+  final String? checkInWhatsappTemplate;
+  final String? scheduleWhatsappTemplate;
+  final bool emailEnabled;
+  final String? checkInEmailSubject;
+  final String? checkInEmailBody;
+  final String? scheduleEmailSubject;
+  final String? scheduleEmailBody;
   final DateTime? createdAt;
 
   const VisitorBuilding({
@@ -713,6 +829,14 @@ class VisitorBuilding {
     this.attendanceLocationId,
     this.attendanceLocationName,
     this.isActive = true,
+    this.whatsappEnabled = true,
+    this.checkInWhatsappTemplate,
+    this.scheduleWhatsappTemplate,
+    this.emailEnabled = true,
+    this.checkInEmailSubject,
+    this.checkInEmailBody,
+    this.scheduleEmailSubject,
+    this.scheduleEmailBody,
     this.createdAt,
   });
 
@@ -737,6 +861,14 @@ class VisitorBuilding {
           json['attendance_location_name']?.toString() ??
           locName,
       isActive: json['isActive'] ?? json['is_active'] ?? true,
+      whatsappEnabled: json['whatsappEnabled'] ?? json['whatsapp_enabled'] ?? true,
+      checkInWhatsappTemplate: (json['checkInWhatsappTemplate'] ?? json['check_in_whatsapp_template'])?.toString(),
+      scheduleWhatsappTemplate: (json['scheduleWhatsappTemplate'] ?? json['schedule_whatsapp_template'])?.toString(),
+      emailEnabled: json['emailEnabled'] ?? json['email_enabled'] ?? true,
+      checkInEmailSubject: (json['checkInEmailSubject'] ?? json['check_in_email_subject'])?.toString(),
+      checkInEmailBody: (json['checkInEmailBody'] ?? json['check_in_email_body'])?.toString(),
+      scheduleEmailSubject: (json['scheduleEmailSubject'] ?? json['schedule_email_subject'])?.toString(),
+      scheduleEmailBody: (json['scheduleEmailBody'] ?? json['schedule_email_body'])?.toString(),
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
     );
   }
@@ -753,6 +885,14 @@ class VisitorBuilding {
       if (subOrganization != null) 'subOrganization': subOrganization,
       if (attendanceLocationId != null) 'attendanceLocationId': attendanceLocationId,
       'isActive': isActive,
+      'whatsappEnabled': whatsappEnabled,
+      if (checkInWhatsappTemplate != null) 'checkInWhatsappTemplate': checkInWhatsappTemplate,
+      if (scheduleWhatsappTemplate != null) 'scheduleWhatsappTemplate': scheduleWhatsappTemplate,
+      'emailEnabled': emailEnabled,
+      if (checkInEmailSubject != null) 'checkInEmailSubject': checkInEmailSubject,
+      if (checkInEmailBody != null) 'checkInEmailBody': checkInEmailBody,
+      if (scheduleEmailSubject != null) 'scheduleEmailSubject': scheduleEmailSubject,
+      if (scheduleEmailBody != null) 'scheduleEmailBody': scheduleEmailBody,
     };
   }
 

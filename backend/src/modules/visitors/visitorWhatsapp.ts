@@ -168,6 +168,12 @@ export function getVisitorWhatsAppProvider(): VisitorWhatsAppProvider {
   return cached;
 }
 
+import {
+  DEFAULT_VISITOR_MESSAGE_TEMPLATES,
+  renderVisitorTemplate,
+  VisitorMessageTemplateVars,
+} from './visitorTemplates';
+
 /** Test helper */
 export function _setVisitorWhatsAppProviderForTests(provider: VisitorWhatsAppProvider | null) {
   cached = provider;
@@ -179,16 +185,38 @@ export async function sendVisitorEntryCodeWhatsApp(opts: {
   entryCode: string;
   expectedAt: Date;
   buildingName?: string | null;
+  templateOverride?: string | null;
+  vars?: VisitorMessageTemplateVars;
 }): Promise<VisitorWhatsAppSendResult> {
   const { formatInKolkata } = require('./visitorSchedule') as typeof import('./visitorSchedule');
   const when = formatInKolkata(opts.expectedAt);
-  const place = opts.buildingName ? ` at ${opts.buildingName}` : '';
-  const message =
-    `NB Visitor Desk\n` +
-    `Hi ${opts.visitorName}, your visit is scheduled for ${when}${place}.\n` +
-    `Your entry code: *${opts.entryCode}*\n` +
-    `At reception, scan the Self Check-IN poster QR and choose "I have a code", then enter this code.\n` +
-    `Code is single-use and valid any time on your visit day (Asia/Kolkata).`;
+  const vars: VisitorMessageTemplateVars = {
+    visitorName: opts.visitorName,
+    phone: opts.phone,
+    entryCode: opts.entryCode,
+    buildingName: opts.buildingName,
+    scheduledTime: when,
+    ...(opts.vars || {}),
+  };
+  const template =
+    opts.templateOverride && opts.templateOverride.trim().length > 0
+      ? opts.templateOverride
+      : DEFAULT_VISITOR_MESSAGE_TEMPLATES.whatsappScheduleTemplate;
+  const message = renderVisitorTemplate(template, vars);
+
+  return getVisitorWhatsAppProvider().sendText(opts.phone, message);
+}
+
+export async function sendVisitorCheckInWelcomeWhatsApp(opts: {
+  phone: string;
+  templateOverride?: string | null;
+  vars: VisitorMessageTemplateVars;
+}): Promise<VisitorWhatsAppSendResult> {
+  const template =
+    opts.templateOverride && opts.templateOverride.trim().length > 0
+      ? opts.templateOverride
+      : DEFAULT_VISITOR_MESSAGE_TEMPLATES.whatsappCheckInTemplate;
+  const message = renderVisitorTemplate(template, opts.vars);
 
   return getVisitorWhatsAppProvider().sendText(opts.phone, message);
 }

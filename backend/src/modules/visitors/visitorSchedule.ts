@@ -11,8 +11,8 @@ const KOLKATA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
  */
 export const SCHEDULE_WINDOW_AFTER_MS = 2 * 60 * 60 * 1000;
 
-/** @deprecated Kept for callers/tests; window now starts at local midnight of the visit day. */
-export const SCHEDULE_WINDOW_BEFORE_MS = 0;
+/** 1-hour early check-in buffer before the scheduled instant. */
+export const SCHEDULE_WINDOW_BEFORE_MS = 60 * 60 * 1000;
 
 export function parseExpectedAt(input?: string | Date | null): Date | null {
   if (input == null) return null;
@@ -78,16 +78,16 @@ export function endOfKolkataDay(date: Date): Date {
 }
 
 /**
- * Check-in is allowed any time on the scheduled Asia/Kolkata calendar day,
- * plus up to {@link SCHEDULE_WINDOW_AFTER_MS} after the scheduled instant
- * (covers late arrivals that spill past midnight).
+ * Check-in is allowed starting 1 hour before `expectedAt` (`SCHEDULE_WINDOW_BEFORE_MS`),
+ * with no restrictive cutoff after `expectedAt` for the rest of the scheduled Asia/Kolkata day
+ * (plus {@link SCHEDULE_WINDOW_AFTER_MS} evening grace past midnight if needed).
  */
 export function scheduleWindow(expectedAt: Date): { start: Date; end: Date } {
-  const dayStart = startOfKolkataDay(expectedAt);
+  const earlyStart = new Date(expectedAt.getTime() - SCHEDULE_WINDOW_BEFORE_MS);
   const dayEnd = endOfKolkataDay(expectedAt);
   const graceEnd = new Date(expectedAt.getTime() + SCHEDULE_WINDOW_AFTER_MS);
   return {
-    start: dayStart,
+    start: earlyStart,
     end: graceEnd.getTime() > dayEnd.getTime() ? graceEnd : dayEnd,
   };
 }
@@ -107,8 +107,8 @@ export function scheduleWindowRefusalMessage(expectedAt: Date, now = new Date())
 
   if (now.getTime() < start.getTime()) {
     return (
-      `Too early to check in. This visit is scheduled for ${scheduled} Asia/Kolkata. ` +
-      `You can check in any time on ${day}, from ${openFrom} until ${openUntil}.`
+      `Too early to check in. Your visit is scheduled for ${scheduled} Asia/Kolkata. ` +
+      `Early check-in opens 1 hour before your slot (from ${openFrom}).`
     );
   }
   if (now.getTime() > end.getTime()) {

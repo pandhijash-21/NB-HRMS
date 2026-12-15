@@ -14,7 +14,12 @@ import {
   parseExpectedAt,
   startOfKolkataDay,
 } from './visitorSchedule';
-import { sendVisitorEntryCodeWhatsApp } from './visitorWhatsapp';
+import { sendVisitorEntryCodeWhatsApp, sendVisitorCheckInWelcomeWhatsApp } from './visitorWhatsapp';
+import { sendVisitorCheckInWelcomeEmail, sendVisitorScheduleEmail } from './visitorEmail';
+import {
+  normalizeVisitorMessageTemplates,
+  VisitorMessageTemplateVars,
+} from './visitorTemplates';
 import {
   mergeVisitorWorkflows,
   normalizeWorkflowItem,
@@ -917,23 +922,109 @@ export const visitorService = {
     let whatsapp: any = null;
     if (!checkInNow && input.sendWhatsApp !== false && expectedAt && entryCode) {
       whatsapp = await this.dispatchEntryCodeWhatsApp(row);
+    } else if (checkInNow) {
+      void this.dispatchCheckInWelcomeComms(row);
     }
 
     const enriched = await this.enrichVisitor(row);
     return whatsapp ? { ...enriched, whatsapp } : enriched;
   },
 
+  async resolveCommsContext(row: any) {
+    const [building, conf] = await Promise.all([
+      row?.buildingId
+        ? (prisma as any).visitorBuilding
+            .findUnique({ where: { id: row.buildingId } })
+            .catch(() => null)
+        : Promise.resolve(null),
+      (prisma as any).visitorDeskConfig
+        .findFirst({
+          where: row?.subOrganization ? { subOrganization: row.subOrganization } : {},
+        })
+        .catch(() => null),
+    ]);
+
+    const globalTpl = normalizeVisitorMessageTemplates(conf?.messageTemplates);
+    const vars: VisitorMessageTemplateVars = {
+      visitorName: row?.visitorName,
+      phone: row?.phoneNumber,
+      email: row?.email,
+      visitorType: row?.visitorCategory,
+      companyName: row?.companyName,
+      clientName: row?.clientName,
+      buildingName: building?.name || row?.buildingName || 'NB Since 1946',
+      gateName: building?.gateName || row?.gateName || 'Reception',
+      buildingAddress: building?.address || '',
+      hostName: row?.hostName,
+      handledByName: row?.handledByName || row?.hostName,
+      purpose: row?.purpose,
+      passNumber: row?.passNumber,
+      entryCode: row?.entryCode,
+      scheduledTime: row?.expectedAt ? formatInKolkata(new Date(row.expectedAt)) : '',
+      checkInTime: row?.checkInTime ? formatInKolkata(new Date(row.checkInTime)) : formatInKolkata(new Date()),
+    };
+
+    return { building, globalTpl, vars };
+  },
+
+  async dispatchCheckInWelcomeComms(row: any) {
+    try {
+      const { building, globalTpl, vars } = await this.resolveCommsContext(row);
+      const tasks: Promise<unknown>[] = [];
+
+      if (building?.whatsappEnabled !== false && globalTpl.whatsappCheckInEnabled && row?.phoneNumber) {
+        tasks.push(
+          sendVisitorCheckInWelcomeWhatsApp({
+            phone: row.phoneNumber,
+            templateOverride: building?.checkInWhatsappTemplate || globalTpl.whatsappCheckInTemplate,
+            vars,
+          }).catch(() => {}),
+        );
+      }
+
+      if (building?.emailEnabled !== false && globalTpl.emailCheckInEnabled && row?.email) {
+        tasks.push(
+          sendVisitorCheckInWelcomeEmail({
+            to: row.email,
+            subjectTemplate: building?.checkInEmailSubject || globalTpl.emailCheckInSubject,
+            bodyTemplate: building?.checkInEmailBody || globalTpl.emailCheckInBody,
+            vars,
+          }).catch(() => {}),
+        );
+      }
+
+      await Promise.all(tasks);
+    } catch (_) {}
+  },
+
   async dispatchEntryCodeWhatsApp(row: any) {
     if (!row?.entryCode || !row?.expectedAt) {
       return { success: false, error: 'Missing entry code or scheduled time' };
     }
-    const result = await sendVisitorEntryCodeWhatsApp({
-      phone: row.phoneNumber,
-      visitorName: row.visitorName,
-      entryCode: row.entryCode,
-      expectedAt: new Date(row.expectedAt),
-      buildingName: row.buildingName,
-    });
+    const { building, globalTpl, vars } = await this.resolveCommsContext(row);
+
+    let result: any = { success: false, skipped: true };
+    if (building?.whatsappEnabled !== false && globalTpl.whatsappScheduleEnabled) {
+      result = await sendVisitorEntryCodeWhatsApp({
+        phone: row.phoneNumber,
+        visitorName: row.visitorName,
+        entryCode: row.entryCode,
+        expectedAt: new Date(row.expectedAt),
+        buildingName: vars.buildingName,
+        templateOverride: building?.scheduleWhatsappTemplate || globalTpl.whatsappScheduleTemplate,
+        vars,
+      });
+    }
+
+    if (building?.emailEnabled !== false && globalTpl.emailScheduleEnabled && row?.email) {
+      void sendVisitorScheduleEmail({
+        to: row.email,
+        subjectTemplate: building?.scheduleEmailSubject || globalTpl.emailScheduleSubject,
+        bodyTemplate: building?.scheduleEmailBody || globalTpl.emailScheduleBody,
+        vars,
+      }).catch(() => {});
+    }
+
     if (result.success) {
       try {
         await (prisma as any).visitorLog.update({
@@ -993,6 +1084,7 @@ export const visitorService = {
         visitorId: updated.id,
       });
     } catch (_) {}
+    void this.dispatchCheckInWelcomeComms(updated);
     return this.enrichVisitor(updated);
   },
 
@@ -1658,6 +1750,14 @@ export const visitorService = {
     operatorName?: string;
     subOrganization?: string;
     attendanceLocationId?: string | null;
+    whatsappEnabled?: boolean;
+    checkInWhatsappTemplate?: string | null;
+    scheduleWhatsappTemplate?: string | null;
+    emailEnabled?: boolean;
+    checkInEmailSubject?: string | null;
+    checkInEmailBody?: string | null;
+    scheduleEmailSubject?: string | null;
+    scheduleEmailBody?: string | null;
   }) {
     const loc = await this.assertAttendanceLocationActive(data.attendanceLocationId);
     const row = await (prisma as any).visitorBuilding.create({
@@ -1672,6 +1772,14 @@ export const visitorService = {
         subOrganization: data.subOrganization || null,
         attendanceLocationId: loc?.id || null,
         isActive: true,
+        whatsappEnabled: data.whatsappEnabled !== false,
+        checkInWhatsappTemplate: data.checkInWhatsappTemplate?.trim() || null,
+        scheduleWhatsappTemplate: data.scheduleWhatsappTemplate?.trim() || null,
+        emailEnabled: data.emailEnabled !== false,
+        checkInEmailSubject: data.checkInEmailSubject?.trim() || null,
+        checkInEmailBody: data.checkInEmailBody?.trim() || null,
+        scheduleEmailSubject: data.scheduleEmailSubject?.trim() || null,
+        scheduleEmailBody: data.scheduleEmailBody?.trim() || null,
       },
     });
 
@@ -1694,6 +1802,14 @@ export const visitorService = {
       operatorName?: string | null;
       isActive?: boolean;
       attendanceLocationId?: string | null;
+      whatsappEnabled?: boolean;
+      checkInWhatsappTemplate?: string | null;
+      scheduleWhatsappTemplate?: string | null;
+      emailEnabled?: boolean;
+      checkInEmailSubject?: string | null;
+      checkInEmailBody?: string | null;
+      scheduleEmailSubject?: string | null;
+      scheduleEmailBody?: string | null;
     }
   ) {
     let attendanceLocationId: string | null | undefined = undefined;
@@ -1718,6 +1834,26 @@ export const visitorService = {
         ...(data.operatorName !== undefined ? { operatorName: data.operatorName } : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
         ...(attendanceLocationId !== undefined ? { attendanceLocationId } : {}),
+        ...(data.whatsappEnabled !== undefined ? { whatsappEnabled: Boolean(data.whatsappEnabled) } : {}),
+        ...(data.checkInWhatsappTemplate !== undefined
+          ? { checkInWhatsappTemplate: data.checkInWhatsappTemplate?.trim() || null }
+          : {}),
+        ...(data.scheduleWhatsappTemplate !== undefined
+          ? { scheduleWhatsappTemplate: data.scheduleWhatsappTemplate?.trim() || null }
+          : {}),
+        ...(data.emailEnabled !== undefined ? { emailEnabled: Boolean(data.emailEnabled) } : {}),
+        ...(data.checkInEmailSubject !== undefined
+          ? { checkInEmailSubject: data.checkInEmailSubject?.trim() || null }
+          : {}),
+        ...(data.checkInEmailBody !== undefined
+          ? { checkInEmailBody: data.checkInEmailBody?.trim() || null }
+          : {}),
+        ...(data.scheduleEmailSubject !== undefined
+          ? { scheduleEmailSubject: data.scheduleEmailSubject?.trim() || null }
+          : {}),
+        ...(data.scheduleEmailBody !== undefined
+          ? { scheduleEmailBody: data.scheduleEmailBody?.trim() || null }
+          : {}),
       },
     });
 
@@ -1773,12 +1909,16 @@ export const visitorService = {
       passNumberPrefix: 'NB-VIS-',
       autoNotifyHost: true,
       ...(conf || {}),
+      messageTemplates: normalizeVisitorMessageTemplates(conf?.messageTemplates),
       visitorWorkflows,
     };
   },
 
   async updateConfig(subOrganization: string | undefined, data: any) {
     const patch: any = { ...data };
+    if (data?.messageTemplates && typeof data.messageTemplates === 'object') {
+      patch.messageTemplates = normalizeVisitorMessageTemplates(data.messageTemplates);
+    }
     if (Array.isArray(data?.visitorWorkflows)) {
       const normalized = data.visitorWorkflows
         .map((w: any, idx: number) => normalizeWorkflowItem(w, idx))
@@ -1818,7 +1958,11 @@ export const visitorService = {
     try {
       emitErpUpdate('visitors', 'workflows', 'updated');
     } catch (_) {}
-    return { ...saved, visitorWorkflows };
+    return {
+      ...saved,
+      messageTemplates: normalizeVisitorMessageTemplates(saved?.messageTemplates),
+      visitorWorkflows,
+    };
   },
 
   // ── Public self check-in (lifetime poster QR — building-specific only) ────

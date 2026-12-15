@@ -4699,6 +4699,8 @@ model VisitorDeskConfig {
   autoNotifyHost         Boolean  @default(true) @map("auto_notify_host")
   /// Dynamic per-visitor-type workflow definitions & dropdown options
   visitorWorkflows       Json?    @map("visitor_workflows")
+  /// Global configurable WhatsApp & Email welcome / scheduled-visit templates
+  messageTemplates       Json?    @map("message_templates")
   createdAt              DateTime @default(now()) @map("created_at")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
@@ -4718,6 +4720,14 @@ model VisitorBuilding {
   /// Geofenced attendance location this desk belongs to; `name` keeps a snapshot of its name.
   attendanceLocationId String? @map("attendance_location_id")
   isActive           Boolean  @default(true) @map("is_active")
+  whatsappEnabled            Boolean @default(true) @map("whatsapp_enabled")
+  checkInWhatsappTemplate    String? @map("check_in_whatsapp_template")
+  scheduleWhatsappTemplate   String? @map("schedule_whatsapp_template")
+  emailEnabled               Boolean @default(true) @map("email_enabled")
+  checkInEmailSubject        String? @map("check_in_email_subject")
+  checkInEmailBody           String? @map("check_in_email_body")
+  scheduleEmailSubject       String? @map("schedule_email_subject")
+  scheduleEmailBody          String? @map("schedule_email_body")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 

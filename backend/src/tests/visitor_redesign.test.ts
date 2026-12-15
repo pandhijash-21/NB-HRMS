@@ -63,32 +63,36 @@ assert.equal(normalizeIndianMobile('0876543210'), null);
 assert.equal(normalizeIndianMobile('12345'), null);
 console.log('  ✓ Indian mobile normalization');
 
-const expected = parseExpectedAt('2026-12-12T23:34:00+05:30');
+const expected = parseExpectedAt('2026-12-12T15:00:00+05:30');
 assert.ok(expected);
 const { start, end } = scheduleWindow(expected!);
-// Same calendar day in Asia/Kolkata: midnight IST → end of day (grace after slot is earlier).
-assert.equal(start.toISOString(), '2026-12-11T18:30:00.000Z'); // 2026-12-12 00:00 IST
-assert.ok(end.getTime() >= start.getTime() + 24 * 60 * 60 * 1000 - 1);
+// 1 hour buffer before expectedAt (14:00 IST), valid anytime after on the same day until end of day.
+assert.equal(start.toISOString(), new Date(expected!.getTime() - 60 * 60 * 1000).toISOString());
+assert.ok(end.getTime() >= expected!.getTime());
 assert.equal(isWithinScheduleWindow(expected!, expected!), true);
-// 58 minutes early on the same day (user repro: 10:36 for 11:34 slot) must succeed.
+// 58 minutes early must succeed (within 1-hour early buffer).
 assert.equal(
-  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-12T22:36:00+05:30')!),
+  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-12T14:02:00+05:30')!),
   true,
 );
-// Previous calendar day (IST) is still too early.
+// 65 minutes early must fail (before 1-hour early buffer).
 assert.equal(
-  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-11T23:59:00+05:30')!),
+  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-12T13:55:00+05:30')!),
   false,
+);
+// Anytime after scheduled time on the same day must succeed (no after-buffer expiry).
+assert.equal(
+  isWithinScheduleWindow(expected!, parseExpectedAt('2026-12-12T22:30:00+05:30')!),
+  true,
 );
 assert.ok(formatInKolkata(expected!).length > 5);
 {
-  const tooEarly = parseExpectedAt('2026-12-11T22:00:00+05:30')!;
+  const tooEarly = parseExpectedAt('2026-12-12T12:00:00+05:30')!;
   const msg = scheduleWindowRefusalMessage(expected!, tooEarly);
-  assert.ok(/Too early|expired|only valid/i.test(msg));
+  assert.ok(/Too early|1 hour/i.test(msg));
   assert.ok(msg.includes('Asia/Kolkata'));
-  assert.ok(/11:?34|11\.34/i.test(msg) || msg.includes('scheduled'));
 }
-console.log('  ✓ schedule window is same Kolkata day (+ evening grace)');
+console.log('  ✓ schedule window has 1h early buffer + open same-day arrival after slot');
 
 _resetRateLimitsForTests();
 for (let i = 0; i < 8; i++) {
@@ -225,7 +229,7 @@ async function runAsyncCases() {
 
 }
 
-assert.equal(SCHEDULE_WINDOW_BEFORE_MS, 0);
+assert.equal(SCHEDULE_WINDOW_BEFORE_MS, 60 * 60 * 1000);
 assert.equal(SCHEDULE_WINDOW_AFTER_MS, 2 * 60 * 60 * 1000);
 console.log('  ✓ schedule window defaults are same-day IST / +2h grace');
 

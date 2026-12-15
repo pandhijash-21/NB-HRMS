@@ -131,6 +131,14 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
     final codeCtrl = TextEditingController(text: existing?.code ?? '');
     final gateCtrl = TextEditingController(text: existing?.gateName ?? '');
     final addrCtrl = TextEditingController(text: existing?.address ?? '');
+    bool waEnabled = existing?.whatsappEnabled ?? true;
+    bool emailEnabled = existing?.emailEnabled ?? true;
+    final waCheckInCtrl = TextEditingController(text: existing?.checkInWhatsappTemplate ?? '');
+    final waSchedCtrl = TextEditingController(text: existing?.scheduleWhatsappTemplate ?? '');
+    final emailCheckInSubjCtrl = TextEditingController(text: existing?.checkInEmailSubject ?? '');
+    final emailCheckInBodyCtrl = TextEditingController(text: existing?.checkInEmailBody ?? '');
+    final emailSchedSubjCtrl = TextEditingController(text: existing?.scheduleEmailSubject ?? '');
+    final emailSchedBodyCtrl = TextEditingController(text: existing?.scheduleEmailBody ?? '');
     String? selectedLocId = existing?.attendanceLocationId;
 
     EmployeeNameOption? selectedOp;
@@ -175,9 +183,11 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 480,
-              child: SingleChildScrollView(
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,8 +295,86 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                       maxLines: 2,
                       decoration: _dialogInputDeco(p, hint: 'e.g. Ground Floor, East Wing reception counter'),
                     ),
+                    const SizedBox(height: 12),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: ExpansionTile(
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                        title: Text(
+                          'Custom WhatsApp & Email Messages (Optional)',
+                          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.gold),
+                        ),
+                        subtitle: Text(
+                          'Leave blank to use global defaults. Supports {{visitorName}}, {{buildingName}}, {{entryCode}}, {{hostName}}, etc.',
+                          style: GoogleFonts.inter(fontSize: 11, color: p.textMuted),
+                        ),
+                        children: [
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text('Enable WhatsApp for this building', style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary)),
+                            value: waEnabled,
+                            activeTrackColor: p.gold,
+                            onChanged: (v) => setDlgState(() => waEnabled = v),
+                          ),
+                          TextField(
+                            controller: waCheckInCtrl,
+                            style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary),
+                            maxLines: 3,
+                            decoration: _dialogInputDeco(p, hint: 'Check-In Welcome WhatsApp (blank = global default)'),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: waSchedCtrl,
+                            style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary),
+                            maxLines: 3,
+                            decoration: _dialogInputDeco(p, hint: 'Scheduled Visit + {{entryCode}} WhatsApp (blank = global)'),
+                          ),
+                          const SizedBox(height: 8),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text('Enable Email for this building (when visitor email provided)', style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary)),
+                            value: emailEnabled,
+                            activeTrackColor: p.gold,
+                            onChanged: (v) => setDlgState(() => emailEnabled = v),
+                          ),
+                          TextField(
+                            controller: emailCheckInSubjCtrl,
+                            style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary),
+                            decoration: _dialogInputDeco(p, hint: 'Check-In Email Subject (optional)'),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: emailCheckInBodyCtrl,
+                            style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary),
+                            maxLines: 2,
+                            decoration: _dialogInputDeco(p, hint: 'Check-In Email Intro (optional)'),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: emailSchedSubjCtrl,
+                            style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary),
+                            decoration: _dialogInputDeco(p, hint: 'Scheduled Email Subject (optional)'),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: emailSchedBodyCtrl,
+                            style: GoogleFonts.inter(fontSize: 12.5, color: p.textPrimary),
+                            maxLines: 2,
+                            decoration: _dialogInputDeco(p, hint: 'Scheduled Email Intro (optional)'),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
+              ),
               ),
             ),
             actions: [
@@ -318,6 +406,14 @@ class _ManageBuildingsSheetState extends State<ManageBuildingsSheet> {
                       'operatorUserId': selectedOp?.userId,
                       'operatorName': selectedOp?.fullName,
                       'attendanceLocationId': selectedLocId,
+                      'whatsappEnabled': waEnabled,
+                      'checkInWhatsappTemplate': waCheckInCtrl.text.trim().isEmpty ? null : waCheckInCtrl.text.trim(),
+                      'scheduleWhatsappTemplate': waSchedCtrl.text.trim().isEmpty ? null : waSchedCtrl.text.trim(),
+                      'emailEnabled': emailEnabled,
+                      'checkInEmailSubject': emailCheckInSubjCtrl.text.trim().isEmpty ? null : emailCheckInSubjCtrl.text.trim(),
+                      'checkInEmailBody': emailCheckInBodyCtrl.text.trim().isEmpty ? null : emailCheckInBodyCtrl.text.trim(),
+                      'scheduleEmailSubject': emailSchedSubjCtrl.text.trim().isEmpty ? null : emailSchedSubjCtrl.text.trim(),
+                      'scheduleEmailBody': emailSchedBodyCtrl.text.trim().isEmpty ? null : emailSchedBodyCtrl.text.trim(),
                     };
 
                     VisitorBuilding updated;

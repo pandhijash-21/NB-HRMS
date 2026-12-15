@@ -20,7 +20,12 @@ void main() {
       expect(kDefaultVisitorMeetingLocations, isNotEmpty);
       expect(kDefaultCourierCompanies, isNotEmpty);
 
-      expect(kDefaultVisitorTypes.any((e) => e.code == 'CLIENT'), isTrue);
+      expect(kDefaultVisitorTypes.any((e) => e.code == 'VISITOR'), isTrue);
+      expect(kDefaultVisitorTypes.any((e) => e.code == 'CP'), isTrue);
+      expect(kDefaultVisitorTypes.any((e) => e.code == 'CA'), isTrue);
+      expect(kDefaultVisitorTypes.any((e) => e.code == 'DSA'), isTrue);
+      expect(kDefaultVisitorTypes.any((e) => e.code == 'DIRECT_CLIENT'), isTrue);
+      expect(kDefaultVisitorTypes.any((e) => e.code == 'OTHER'), isTrue);
       expect(kDefaultVisitorPurposes.any((e) => e.code == 'BUSINESS_MEETING'), isTrue);
       expect(kDefaultCourierCompanies.any((e) => e.code == 'BLUE_DART'), isTrue);
     });

@@ -1,6 +1,6 @@
 /// Release name from `pubspec.yaml` (`version:` before `+`).
 /// The web splash label in `web/index.html` (`#nb-splash-version`) must match.
-const kAppVersion = '1.0.1';
+const kAppVersion = '1.0.2';
 
 /// Negative when [a] is older than [b].
 int compareAppVersions(String a, String b) {

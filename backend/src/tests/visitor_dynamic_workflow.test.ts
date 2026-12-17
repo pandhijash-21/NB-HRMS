@@ -12,7 +12,8 @@ function run() {
   assert.equal(channelPartner.workflowMode, 'REGISTERED_CP');
   assert.equal(channelPartner.createsLeadOnCheckIn, true);
   assert.equal(channelPartner.syncsLeadToHub, true);
-  assert.equal(channelPartner.allowsCpTransfer, true);
+  assert.equal(channelPartner.requiresAssignedStaff, false);
+  assert.equal(channelPartner.allowsCpTransfer, false);
   assert.equal(channelPartner.isUnregisteredCp, false);
 
   const visitorCp = resolveWorkflowForType(DEFAULT_VISITOR_WORKFLOWS, 'VISITOR_CP');
@@ -28,6 +29,7 @@ function run() {
   const cpCustomer = resolveWorkflowForType(DEFAULT_VISITOR_WORKFLOWS, 'CP_CUSTOMER');
   assert.equal(cpCustomer.workflowMode, 'CP_CUSTOMER');
   assert.equal(cpCustomer.showReferringCpPicker, true);
+  assert.equal(cpCustomer.requiresAssignedStaff, true);
   assert.equal(cpCustomer.createsLeadOnCheckIn, true);
   assert.equal(cpCustomer.syncsLeadToHub, true);
   assert.equal(cpCustomer.allowsCpTransfer, true);

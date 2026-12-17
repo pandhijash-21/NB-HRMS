@@ -388,6 +388,30 @@ class LeaveRepository {
     );
   }
 
+  Future<LeaveApplication> updateWfh({
+    required String applicationId,
+    required String fromDate,
+    required String toDate,
+    required String reason,
+    bool isHalfDay = false,
+    String? halfDaySession,
+  }) async {
+    return _dio.putEnvelope<LeaveApplication>(
+      'leave/wfh/$applicationId',
+      data: {
+        'fromDate': fromDate,
+        'toDate': toDate,
+        'reason': reason,
+        'isHalfDay': isHalfDay,
+        if (halfDaySession != null) 'halfDaySession': halfDaySession,
+      },
+      parse: (raw) {
+        if (raw is! Map) throw const FormatException('Invalid WFH update response');
+        return LeaveApplication.fromJson(Map<String, dynamic>.from(raw));
+      },
+    );
+  }
+
   Future<List<LeaveApplication>> getMyWfhApplications() async {
     return _dio.getEnvelope<List<LeaveApplication>>(
       'leave/wfh/my-applications',

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Result of a mandatory location check (GPS service + permission + fix).
 class LocationAccessResult {
@@ -22,6 +24,140 @@ class LocationAccessGate {
   LocationAccessGate._();
 
   static const _fixTimeout = Duration(seconds: 20);
+  static const _disclosurePrefKey = 'location_prominent_disclosure_accepted_v1';
+
+  /// Google Play Prominent Disclosure & Consent for BACKGROUND_LOCATION.
+  /// Must be shown and affirmatively accepted BEFORE any OS location prompt.
+  static Future<bool> ensureProminentDisclosureConsent(
+    BuildContext? context,
+  ) async {
+    if (kIsWeb) return true;
+
+    // If both foreground and background location are already granted, no need to prompt.
+    if (await _hasForegroundLocation() && await hasAlwaysLocation()) {
+      return true;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_disclosurePrefKey) == true) {
+      return true;
+    }
+
+    if (context == null || !context.mounted) {
+      return false;
+    }
+
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dlgCtx) {
+        final theme = Theme.of(dlgCtx);
+        final isDark = theme.brightness == Brightness.dark;
+        const accent = Color(0xFF0D9488);
+        return AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.location_on_rounded, color: accent, size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Location Access Disclosure',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'NBSince1946 collects location data to enable geofenced attendance check-in/check-out, live field-visit tracking, and work-hour attendance verification even when the app is closed or not in use.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : const Color(0xFF1E293B),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _disclosurePoint(
+                  isDark,
+                  Icons.my_location_rounded,
+                  'While using the app: Verifies your office/site geofence during attendance punch-in/out and active shifts.',
+                ),
+                const SizedBox(height: 8),
+                _disclosurePoint(
+                  isDark,
+                  Icons.share_location_rounded,
+                  'In the background ("Allow all the time"): Continues work-hour and field-visit location tracking even when the app is minimized or closed.',
+                ),
+                const SizedBox(height: 8),
+                _disclosurePoint(
+                  isDark,
+                  Icons.privacy_tip_outlined,
+                  'Your data is used solely for attendance and HR/field operations and is never sold. You can change permissions anytime in device Settings.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                'Agree & Continue',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (accepted == true) {
+      await prefs.setBool(_disclosurePrefKey, true);
+      return true;
+    }
+    return false;
+  }
+
+  static Widget _disclosurePoint(bool isDark, IconData icon, String text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 17, color: const Color(0xFF0D9488)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: isDark ? Colors.white70 : const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   static bool _statusOk(PermissionStatus s) =>
       s.isGranted || s.isLimited || s == PermissionStatus.provisional;
@@ -68,8 +204,8 @@ class LocationAccessGate {
     return _statusOk(loc);
   }
 
-  /// Ask for permission early (login / splash) without blocking forever on GPS.
-  static Future<void> requestPermissionPrompt() async {
+  /// Ask for permission after showing Prominent Disclosure.
+  static Future<void> requestPermissionPrompt({BuildContext? context}) async {
     if (kIsWeb) {
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -77,6 +213,9 @@ class LocationAccessGate {
       }
       return;
     }
+
+    final consented = await ensureProminentDisclosureConsent(context);
+    if (!consented) return;
 
     final serviceOn = await Geolocator.isLocationServiceEnabled();
     if (!serviceOn) return;
@@ -103,6 +242,7 @@ class LocationAccessGate {
 
   /// Hard gate used at login: GPS must be ON, permission granted, and a fix obtained.
   static Future<LocationAccessResult> ensureReadyForLogin({
+    BuildContext? context,
     bool requireGpsFix = true,
   }) async {
     if (kIsWeb) {
@@ -130,6 +270,13 @@ class LocationAccessGate {
           'Could not fetch your location. Turn on GPS / allow location, then try again.',
         );
       }
+    }
+
+    final consented = await ensureProminentDisclosureConsent(context);
+    if (!consented) {
+      return const LocationAccessResult.blocked(
+        'Location access disclosure must be accepted before enabling location permissions.',
+      );
     }
 
     final serviceOn = await Geolocator.isLocationServiceEnabled();
@@ -217,7 +364,9 @@ class LocationAccessGate {
   }
 
   /// After auth: services + permissions must stay on (used by PermissionGuard).
-  static Future<LocationAccessResult> ensureReadyForApp() async {
-    return ensureReadyForLogin(requireGpsFix: true);
+  static Future<LocationAccessResult> ensureReadyForApp({
+    BuildContext? context,
+  }) async {
+    return ensureReadyForLogin(context: context, requireGpsFix: true);
   }
 }

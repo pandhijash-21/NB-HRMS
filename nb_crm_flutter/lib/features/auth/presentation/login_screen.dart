@@ -54,12 +54,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 850));
     _enter.forward();
     _loadRememberedCredentials();
-    // Defer location prompt — asking on first paint blocks web login feel.
-    if (!kIsWeb) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(LocationAccessGate.requestPermissionPrompt());
-      });
-    }
   }
 
   Future<void> _loadRememberedCredentials() async {
@@ -97,7 +91,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     setState(() => _checkingLocation = true);
     final LocationAccessResult location;
     try {
-      location = await LocationAccessGate.ensureReadyForLogin();
+      location = await LocationAccessGate.ensureReadyForLogin(context: context);
     } catch (_) {
       if (!mounted) return;
       setState(() => _checkingLocation = false);

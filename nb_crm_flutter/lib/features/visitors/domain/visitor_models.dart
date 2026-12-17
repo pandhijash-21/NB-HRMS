@@ -395,7 +395,15 @@ class ReturningVisitorProfile {
 
   bool get isCpSelf {
     final t = visitorType.toUpperCase();
-    return isChannelPartner || isVisitorCp || t == 'CHANNEL_PARTNER' || t == 'VISITOR_CP';
+    return isChannelPartner ||
+        isVisitorCp ||
+        t == 'CHANNEL_PARTNER' ||
+        t == 'VISITOR_CP' ||
+        t == 'VISITOR_CA' ||
+        t == 'VISITOR_DSA' ||
+        t == 'CP' ||
+        t == 'CA' ||
+        t == 'DSA';
   }
 
   /// Transfer UI is only for CP customers (leads referred by a CP), not the CP themselves.

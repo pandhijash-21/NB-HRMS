@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app_version.dart';
-import '../services/location_access_gate.dart';
 
 /// Full-screen branded splash displaying the Mr NB GIF animation.
 class SplashVideoHost extends StatefulWidget {
@@ -37,9 +36,6 @@ class _SplashVideoHostState extends State<SplashVideoHost>
       duration: const Duration(milliseconds: 380),
       value: 1,
     );
-
-    // Warm location permissions gate quietly in background
-    unawaited(LocationAccessGate.requestPermissionPrompt());
 
     if (widget.isReady) {
       _finish();

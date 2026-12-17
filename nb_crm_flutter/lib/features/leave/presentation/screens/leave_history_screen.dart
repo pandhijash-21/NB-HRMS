@@ -8,6 +8,7 @@ import '../../../../core/tour/widgets/tour_target.dart';
 import '../../domain/leave_models.dart';
 import '../leave_providers.dart';
 import '../widgets/leave_shared_widgets.dart';
+import '../widgets/wfh_dialogs.dart';
 
 class LeaveHistoryScreen extends ConsumerWidget {
   const LeaveHistoryScreen({super.key});
@@ -102,19 +103,44 @@ class LeaveHistoryScreen extends ConsumerWidget {
                             return LeaveApplicationCard(
                               application: app,
                               trailing: isPending
-                                  ? OutlinedButton.icon(
-                                      onPressed: () => _confirmCancel(context, ref, app),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: Colors.red,
-                                        side: const BorderSide(color: Colors.red),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                  ? Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        if (app.isWfh)
+                                          OutlinedButton.icon(
+                                            onPressed: () => showApplyWfhDialog(
+                                              context,
+                                              existingApplication: app,
+                                              onSuccess: () => ref.invalidate(myApplicationsProvider),
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: const Color(0xFF0D9488),
+                                              side: const BorderSide(color: Color(0xFF0D9488)),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                              textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                                            ),
+                                            icon: const Icon(Icons.edit_outlined, size: 14),
+                                            label: const Text('Edit WFH'),
+                                          ),
+                                        OutlinedButton.icon(
+                                          onPressed: () => _confirmCancel(context, ref, app),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: Colors.red,
+                                            side: const BorderSide(color: Colors.red),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                            textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                                          ),
+                                          icon: const Icon(Icons.cancel_outlined, size: 14),
+                                          label: const Text('Cancel Request'),
                                         ),
-                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-                                      ),
-                                      icon: const Icon(Icons.cancel_outlined, size: 14),
-                                      label: const Text('Cancel Request'),
+                                      ],
                                     )
                                   : null,
                             );

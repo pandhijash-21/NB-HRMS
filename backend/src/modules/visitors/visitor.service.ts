@@ -700,9 +700,9 @@ export const visitorService = {
     if (!hostExists) {
       throw new Error('Selected host employee was not found');
     }
-    const needsAssigned = isCp || wf.requiresAssignedStaff;
+    const needsAssigned = wf.requiresAssignedStaff;
     const assignedToId = needsAssigned ? (input.assignedToEmployeeId ?? effectiveHostId) : null;
-    const handledById = needsAssigned ? (input.currentlyHandledById ?? assignedToId ?? effectiveHostId) : null;
+    const handledById = input.currentlyHandledById ?? (needsAssigned ? assignedToId : null) ?? effectiveHostId;
 
     const partnerRole = (input.partnerRole?.trim().toUpperCase() ||
       wf.partnerRole ||
@@ -872,9 +872,10 @@ export const visitorService = {
         assignedToEmployeeId: assignedToId,
         assignedToName: needsAssigned ? (input.assignedToName?.trim() || null) : null,
         currentlyHandledById: handledById,
-        currentlyHandledByName: needsAssigned
-          ? (input.currentlyHandledByName?.trim() || input.assignedToName?.trim() || null)
-          : null,
+        currentlyHandledByName:
+          input.currentlyHandledByName?.trim() ||
+          (needsAssigned ? input.assignedToName?.trim() : null) ||
+          null,
         hubPartnerId: isCp ? resolvedHubPartnerId : null,
         isNewCp: isCp ? isNewCp : false,
       },
@@ -2227,7 +2228,7 @@ export const visitorService = {
           referredByCpName: input.referredByCpName,
           referredByPartnerPhone: input.referredByPartnerPhone,
           remarks: input.remarks,
-          assignedToEmployeeId: input.assignedToEmployeeId ?? hostId,
+          assignedToEmployeeId: input.assignedToEmployeeId,
           currentlyHandledById: input.currentlyHandledById ?? hostId,
           buildingId: building.id,
           buildingName: building.name,

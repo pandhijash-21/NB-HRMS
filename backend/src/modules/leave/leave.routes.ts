@@ -450,6 +450,43 @@ leaveRouter.post('/wfh/apply', requireAuth, requireFeatureOrParent('LEAVE_APPLY'
   }
 });
 
+leaveRouter.put('/wfh/:id', requireAuth, requireFeatureOrParent('LEAVE_APPLY', 'LEAVE', 'WRITE'), async (req: Request, res: Response) => {
+  try {
+    const employeeId = Number(req.user!.employeeId);
+    if (!employeeId) return res.status(400).json(fail('Employee ID not found in token'));
+    const role = String(req.user?.roleName ?? req.user?.role ?? '').toUpperCase();
+    const isAdmin = ['ADMIN', 'HR', 'HR_MANAGER'].includes(role);
+
+    const isHalfDay = Boolean(req.body.isHalfDay);
+    const halfDaySession = isHalfDay ? (String(req.body.halfDaySession || 'MORNING').toUpperCase() as 'MORNING' | 'AFTERNOON') : null;
+    const fromDate = req.body.fromDate;
+    const toDate = isHalfDay ? fromDate : (req.body.toDate || fromDate);
+
+    if (!fromDate) {
+      return res.status(400).json(fail('From Date is required'));
+    }
+    if (!toDate) {
+      return res.status(400).json(fail('To Date is required'));
+    }
+    if (!req.body.reason || !String(req.body.reason).trim()) {
+      return res.status(400).json(fail('Reason for Work From Home is required'));
+    }
+
+    const updated = await leaveApplicationService.updateWfh(String(req.params.id), {
+      employeeId,
+      fromDate,
+      toDate,
+      reason: String(req.body.reason).trim(),
+      isHalfDay,
+      halfDaySession,
+      isAppliedByAdmin: isAdmin,
+    });
+    return res.json(ok(updated));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message));
+  }
+});
+
 leaveRouter.get('/wfh/my-applications', requireAuth, async (req: Request, res: Response) => {
   try {
     const employeeId = Number(req.user!.employeeId);
@@ -459,7 +496,9 @@ leaveRouter.get('/wfh/my-applications', requireAuth, async (req: Request, res: R
       where: { employeeId, leaveTypeId: wfhType.id },
       orderBy: { appliedAt: 'desc' },
       include: {
+        leaveType: { select: { name: true, code: true } },
         approvalSteps: {
+          where: { isSuperseded: false },
           orderBy: { stepNumber: 'asc' },
         },
       },

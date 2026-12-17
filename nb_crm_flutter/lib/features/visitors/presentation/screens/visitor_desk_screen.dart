@@ -208,13 +208,13 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                       ? 'DIRECT_CLIENT'
                       : 'VENDOR_OTHER',
       requiresCompanyClient: code == 'CHANNEL_PARTNER' || code == 'VISITOR_CP' || code == 'DSA' || code == 'CP',
-      requiresAssignedStaff: code == 'CHANNEL_PARTNER' || code == 'VISITOR_CP',
+      requiresAssignedStaff: code == 'CP_CUSTOMER' || code == 'CA_CUSTOMER' || code == 'DSA_CUSTOMER',
       showHubCpPicker: code == 'CHANNEL_PARTNER',
       showReferringCpPicker: code == 'CP_CUSTOMER',
       isUnregisteredCp: code == 'VISITOR_CP',
       createsLeadOnCheckIn: code == 'CHANNEL_PARTNER' || code == 'CP_CUSTOMER',
       syncsLeadToHub: code == 'CHANNEL_PARTNER' || code == 'CP_CUSTOMER',
-      allowsCpTransfer: code == 'CHANNEL_PARTNER' || code == 'CP_CUSTOMER',
+      allowsCpTransfer: code == 'CP_CUSTOMER' || code == 'CA_CUSTOMER' || code == 'DSA_CUSTOMER',
     );
   }
 
@@ -223,8 +223,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     return wf.workflowMode == 'REGISTERED_CP' ||
         wf.workflowMode == 'UNREGISTERED_CP' ||
         wf.showHubCpPicker ||
-        wf.isUnregisteredCp ||
-        wf.requiresAssignedStaff;
+        wf.isUnregisteredCp;
   }
 
   bool get _isStrictExistingCp {
@@ -570,20 +569,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     if (firmName.isNotEmpty) _companyCtrl.text = firmName;
     if (cp.email.trim().isNotEmpty) _emailCtrl.text = cp.email.trim();
 
-    final assignedEmp = _findEmployeeById(cp.assignedToEmployeeId);
+    final suggestedEmp = _findEmployeeById(cp.assignedToEmployeeId);
     setState(() {
       _selectedChannelPartner = cp;
-      _selectedVisitorType = 'CHANNEL_PARTNER';
+      _selectedVisitorType = cp.role.toUpperCase().isNotEmpty ? cp.role.toUpperCase() : 'CP';
       _isNewCp = cp.isNewCp;
-      _assignedToEmployee = assignedEmp;
-      _currentlyHandledByEmployee = assignedEmp;
-      _selectedHost = assignedEmp;
+      _assignedToEmployee = null;
+      if (suggestedEmp != null) {
+        _currentlyHandledByEmployee = suggestedEmp;
+        _selectedHost = suggestedEmp;
+      }
     });
-    _showToast(
-      assignedEmp != null
-          ? 'Loaded CP ${cp.displayName} (Assigned to ${assignedEmp.fullName})'
-          : 'Loaded CP ${cp.displayName} — please select available staff',
-    );
+    _showToast('Loaded ${cp.role} ${cp.displayName}');
   }
 
   Future<void> _openTransferLeadToCpDialog(
@@ -756,10 +753,12 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           final cpMatch = _channelPartners.where((c) => c.id == p.hubPartnerId);
           if (cpMatch.isNotEmpty) _selectedChannelPartner = cpMatch.first;
         }
-        final assignedEmp = _findEmployeeById(p.assignedToEmployeeId ?? p.lastHostId);
-        _assignedToEmployee = assignedEmp;
-        _currentlyHandledByEmployee = assignedEmp;
-        _selectedHost = assignedEmp;
+        final hostEmp = _findEmployeeById(p.lastHostId);
+        _assignedToEmployee = null;
+        if (hostEmp != null) {
+          _currentlyHandledByEmployee = hostEmp;
+          _selectedHost = hostEmp;
+        }
       } else {
         final toMeetEmp = _findEmployeeById(p.assignedToEmployeeId ?? p.lastHostId);
         if (toMeetEmp != null) {
@@ -842,8 +841,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         if (_remarksCtrl.text.trim().isNotEmpty) 'remarks': _remarksCtrl.text.trim(),
         'purpose': _selectedPurpose,
         'hostEmployeeId': toMeetEmp.employeeId,
-        'assignedToEmployeeId': toMeetEmp.employeeId,
-        'assignedToName': toMeetEmp.fullName,
+        if (_activeWorkflow.requiresAssignedStaff || _isCpCustomerType) ...{
+          'assignedToEmployeeId': toMeetEmp.employeeId,
+          'assignedToName': toMeetEmp.fullName,
+        },
         'currentlyHandledById': availableEmp.employeeId,
         'currentlyHandledByName': availableEmp.fullName,
         'buildingId': _selectedBuilding?.id,
@@ -2257,8 +2258,10 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
   }
 
   Widget _buildToMeetAndAvailableSelectors(_VmsPalette p) {
-    final toMeetEmp = _assignedToEmployee ?? _selectedHost;
-    final bool isRevisitLocked = _returningProfile != null &&
+    final bool assignsStaff = _activeWorkflow.requiresAssignedStaff || _isCpCustomerType;
+    final toMeetEmp = assignsStaff ? (_assignedToEmployee ?? _selectedHost) : _selectedHost;
+    final bool isRevisitLocked = assignsStaff &&
+        _returningProfile != null &&
         (_returningProfile!.totalVisits > 0 || _returningProfile!.crmLeadId != null) &&
         toMeetEmp != null;
 
@@ -2268,7 +2271,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         Row(
           children: [
             Text(
-              'TO MEET (PRIMARY SALES) *',
+              assignsStaff ? 'ASSIGNED STAFF (PRIMARY SALES) *' : 'TO MEET *',
               style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: p.gold),
             ),
             if (isRevisitLocked) ...[

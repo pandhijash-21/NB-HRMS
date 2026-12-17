@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/services/form_draft_service.dart';
-import '../../../../core/widgets/form_draft_banner.dart';
 import '../../data/leave_repository.dart';
 import '../../domain/leave_models.dart';
 
@@ -305,57 +303,32 @@ class _WfhSectionCardState extends State<WfhSectionCard> {
   }
 }
 
-/// Dialog: Apply for Work From Home (Full Day / Half Day, Sessions, Reason)
+/// Dialog: Apply or Edit Work From Home (Full Day / Half Day, Sessions, Reason)
 Future<void> showApplyWfhDialog(
   BuildContext context, {
   DateTime? initialDate,
+  LeaveApplication? existingApplication,
   VoidCallback? onSuccess,
 }) async {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   const accentColor = Color(0xFF0D9488);
+  final isEditing = existingApplication != null;
 
-  DateTime fromDate = initialDate ?? DateTime.now();
-  DateTime toDate = initialDate ?? DateTime.now();
-  bool isHalfDay = false;
-  String halfDaySession = 'MORNING'; // 'MORNING' | 'AFTERNOON'
-  final reasonCtrl = TextEditingController();
+  DateTime fromDate = (isEditing ? DateTime.tryParse(existingApplication.fromDate) : null) ??
+      initialDate ??
+      DateTime.now();
+  DateTime toDate = (isEditing ? DateTime.tryParse(existingApplication.toDate) : null) ??
+      initialDate ??
+      DateTime.now();
+  bool isHalfDay = isEditing ? existingApplication.isHalfDay : false;
+  String halfDaySession = (isEditing && existingApplication.halfDaySession != null)
+      ? existingApplication.halfDaySession!.toUpperCase()
+      : 'MORNING'; // 'MORNING' | 'AFTERNOON'
+  final reasonCtrl = TextEditingController(
+    text: isEditing ? existingApplication.reason : '',
+  );
   final formKey = GlobalKey<FormState>();
   bool isSubmitting = false;
-
-  const draftKey = 'wfh_apply';
-  final draft = await FormDraftService.instance.loadDraftInfo(draftKey);
-  DateTime? draftTime;
-  if (draft != null) {
-    draftTime = draft.savedAt;
-    final d = draft.data;
-    if (d['reason'] != null) reasonCtrl.text = d['reason'].toString();
-    if (d['isHalfDay'] != null) isHalfDay = d['isHalfDay'] == true;
-    if (d['halfDaySession'] != null) halfDaySession = d['halfDaySession'].toString();
-    if (d['fromDate'] != null) {
-      final parsed = DateTime.tryParse(d['fromDate'].toString());
-      if (parsed != null) fromDate = parsed;
-    }
-    if (d['toDate'] != null) {
-      final parsed = DateTime.tryParse(d['toDate'].toString());
-      if (parsed != null) toDate = parsed;
-    }
-  }
-
-  void autoSave({bool immediate = false}) {
-    FormDraftService.instance.autoSave(
-      formId: draftKey,
-      data: {
-        'reason': reasonCtrl.text,
-        'isHalfDay': isHalfDay,
-        'halfDaySession': halfDaySession,
-        'fromDate': fromDate.toIso8601String(),
-        'toDate': toDate.toIso8601String(),
-      },
-      immediate: immediate,
-    );
-  }
-
-  reasonCtrl.addListener(autoSave);
 
   await showDialog<void>(
     context: context,
@@ -368,12 +341,7 @@ Future<void> showApplyWfhDialog(
           final screenWidth = MediaQuery.of(ctx).size.width;
           final dialogWidth = (screenWidth * 0.92).clamp(340.0, 720.0);
 
-          return PopScope(
-            canPop: true,
-            onPopInvokedWithResult: (didPop, _) {
-              if (didPop) autoSave(immediate: true);
-            },
-            child: AlertDialog(
+          return AlertDialog(
             backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             titlePadding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
@@ -390,10 +358,10 @@ Future<void> showApplyWfhDialog(
                   child: const Icon(Icons.home_work_rounded, color: accentColor, size: 22),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Apply for Work From Home',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                    isEditing ? 'Edit Work From Home Request' : 'Apply for Work From Home',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
                   ),
                 ),
               ],
@@ -407,26 +375,10 @@ Future<void> showApplyWfhDialog(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (draftTime != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: FormDraftBanner(
-                            savedAt: draftTime!,
-                            onDiscard: () async {
-                              await FormDraftService.instance.clearDraft(draftKey);
-                              setDlgState(() {
-                                draftTime = null;
-                                reasonCtrl.clear();
-                                isHalfDay = false;
-                                halfDaySession = 'MORNING';
-                                fromDate = initialDate ?? DateTime.now();
-                                toDate = initialDate ?? DateTime.now();
-                              });
-                            },
-                          ),
-                        ),
                       Text(
-                        'Submit your Work From Home request. HR approval is required before it is calculated in your attendance record.',
+                        isEditing
+                            ? 'Update your pending Work From Home request before it is approved or rejected.'
+                            : 'Submit your Work From Home request. HR approval is required before it is calculated in your attendance record.',
                         style: TextStyle(
                           fontSize: 13,
                           color: isDark ? Colors.white70 : const Color(0xFF607D8B),
@@ -866,20 +818,34 @@ Future<void> showApplyWfhDialog(
                         setDlgState(() => isSubmitting = true);
                         try {
                           final repo = context.read<LeaveRepository>();
-                          await repo.applyWfh(
-                            fromDate: _formatYmd(fromDate),
-                            toDate: _formatYmd(isHalfDay ? fromDate : toDate),
-                            reason: reasonCtrl.text.trim(),
-                            isHalfDay: isHalfDay,
-                            halfDaySession: isHalfDay ? halfDaySession : null,
-                          );
-                          await FormDraftService.instance.clearDraft(draftKey);
+                          if (isEditing) {
+                            await repo.updateWfh(
+                              applicationId: existingApplication.id,
+                              fromDate: _formatYmd(fromDate),
+                              toDate: _formatYmd(isHalfDay ? fromDate : toDate),
+                              reason: reasonCtrl.text.trim(),
+                              isHalfDay: isHalfDay,
+                              halfDaySession: isHalfDay ? halfDaySession : null,
+                            );
+                          } else {
+                            await repo.applyWfh(
+                              fromDate: _formatYmd(fromDate),
+                              toDate: _formatYmd(isHalfDay ? fromDate : toDate),
+                              reason: reasonCtrl.text.trim(),
+                              isHalfDay: isHalfDay,
+                              halfDaySession: isHalfDay ? halfDaySession : null,
+                            );
+                          }
                           if (context.mounted) {
                             Navigator.pop(dlgCtx);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('WFH request submitted successfully. Awaiting HR approval.'),
-                                backgroundColor: Color(0xFF0D9488),
+                              SnackBar(
+                                content: Text(
+                                  isEditing
+                                      ? 'WFH request updated successfully.'
+                                      : 'WFH request submitted successfully. Awaiting HR approval.',
+                                ),
+                                backgroundColor: const Color(0xFF0D9488),
                               ),
                             );
                             onSuccess?.call();
@@ -888,7 +854,11 @@ Future<void> showApplyWfhDialog(
                           setDlgState(() => isSubmitting = false);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Failed to submit WFH request: $e')),
+                              SnackBar(
+                                content: Text(
+                                  'Failed to ${isEditing ? 'update' : 'submit'} WFH request: $e',
+                                ),
+                              ),
                             );
                           }
                         }
@@ -903,15 +873,18 @@ Future<void> showApplyWfhDialog(
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
-                    : const Text('Submit WFH Request', style: TextStyle(fontWeight: FontWeight.w700)),
+                    : Text(
+                        isEditing ? 'Save Changes' : 'Submit WFH Request',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
               ),
             ],
-          ),
           );
         },
       );
     },
   );
+  reasonCtrl.dispose();
 }
 
 /// Dialog: Admin WFH Configuration (Multi-select Checkboxes for all Employees)
@@ -1561,173 +1534,222 @@ Future<void> showMyWfhRequestsDialog(BuildContext context) async {
   await showDialog<void>(
     context: context,
     builder: (dlgCtx) {
-      return AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.history_rounded, color: accentColor, size: 22),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text(
-                'My WFH Requests',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 520,
-          height: 400,
-          child: loading
-              ? const Center(child: CircularProgressIndicator(color: accentColor))
-              : error != null
-                  ? Center(child: Text(error))
-                  : apps.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.home_work_outlined, size: 48, color: isDark ? Colors.white24 : Colors.grey.shade400),
-                              const SizedBox(height: 12),
-                              Text(
-                                'No WFH requests submitted yet.',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: isDark ? Colors.white60 : const Color(0xFF607D8B),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: apps.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 12),
-                          itemBuilder: (ctx, i) {
-                            final app = apps[i];
-                            final statusStr = app.status.toUpperCase();
-                            final isApproved = statusStr == 'APPROVED';
-                            final isRejected = statusStr == 'REJECTED';
+      return StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          Future<void> reload() async {
+            setDlgState(() {
+              loading = true;
+              error = null;
+            });
+            try {
+              final fresh = await repo.getMyWfhApplications();
+              if (ctx.mounted) {
+                setDlgState(() {
+                  apps = fresh;
+                  loading = false;
+                });
+              }
+            } catch (e) {
+              if (ctx.mounted) {
+                setDlgState(() {
+                  error = e.toString();
+                  loading = false;
+                });
+              }
+            }
+          }
 
-                            final statusColor = isApproved
-                                ? const Color(0xFF0D9488)
-                                : isRejected
-                                    ? Colors.red
-                                    : Colors.orange;
-
-                            return Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: isDark ? const Color(0xFF2B2722) : const Color(0xFFF8FAFC),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: isDark ? Colors.white12 : Colors.grey.shade300,
-                                ),
-                              ),
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.history_rounded, color: accentColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'My WFH Requests',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              height: 400,
+              child: loading
+                  ? const Center(child: CircularProgressIndicator(color: accentColor))
+                  : error != null
+                      ? Center(child: Text(error!))
+                      : apps.isEmpty
+                          ? Center(
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        app.applicationNo,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13,
-                                          color: isDark ? Colors.white : const Color(0xFF212F3D),
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: statusColor.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: statusColor.withValues(alpha: 0.4)),
-                                        ),
-                                        child: Text(
-                                          statusStr,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: statusColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
+                                  Icon(Icons.home_work_outlined, size: 48, color: isDark ? Colors.white24 : Colors.grey.shade400),
+                                  const SizedBox(height: 12),
                                   Text(
-                                    'Dates: ${app.fromDate} to ${app.toDate} (${app.totalDays.toInt()} day${app.totalDays > 1 ? 's' : ''})',
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                                    'No WFH requests submitted yet.',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.white60 : const Color(0xFF607D8B),
+                                    ),
                                   ),
-                                  if (app.reason.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Remarks: ${app.reason}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: isDark ? Colors.white70 : const Color(0xFF607D8B),
-                                      ),
-                                    ),
-                                  ],
-                                  if (app.approvalSteps.isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    const Divider(height: 1),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: app.approvalSteps.map((step) {
-                                        final isDone = step.action != null;
-                                        final isStepApproved = (step.action ?? '').toUpperCase() == 'APPROVED' ||
-                                            (step.action ?? '').toUpperCase() == 'RECOMMENDED';
-                                        return Padding(
-                                          padding: const EdgeInsets.only(right: 8),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                isDone
-                                                    ? (isStepApproved ? Icons.check_circle_rounded : Icons.cancel_rounded)
-                                                    : Icons.radio_button_unchecked_rounded,
-                                                size: 13,
-                                                color: isDone
-                                                    ? (isStepApproved ? const Color(0xFF0D9488) : Colors.red)
-                                                    : Colors.grey,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Tier ${step.stepNumber}',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: isDark ? Colors.white60 : Colors.grey.shade600,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      }).toList(),
-                                    ),
-                                  ],
                                 ],
                               ),
-                            );
-                          },
-                        ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dlgCtx),
-            child: const Text('Close'),
-          ),
-        ],
+                            )
+                          : ListView.separated(
+                              itemCount: apps.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 12),
+                              itemBuilder: (itemCtx, i) {
+                                final app = apps[i];
+                                final statusStr = app.status.toUpperCase();
+                                final isApproved = statusStr == 'APPROVED';
+                                final isRejected = statusStr == 'REJECTED';
+                                final isPending = statusStr == 'PENDING';
+
+                                final statusColor = isApproved
+                                    ? const Color(0xFF0D9488)
+                                    : isRejected
+                                        ? Colors.red
+                                        : Colors.orange;
+
+                                return Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: isDark ? const Color(0xFF2B2722) : const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isDark ? Colors.white12 : Colors.grey.shade300,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            app.applicationNo,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 13,
+                                              color: isDark ? Colors.white : const Color(0xFF212F3D),
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          if (isPending) ...[
+                                            TextButton.icon(
+                                              onPressed: () => showApplyWfhDialog(
+                                                context,
+                                                existingApplication: app,
+                                                onSuccess: reload,
+                                              ),
+                                              style: TextButton.styleFrom(
+                                                foregroundColor: accentColor,
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              ),
+                                              icon: const Icon(Icons.edit_outlined, size: 14),
+                                              label: const Text(
+                                                'Edit',
+                                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                          ],
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: statusColor.withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(color: statusColor.withValues(alpha: 0.4)),
+                                            ),
+                                            child: Text(
+                                              statusStr,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: statusColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Dates: ${app.fromDate} to ${app.toDate} (${app.totalDays.toInt()} day${app.totalDays > 1 ? 's' : ''})',
+                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                                      ),
+                                      if (app.reason.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Remarks: ${app.reason}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: isDark ? Colors.white70 : const Color(0xFF607D8B),
+                                          ),
+                                        ),
+                                      ],
+                                      if (app.approvalSteps.isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        const Divider(height: 1),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: app.approvalSteps.map((step) {
+                                            final isDone = step.action != null;
+                                            final isStepApproved = (step.action ?? '').toUpperCase() == 'APPROVED' ||
+                                                (step.action ?? '').toUpperCase() == 'RECOMMENDED';
+                                            return Padding(
+                                              padding: const EdgeInsets.only(right: 8),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    isDone
+                                                        ? (isStepApproved ? Icons.check_circle_rounded : Icons.cancel_rounded)
+                                                        : Icons.radio_button_unchecked_rounded,
+                                                    size: 13,
+                                                    color: isDone
+                                                        ? (isStepApproved ? const Color(0xFF0D9488) : Colors.red)
+                                                        : Colors.grey,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    'Tier ${step.stepNumber}',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: isDark ? Colors.white60 : Colors.grey.shade600,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dlgCtx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
       );
     },
   );

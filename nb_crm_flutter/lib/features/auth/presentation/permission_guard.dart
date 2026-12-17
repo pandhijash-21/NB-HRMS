@@ -133,7 +133,9 @@ class _PermissionGuardState extends State<PermissionGuard> {
       });
     }
 
-    final result = await LocationAccessGate.ensureReadyForApp();
+    final result = await LocationAccessGate.ensureReadyForApp(
+      context: mounted ? context : null,
+    );
     if (!mounted) return;
 
     if (!result.allowed) {
@@ -198,6 +200,7 @@ class _PermissionGuardState extends State<PermissionGuard> {
     }
 
     final result = await LocationAccessGate.ensureReadyForLogin(
+      context: null,
       requireGpsFix: false,
     );
     if (!mounted) return;
@@ -247,7 +250,9 @@ class _PermissionGuardState extends State<PermissionGuard> {
     });
 
     if (kIsWeb) {
-      final result = await LocationAccessGate.ensureReadyForApp();
+      final result = await LocationAccessGate.ensureReadyForApp(
+      context: mounted ? context : null,
+    );
       if (!mounted) return;
       if (result.allowed) {
         await _startTracking();
@@ -268,7 +273,9 @@ class _PermissionGuardState extends State<PermissionGuard> {
       return;
     }
 
-    final result = await LocationAccessGate.ensureReadyForApp();
+    final result = await LocationAccessGate.ensureReadyForApp(
+      context: mounted ? context : null,
+    );
     if (!mounted) return;
     if (!result.allowed) {
       setState(() {

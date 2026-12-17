@@ -164,6 +164,112 @@ export const leaveApplicationService = {
     return app;
   },
 
+  async updateWfh(
+    applicationId: string,
+    input: {
+      employeeId: number;
+      fromDate: Date | string;
+      toDate: Date | string;
+      isHalfDay?: boolean;
+      halfDaySession?: 'MORNING' | 'AFTERNOON' | null;
+      reason: string;
+      isAppliedByAdmin?: boolean;
+    },
+  ) {
+    const existing = await prisma.leaveApplication.findUnique({
+      where: { id: applicationId },
+      include: { leaveType: { select: { id: true, code: true, allowHalfDay: true } } },
+    });
+    if (!existing) throw new Error('WFH request not found');
+    if (String(existing.leaveType?.code ?? '').toUpperCase() !== 'WFH') {
+      throw new Error('Only WFH requests can be edited here');
+    }
+    if (!input.isAppliedByAdmin && existing.employeeId !== input.employeeId) {
+      throw new Error('Not authorized to edit this WFH request');
+    }
+    if (existing.status !== 'PENDING') {
+      throw new Error('Only pending WFH requests can be edited');
+    }
+
+    if (!input.isAppliedByAdmin) {
+      const isAllowed = await leaveAdminService.isEmployeeWfhAllowed(existing.employeeId);
+      if (!isAllowed) {
+        throw new Error('You are not authorized to apply for Work From Home (WFH). Please contact HR/Admin.');
+      }
+    }
+
+    const from = toUtcDateOnly(input.fromDate);
+    const isHalfDay = Boolean(input.isHalfDay);
+    const to = isHalfDay ? from : toUtcDateOnly(input.toDate);
+    const halfDaySession = isHalfDay ? (input.halfDaySession ?? 'MORNING') : null;
+
+    if (isHalfDay && !existing.leaveType.allowHalfDay) {
+      throw new Error('Half-day WFH is not allowed');
+    }
+
+    const totalDays = await calculateLeaveDays({
+      fromDate: from,
+      toDate: to,
+      isHalfDay,
+      leaveTypeId: existing.leaveTypeId,
+    });
+    if (totalDays <= 0) throw new Error('No working days in selected date range');
+
+    const overlap = await prisma.leaveApplication.findFirst({
+      where: {
+        id: { not: applicationId },
+        employeeId: existing.employeeId,
+        status: { in: ['PENDING', 'APPROVED'] },
+        fromDate: { lte: to },
+        toDate: { gte: from },
+      },
+    });
+    if (overlap) throw new Error('Overlapping leave application already exists for this period');
+
+    const assignmentId = await employmentChangeService.resolveAssignmentIdForLeave({
+      employeeId: existing.employeeId,
+      fromDate: from,
+    });
+
+    const datesOrDurationChanged =
+      from.getTime() !== existing.fromDate.getTime() ||
+      to.getTime() !== existing.toDate.getTime() ||
+      isHalfDay !== existing.isHalfDay ||
+      halfDaySession !== existing.halfDaySession;
+
+    await prisma.leaveApplication.update({
+      where: { id: applicationId },
+      data: {
+        assignmentId,
+        fromDate: from,
+        toDate: to,
+        isHalfDay,
+        halfDaySession,
+        totalDays,
+        reason: input.reason,
+      },
+    });
+
+    if (datesOrDurationChanged) {
+      await prisma.leaveApprovalStep.updateMany({
+        where: { applicationId, isSuperseded: false },
+        data: { isSuperseded: true },
+      });
+      await leaveApprovalWorkflowService.createStepsForApplication(applicationId);
+    }
+
+    return prisma.leaveApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        leaveType: { select: { name: true, code: true } },
+        approvalSteps: {
+          where: { isSuperseded: false },
+          orderBy: { stepNumber: 'asc' },
+        },
+      },
+    });
+  },
+
   async cancel(applicationId: string, actorId: string, actorEmployeeId: number) {
     const app = await prisma.leaveApplication.findUnique({ where: { id: applicationId } });
     if (!app) throw new Error('Application not found');

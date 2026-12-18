@@ -2,6 +2,19 @@ import { prisma } from '../../config/prisma';
 import { diffAndAudit } from './audit.helpers';
 import type { Request } from 'express';
 import { syncEmployeeRoleFromDesignation } from '../designation/designationRole.util';
+import { emitErpUpdate } from '../collaboration/socket';
+
+function isAdminActor(req: Request): boolean {
+  const r = String(req.user?.roleName ?? '')
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '');
+  return (
+    r === 'SUPERADMIN' ||
+    r === 'SYSTEMADMIN' ||
+    r === 'SYSTEMADMINISTRATOR' ||
+    r === 'ADMIN'
+  );
+}
 
 type GeneralInfoInput = {
   fullName?: string;
@@ -82,10 +95,43 @@ export const generalService = {
     if (!existing) throw { status: 404, message: 'General info not found' };
 
     const existingCode = existing.employeeCode?.trim() || '';
-    if (existingCode && input.employeeCode !== undefined) {
+    let nextEmployeeCode: string | undefined;
+    if (input.employeeCode !== undefined) {
       const incomingCode = input.employeeCode == null ? '' : String(input.employeeCode).trim();
-      if (incomingCode !== existingCode) {
-        throw { status: 400, message: 'Employee code cannot be changed' };
+      if (existingCode && incomingCode !== existingCode) {
+        if (!isAdminActor(req)) {
+          throw { status: 403, message: 'Only Admin can change employee code' };
+        }
+        if (!incomingCode) {
+          throw { status: 400, message: 'Employee code cannot be empty' };
+        }
+      }
+      if (incomingCode && incomingCode.toLowerCase() !== existingCode.toLowerCase()) {
+        const [dupGi, dupUser] = await Promise.all([
+          prisma.employeeGeneralInfo.findFirst({
+            where: {
+              employeeId: { not: employeeId },
+              employeeCode: { equals: incomingCode, mode: 'insensitive' },
+            },
+            select: { employeeId: true },
+          }),
+          prisma.user.findFirst({
+            where: {
+              OR: [{ employeeId: { not: employeeId } }, { employeeId: null }],
+              username: { equals: incomingCode, mode: 'insensitive' },
+            },
+            select: { id: true },
+          }),
+        ]);
+        if (dupGi) {
+          throw { status: 409, message: 'Employee code is already assigned to another employee' };
+        }
+        if (dupUser) {
+          throw { status: 409, message: 'Employee code conflicts with an existing username' };
+        }
+      }
+      if (incomingCode) {
+        nextEmployeeCode = incomingCode;
       }
     }
 
@@ -94,7 +140,7 @@ export const generalService = {
     // Normalize empty punchId to null for unique constraint
     const data = {
       ...restInput,
-      ...(existingCode ? {} : input.employeeCode !== undefined ? { employeeCode: input.employeeCode } : {}),
+      ...(nextEmployeeCode !== undefined ? { employeeCode: nextEmployeeCode } : {}),
       weeklyOffDays: normalizeWeeklyOffDays(input.weeklyOffDays),
       punchId:
         input.punchId !== undefined
@@ -128,6 +174,12 @@ export const generalService = {
       before:     existing as Record<string, unknown>,
       after:      updated  as Record<string, unknown>,
     });
+
+    if (nextEmployeeCode && nextEmployeeCode !== existingCode) {
+      try {
+        emitErpUpdate('employees', String(employeeId), 'update');
+      } catch (_) {}
+    }
 
     // Punch ID changed → auto-import that machine CardNO into this employee (for testing rematch)
     const prevPunch = existing.punchId?.trim() || null;

@@ -585,7 +585,8 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
           _buildTextField(
             'Employee Code',
             _empCodeCtrl,
-            readOnly: (widget.profile.generalInfo?.employeeCode ?? '').trim().isNotEmpty,
+            readOnly: !isAdmin &&
+                (widget.profile.generalInfo?.employeeCode ?? '').trim().isNotEmpty,
           ),
           _buildTextField('Punch ID (biometric Empcode)', _punchIdCtrl),
           _buildHelperChip('Must match the biometric machine Empcode — not employee code'),
@@ -1019,9 +1020,11 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
         }
         return;
       }
+      final canEditEmployeeCode = isAdminRole(ref.read(authNotifierProvider).user?.role) ||
+          (widget.profile.generalInfo?.employeeCode ?? '').trim().isEmpty;
       final rematch = await notifier.updateGeneralInfoDirect({
         'fullName': _fullNameCtrl.text.trim(),
-        if ((widget.profile.generalInfo?.employeeCode ?? '').trim().isEmpty && empCode.isNotEmpty)
+        if (canEditEmployeeCode && empCode.isNotEmpty)
           'employeeCode': empCode,
         'punchId': punchId.isEmpty ? null : punchId,
         'organization': _organization.trim(),

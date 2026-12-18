@@ -45,15 +45,23 @@ function mapInstitute(row: {
   bankBranch: string | null;
   isChildCompany: boolean;
   parentOrganizationId: string | null;
+  isBranchCompany: boolean;
+  parentInstituteId: string | null;
   isActive: boolean;
   sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
   parentOrganization?: { id: string; code: string; name: string } | null;
+  parentInstitute?: { id: string; code: string; name: string } | null;
 }) {
-  const { parentOrganization, ...rest } = row;
+  const { parentOrganization, parentInstitute, ...rest } = row;
+  const displayName =
+    rest.isBranchCompany && parentInstitute
+      ? `${parentInstitute.name} - ${rest.name}`
+      : rest.name;
   return {
     ...rest,
+    displayName,
     createdAt: rest.createdAt.toISOString(),
     updatedAt: rest.updatedAt.toISOString(),
     parentOrganization: parentOrganization
@@ -63,11 +71,19 @@ function mapInstitute(row: {
           name: parentOrganization.name,
         }
       : null,
+    parentInstitute: parentInstitute
+      ? {
+          id: parentInstitute.id,
+          code: parentInstitute.code,
+          name: parentInstitute.name,
+        }
+      : null,
   };
 }
 
 const parentInclude = {
   parentOrganization: { select: { id: true, code: true, name: true } },
+  parentInstitute: { select: { id: true, code: true, name: true } },
 } as const;
 
 export type InstituteCreateInput = CompanyProfileInput & {
@@ -76,6 +92,8 @@ export type InstituteCreateInput = CompanyProfileInput & {
   sortOrder?: number;
   isChildCompany?: boolean;
   parentOrganizationId?: string | null;
+  isBranchCompany?: boolean;
+  parentInstituteId?: string | null;
 };
 
 export type InstituteUpdateInput = CompanyProfileInput & {
@@ -85,7 +103,59 @@ export type InstituteUpdateInput = CompanyProfileInput & {
   sortOrder?: number;
   isChildCompany?: boolean;
   parentOrganizationId?: string | null;
+  isBranchCompany?: boolean;
+  parentInstituteId?: string | null;
 };
+
+async function resolveBranchCompany(
+  isBranchCompany: boolean | undefined,
+  parentInstituteId: string | null | undefined,
+  current?: { id: string; isBranchCompany: boolean; parentInstituteId: string | null },
+) {
+  const branch =
+    isBranchCompany !== undefined ? Boolean(isBranchCompany) : (current?.isBranchCompany ?? false);
+  let parentId =
+    parentInstituteId !== undefined
+      ? parentInstituteId
+      : (current?.parentInstituteId ?? null);
+
+  if (!branch) {
+    parentId = null;
+  } else if (!parentId) {
+    throw new Error('Parent subcompany is required for a branch company');
+  } else {
+    if (current && parentId === current.id) {
+      throw new Error('A subcompany cannot be a branch of itself');
+    }
+    const parent = await prisma.institute.findFirst({
+      where: { id: parentId, isActive: true },
+      select: { id: true, isBranchCompany: true, parentOrganizationId: true },
+    });
+    if (!parent) throw new Error('Parent subcompany not found or inactive');
+    if (parent.isBranchCompany) {
+      throw new Error('Cannot nest a branch company under another branch company');
+    }
+    if (current) {
+      const childBranchCount = await prisma.institute.count({
+        where: { parentInstituteId: current.id },
+      });
+      if (childBranchCount > 0) {
+        throw new Error('Cannot convert a subcompany with existing branch companies into a branch');
+      }
+    }
+    return {
+      isBranchCompany: true,
+      parentInstituteId: parent.id,
+      inheritedOrganizationId: parent.parentOrganizationId,
+    };
+  }
+
+  return {
+    isBranchCompany: false,
+    parentInstituteId: parentId,
+    inheritedOrganizationId: undefined as string | null | undefined,
+  };
+}
 
 async function resolveChildCompany(
   isChildCompany: boolean | undefined,
@@ -149,7 +219,10 @@ export const instituteService = {
     }
 
     assertRequiredCompanyFields(data, { requireAll: true });
-    const child = await resolveChildCompany(data.isChildCompany, data.parentOrganizationId);
+    const branch = await resolveBranchCompany(data.isBranchCompany, data.parentInstituteId);
+    const child = branch.isBranchCompany
+      ? { isChildCompany: false, parentOrganizationId: branch.inheritedOrganizationId ?? null }
+      : await resolveChildCompany(data.isChildCompany, data.parentOrganizationId);
 
     const clash = await prisma.institute.findFirst({
       where: { OR: [{ code }, { name }] },
@@ -164,6 +237,8 @@ export const instituteService = {
         sortOrder: data.sortOrder ?? 0,
         isChildCompany: child.isChildCompany,
         parentOrganizationId: child.parentOrganizationId,
+        isBranchCompany: branch.isBranchCompany,
+        parentInstituteId: branch.parentInstituteId,
         ...profile,
       } as Parameters<typeof prisma.institute.create>[0]['data'],
       include: parentInclude,
@@ -195,10 +270,19 @@ export const instituteService = {
       if (clash) throw new Error('Institute code or name already exists');
     }
 
-    const child =
-      data.isChildCompany !== undefined || data.parentOrganizationId !== undefined
-        ? await resolveChildCompany(data.isChildCompany, data.parentOrganizationId, current)
+    const branch =
+      data.isBranchCompany !== undefined || data.parentInstituteId !== undefined
+        ? await resolveBranchCompany(data.isBranchCompany, data.parentInstituteId, current)
         : null;
+
+    const effectiveIsBranch = branch ? branch.isBranchCompany : current.isBranchCompany;
+    const child = effectiveIsBranch
+      ? (branch
+          ? { isChildCompany: false, parentOrganizationId: branch.inheritedOrganizationId ?? null }
+          : null)
+      : (data.isChildCompany !== undefined || data.parentOrganizationId !== undefined
+          ? await resolveChildCompany(data.isChildCompany, data.parentOrganizationId, current)
+          : null);
 
     const profile = companyProfileToPrismaData(data);
 
@@ -214,6 +298,12 @@ export const instituteService = {
             ? {
                 isChildCompany: child.isChildCompany,
                 parentOrganizationId: child.parentOrganizationId,
+              }
+            : {}),
+          ...(branch
+            ? {
+                isBranchCompany: branch.isBranchCompany,
+                parentInstituteId: branch.parentInstituteId,
               }
             : {}),
           ...profile,
@@ -249,6 +339,7 @@ export const instituteService = {
             generalInfoRecords: true,
             positionSlots: true,
             assignments: true,
+            branchCompanies: true,
           },
         },
       },
@@ -258,7 +349,8 @@ export const instituteService = {
     const inUse =
       current._count.generalInfoRecords +
       current._count.positionSlots +
-      current._count.assignments;
+      current._count.assignments +
+      current._count.branchCompanies;
     if (inUse > 0) {
       return mapInstitute(
         await prisma.institute.update({

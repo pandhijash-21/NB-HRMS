@@ -1260,7 +1260,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
                 items: [
                   const DropdownMenuItem<String?>(value: null, child: Text('Select subsidiary company...')),
                   ...institutes.map(
-                    (inst) => DropdownMenuItem<String?>(value: inst.id, child: Text(inst.name)),
+                    (inst) => DropdownMenuItem<String?>(value: inst.id, child: Text(inst.displayName)),
                   ),
                 ],
                 onChanged: (v) => setState(() => _instituteId = v),

@@ -126,7 +126,15 @@ function mapBody(body: Record<string, unknown>) {
 
 const include = {
   organization: { select: { id: true, code: true, name: true } },
-  institute: { select: { id: true, code: true, name: true } },
+  institute: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isBranchCompany: true,
+      parentInstitute: { select: { name: true } },
+    },
+  },
   owner: {
     select: {
       id: true,

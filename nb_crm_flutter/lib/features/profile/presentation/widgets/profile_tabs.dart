@@ -65,7 +65,7 @@ class _GeneralViewTabState extends State<GeneralViewTab> with AutomaticKeepAlive
     }
     if (info?.instituteId != null) {
       for (final inst in institutes) {
-        if (inst.id == info!.instituteId) return inst.name;
+        if (inst.id == info!.instituteId) return inst.displayName;
       }
     }
     final subOrg = info?.subOrganization?.trim();

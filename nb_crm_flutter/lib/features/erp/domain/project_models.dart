@@ -58,10 +58,17 @@ class ErpProjectRef {
     if (json == null) {
       return const ErpProjectRef(id: '', code: '', name: '');
     }
+    final rawName = json['name']?.toString() ?? '';
+    final parentInst = json['parentInstitute'];
+    final isBranch = json['isBranchCompany'] == true;
+    final parentName = parentInst is Map ? parentInst['name']?.toString() : null;
+    final displayName = isBranch && parentName != null && parentName.isNotEmpty
+        ? '$parentName - $rawName'
+        : rawName;
     return ErpProjectRef(
       id: json['id']?.toString() ?? '',
       code: json['code']?.toString() ?? '',
-      name: json['name']?.toString() ?? '',
+      name: displayName,
     );
   }
 }

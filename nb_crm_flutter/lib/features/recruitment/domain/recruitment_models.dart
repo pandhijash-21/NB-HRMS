@@ -58,7 +58,17 @@ class JobRequirement {
       requiredExperience: json['requiredExperience']?.toString(),
       requiredSkills: json['requiredSkills']?.toString(),
       isActive: json['isActive'] == true,
-      instituteName: institute is Map ? institute['name']?.toString() : null,
+      instituteName: () {
+        if (institute is! Map) return null;
+        final rawName = institute['name']?.toString();
+        final parentInst = institute['parentInstitute'];
+        final isBranch = institute['isBranchCompany'] == true;
+        final parentName = parentInst is Map ? parentInst['name']?.toString() : null;
+        if (isBranch && parentName != null && parentName.isNotEmpty && rawName != null) {
+          return '$parentName - $rawName';
+        }
+        return rawName;
+      }(),
       designationName: designation is Map ? designation['name']?.toString() : null,
       candidateCount: count is Map ? (count['candidates'] as num?)?.toInt() ?? 0 : 0,
     );

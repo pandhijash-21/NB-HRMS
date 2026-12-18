@@ -1389,12 +1389,16 @@ model Institute {
   bankBranch           String?  @map("bank_branch")
   isChildCompany       Boolean  @default(false) @map("is_child_company")
   parentOrganizationId String?  @map("parent_organization_id")
+  isBranchCompany      Boolean  @default(false) @map("is_branch_company")
+  parentInstituteId    String?  @map("parent_institute_id")
   isActive             Boolean  @default(true) @map("is_active")
   sortOrder            Int      @default(0) @map("sort_order")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
   parentOrganization Organization?         @relation(fields: [parentOrganizationId], references: [id])
+  parentInstitute    Institute?            @relation("InstituteBranches", fields: [parentInstituteId], references: [id])
+  branchCompanies    Institute[]           @relation("InstituteBranches")
   generalInfoRecords EmployeeGeneralInfo[]
   positionSlots      PositionSlot[]
   assignments        EmployeeAssignment[]
@@ -1402,6 +1406,7 @@ model Institute {
   erpProjects        ErpProject[]
 
   @@index([parentOrganizationId])
+  @@index([parentInstituteId])
   @@map("institutes")
 }
 

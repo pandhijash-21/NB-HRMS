@@ -126,7 +126,7 @@ class _InstituteDetailScreenState extends State<InstituteDetailScreen> {
           ),
         ),
         Text(
-          data.institute.name,
+          data.institute.displayName,
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: Theme.of(context).colorScheme.onSurface,

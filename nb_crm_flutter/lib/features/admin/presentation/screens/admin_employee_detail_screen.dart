@@ -1075,7 +1075,7 @@ class _AdminEmployeeDetailScreenState extends ConsumerState<AdminEmployeeDetailS
                 ),
                 items: [
                   for (final inst in institutes.where((i) => i.isActive))
-                    DropdownMenuItem(value: inst.id, child: Text('${inst.name} (${inst.code})')),
+                    DropdownMenuItem(value: inst.id, child: Text('${inst.displayName} (${inst.code})')),
                 ],
                 onChanged: (v) => setDialogState(() => selectedId = v),
               ),

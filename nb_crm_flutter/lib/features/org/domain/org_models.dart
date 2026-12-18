@@ -74,6 +74,9 @@ class Institute {
     this.isChildCompany = false,
     this.parentOrganizationId,
     this.parentOrganization,
+    this.isBranchCompany = false,
+    this.parentInstituteId,
+    this.parentInstitute,
     this.profile = const CompanyProfileFields(),
   });
 
@@ -85,10 +88,19 @@ class Institute {
   final bool isChildCompany;
   final String? parentOrganizationId;
   final ParentOrganizationRef? parentOrganization;
+  final bool isBranchCompany;
+  final String? parentInstituteId;
+  final ParentOrganizationRef? parentInstitute;
   final CompanyProfileFields profile;
+
+  String get displayName =>
+      isBranchCompany && parentInstitute != null
+          ? '${parentInstitute!.name} - $name'
+          : name;
 
   factory Institute.fromJson(Map<String, dynamic> json) {
     final parentMap = _asMap(json['parentOrganization']);
+    final branchParentMap = _asMap(json['parentInstitute']);
     return Institute(
       id: json['id']?.toString() ?? '',
       code: json['code'] as String? ?? '',
@@ -99,6 +111,11 @@ class Institute {
       parentOrganizationId: json['parentOrganizationId']?.toString(),
       parentOrganization:
           parentMap != null ? ParentOrganizationRef.fromJson(parentMap) : null,
+      isBranchCompany: _asBool(json['isBranchCompany']),
+      parentInstituteId: json['parentInstituteId']?.toString(),
+      parentInstitute: branchParentMap != null
+          ? ParentOrganizationRef.fromJson(branchParentMap)
+          : null,
       profile: CompanyProfileFields.fromJson(json),
     );
   }

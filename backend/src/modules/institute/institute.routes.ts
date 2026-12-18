@@ -51,6 +51,13 @@ instituteRouter.post(
             : body.parentOrganizationId
               ? String(body.parentOrganizationId)
               : null,
+        isBranchCompany: body.isBranchCompany !== undefined ? Boolean(body.isBranchCompany) : false,
+        parentInstituteId:
+          body.parentInstituteId === undefined
+            ? null
+            : body.parentInstituteId
+              ? String(body.parentInstituteId)
+              : null,
         ...profile,
       });
       return res.status(201).json(ok(data));
@@ -80,6 +87,16 @@ instituteRouter.patch(
           ? {
               parentOrganizationId: body.parentOrganizationId
                 ? String(body.parentOrganizationId)
+                : null,
+            }
+          : {}),
+        ...(body.isBranchCompany !== undefined
+          ? { isBranchCompany: Boolean(body.isBranchCompany) }
+          : {}),
+        ...(body.parentInstituteId !== undefined
+          ? {
+              parentInstituteId: body.parentInstituteId
+                ? String(body.parentInstituteId)
                 : null,
             }
           : {}),

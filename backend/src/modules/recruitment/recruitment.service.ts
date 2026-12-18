@@ -35,7 +35,15 @@ async function confirmRoundTx(
 }
 
 const requirementInclude = {
-  institute: { select: { id: true, code: true, name: true } },
+  institute: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isBranchCompany: true,
+      parentInstitute: { select: { name: true } },
+    },
+  },
   designation: { select: { id: true, name: true, slug: true } },
   _count: { select: { candidates: true } },
 } as const;
@@ -43,7 +51,15 @@ const requirementInclude = {
 const candidateInclude = {
   requirement: {
     include: {
-      institute: { select: { id: true, code: true, name: true } },
+      institute: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isBranchCompany: true,
+      parentInstitute: { select: { name: true } },
+    },
+  },
       designation: { select: { id: true, name: true } },
     },
   },
@@ -549,7 +565,15 @@ export const recruitmentService = {
           include: {
             requirement: {
               include: {
-                institute: { select: { id: true, code: true, name: true } },
+                institute: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isBranchCompany: true,
+      parentInstitute: { select: { name: true } },
+    },
+  },
                 designation: { select: { id: true, name: true } },
               },
             },

@@ -296,6 +296,8 @@ Future<CompanyEditorResult?> showInstituteEditorDialog(
   required List<Organization> organizations,
   String? organizationsError,
   String? preselectedParentOrgId,
+  List<Institute> institutes = const [],
+  String? preselectedParentInstituteId,
 }) {
   return showDialog<CompanyEditorResult>(
     context: context,
@@ -305,6 +307,8 @@ Future<CompanyEditorResult?> showInstituteEditorDialog(
       organizations: organizations,
       organizationsError: organizationsError,
       preselectedParentOrgId: preselectedParentOrgId,
+      institutes: institutes,
+      preselectedParentInstituteId: preselectedParentInstituteId,
     ),
   );
 }
@@ -434,12 +438,16 @@ class _InstituteEditorDialog extends StatefulWidget {
     required this.organizations,
     this.organizationsError,
     this.preselectedParentOrgId,
+    this.institutes = const [],
+    this.preselectedParentInstituteId,
   });
 
   final Institute? existing;
   final List<Organization> organizations;
   final String? organizationsError;
   final String? preselectedParentOrgId;
+  final List<Institute> institutes;
+  final String? preselectedParentInstituteId;
 
   @override
   State<_InstituteEditorDialog> createState() => _InstituteEditorDialogState();
@@ -452,6 +460,8 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
   late List<Organization> _orgList;
   late bool _isChild;
   String? _parentId;
+  late bool _isBranch;
+  String? _parentInstituteId;
   final _saving = false;
 
   @override
@@ -461,10 +471,14 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
     _profile = CompanyProfileFormController(initial: widget.existing?.profile);
     _orgList = List<Organization>.from(widget.organizations);
+    _parentInstituteId = widget.existing?.parentInstituteId ??
+        widget.existing?.parentInstitute?.id ??
+        widget.preselectedParentInstituteId;
+    _isBranch = widget.existing?.isBranchCompany ?? (_parentInstituteId != null);
     _parentId = widget.existing?.parentOrganizationId ??
         widget.existing?.parentOrganization?.id ??
         widget.preselectedParentOrgId;
-    _isChild = widget.existing?.isChildCompany ?? (_parentId != null);
+    _isChild = !_isBranch && (widget.existing?.isChildCompany ?? (_parentId != null));
   }
 
   @override
@@ -477,8 +491,15 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final parentSubcompanies = widget.institutes
+        .where((i) => !i.isBranchCompany && i.isActive && i.id != widget.existing?.id)
+        .toList();
     return AlertDialog(
-      title: Text(widget.existing == null ? 'Add Subsidiary Company' : 'Edit Subsidiary Company'),
+      title: Text(
+        widget.existing == null
+            ? (_isBranch ? 'Add Branch Company' : 'Add Subsidiary Company')
+            : (_isBranch ? 'Edit Branch Company' : 'Edit Subsidiary Company'),
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -517,17 +538,57 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Is a subsidiary / child company?'),
-                subtitle: const Text('Link this subsidiary company to a parent organization'),
-                value: _isChild,
+                title: const Text('Is a branch company?'),
+                subtitle: const Text('Link this branch company under a subsidiary company'),
+                value: _isBranch,
                 onChanged: _saving
                     ? null
                     : (v) => setState(() {
-                          _isChild = v;
-                          if (!v) _parentId = null;
+                          _isBranch = v;
+                          if (v) {
+                            _isChild = false;
+                            _parentId = null;
+                          } else {
+                            _parentInstituteId = null;
+                          }
                         }),
               ),
-              if (_isChild) ...[
+              if (_isBranch) ...[
+                NbDropdownButtonFormField<String>(
+                  key: ValueKey('parent-inst-$_parentInstituteId-${parentSubcompanies.length}'),
+                  initialValue: _parentInstituteId != null &&
+                          parentSubcompanies.any((i) => i.id == _parentInstituteId)
+                      ? _parentInstituteId
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'Parent subcompany *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    for (final inst in parentSubcompanies)
+                      DropdownMenuItem(
+                        value: inst.id,
+                        child: Text('${inst.name} (${inst.code})'),
+                      ),
+                  ],
+                  onChanged: _saving ? null : (v) => setState(() => _parentInstituteId = v),
+                ),
+                const SizedBox(height: 8),
+              ] else ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Is a subsidiary / child company?'),
+                  subtitle: const Text('Link this subsidiary company to a parent organization'),
+                  value: _isChild,
+                  onChanged: _saving
+                      ? null
+                      : (v) => setState(() {
+                            _isChild = v;
+                            if (!v) _parentId = null;
+                          }),
+                ),
+                if (_isChild) ...[
                 if (widget.organizationsError != null && _orgList.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -581,6 +642,7 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
                     ),
                   ),
                 const SizedBox(height: 8),
+                ],
               ],
               CompanyDetailsFormSections(controller: _profile, enabled: !_saving),
             ],
@@ -615,7 +677,13 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
       );
       return;
     }
-    if (_isChild && (_parentId == null || _parentId!.isEmpty)) {
+    if (_isBranch && (_parentInstituteId == null || _parentInstituteId!.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a parent subcompany')),
+      );
+      return;
+    }
+    if (!_isBranch && _isChild && (_parentId == null || _parentId!.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select a parent organization')),
       );
@@ -631,8 +699,10 @@ class _InstituteEditorDialogState extends State<_InstituteEditorDialog> {
       CompanyEditorResult({
         'code': code,
         'name': name,
-        'isChildCompany': _isChild,
-        'parentOrganizationId': _isChild ? _parentId : null,
+        'isChildCompany': _isBranch ? false : _isChild,
+        'parentOrganizationId': _isBranch ? null : (_isChild ? _parentId : null),
+        'isBranchCompany': _isBranch,
+        'parentInstituteId': _isBranch ? _parentInstituteId : null,
         ..._profile.toPayload(),
       }),
     );

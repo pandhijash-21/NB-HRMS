@@ -118,11 +118,18 @@ Future<Institute?> showQuickCreateInstituteDialog(
   }
   if (!context.mounted) return null;
 
+  List<Institute> institutes = const [];
+  try {
+    institutes = await repo.listInstitutes();
+  } catch (_) {}
+  if (!context.mounted) return null;
+
   final result = await showInstituteEditorDialog(
     context,
     organizations: orgs,
     organizationsError: orgsError,
     preselectedParentOrgId: preselectedParentOrgId,
+    institutes: institutes,
   );
   if (result == null || !context.mounted) return null;
 
@@ -338,7 +345,7 @@ class InstituteDropdownWithCreate extends ConsumerWidget {
           for (final inst in institutes)
             DropdownMenuItem<String?>(
               value: inst.id,
-              child: Text('${inst.name} (${inst.code})', overflow: TextOverflow.ellipsis),
+              child: Text('${inst.displayName} (${inst.code})', overflow: TextOverflow.ellipsis),
             ),
         ],
         onChanged: onChanged,

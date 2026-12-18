@@ -139,11 +139,29 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
       return const Center(child: Text('No subsidiary companies configured yet.'));
     }
 
+    final topLevel = _institutes.where((i) => !i.isBranchCompany).toList();
+    final branchesByParent = <String, List<Institute>>{};
+    final orphanBranches = <Institute>[];
+    for (final inst in _institutes.where((i) => i.isBranchCompany)) {
+      final pid = inst.parentInstituteId;
+      if (pid != null && topLevel.any((p) => p.id == pid)) {
+        branchesByParent.putIfAbsent(pid, () => []).add(inst);
+      } else {
+        orphanBranches.add(inst);
+      }
+    }
+    final ordered = <Institute>[
+      for (final p in topLevel) ...[
+        p,
+        ...?branchesByParent[p.id],
+      ],
+      ...orphanBranches,
+    ];
+
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-      itemCount: _institutes.length,
-      itemBuilder: (context, index) =>
-          _instituteRow(_institutes[index], isDark),
+      itemCount: ordered.length,
+      itemBuilder: (context, index) => _instituteRow(ordered[index], isDark),
     );
   }
 
@@ -152,90 +170,102 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
     bool isDark,
   ) {
     final parentLabel = inst.parentOrganization?.name;
+    final branchParentLabel = inst.parentInstitute?.name;
     return Opacity(
       opacity: inst.isActive ? 1 : 0.5,
-      child: Card(
-        elevation: 0,
-        margin: const EdgeInsets.only(bottom: 10),
-        color: isDark ? const Color(0xFF1E1B18) : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: isDark
-                ? const Color(0xFFC5A059).withValues(alpha: 0.15)
-                : const Color(0xFFCFD8DC),
-            width: 1.5,
+      child: Padding(
+        padding: EdgeInsets.only(left: inst.isBranchCompany ? 24 : 0),
+        child: Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 10),
+          color: isDark ? const Color(0xFF1E1B18) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isDark
+                  ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+                  : const Color(0xFFCFD8DC),
+              width: 1.5,
+            ),
           ),
-        ),
-        child: InkWell(
-          onTap: () => context.push('/admin/institutes/${inst.id}'),
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2B2722) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            onTap: () => context.push('/admin/institutes/${inst.id}'),
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF2B2722) : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      inst.isBranchCompany ? Icons.account_tree_rounded : Icons.business_rounded,
+                      color: isDark ? const Color(0xFFC5A059) : const Color(0xFF263238),
+                      size: 22,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.business_rounded,
-                    color: isDark ? const Color(0xFFC5A059) : const Color(0xFF263238),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          inst.displayName,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: isDark ? Colors.white : const Color(0xFF212F3D),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            inst.code,
+                            if (inst.isBranchCompany && branchParentLabel != null)
+                              'Branch of $branchParentLabel'
+                            else if (inst.isChildCompany && parentLabel != null)
+                              'Child of $parentLabel',
+                            if (inst.profile.city != null) inst.profile.city!,
+                          ].join(' · '),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? Colors.white54 : Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!inst.isBranchCompany && inst.isActive)
+                    IconButton(
+                      tooltip: 'Add Branch Company',
+                      icon: const Icon(Icons.add_business_outlined, size: 20, color: Color(0xFF0D9488)),
+                      onPressed: () => _openEditor(preselectedParentInstituteId: inst.id),
+                    ),
+                  IconButton(
+                    tooltip: 'Edit',
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    onPressed: () => _openEditor(existing: inst),
+                  ),
+                  Switch(
+                    value: inst.isActive,
+                    onChanged: (checked) => _toggleActive(inst.id, checked),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete',
+                    icon: Icon(Icons.delete_outline, color: Colors.red.shade400, size: 20),
+                    onPressed: () => _confirmDelete(inst),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: isDark ? Colors.white24 : Colors.grey,
                     size: 22,
                   ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        inst.name,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                          color: isDark ? Colors.white : const Color(0xFF212F3D),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        [
-                          inst.code,
-                          if (inst.isChildCompany && parentLabel != null)
-                            'Child of $parentLabel',
-                          if (inst.profile.city != null) inst.profile.city!,
-                        ].join(' · '),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? Colors.white54 : Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Edit',
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  onPressed: () => _openEditor(existing: inst),
-                ),
-                Switch(
-                  value: inst.isActive,
-                  onChanged: (checked) => _toggleActive(inst.id, checked),
-                ),
-                IconButton(
-                  tooltip: 'Delete',
-                  icon: Icon(Icons.delete_outline, color: Colors.red.shade400, size: 20),
-                  onPressed: () => _confirmDelete(inst),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: isDark ? Colors.white24 : Colors.grey,
-                  size: 22,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -264,8 +294,8 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete institute?'),
-        content: Text('Delete “${inst.name}”? If in use it will be deactivated.'),
+        title: Text(inst.isBranchCompany ? 'Delete branch company?' : 'Delete institute?'),
+        content: Text('Delete “${inst.displayName}”? If in use it will be deactivated.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
@@ -296,6 +326,7 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
 
   Future<void> _openEditor({
     Institute? existing,
+    String? preselectedParentInstituteId,
   }) async {
     final repo = context.read<OrgRepository>();
     List<Organization> orgs = const [];
@@ -317,6 +348,8 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
       existing: existing,
       organizations: orgs,
       organizationsError: orgsError,
+      institutes: _institutes,
+      preselectedParentInstituteId: preselectedParentInstituteId,
     );
     if (result == null || !mounted) return;
 

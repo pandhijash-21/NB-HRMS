@@ -582,7 +582,11 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
           const SizedBox(height: 8),
           _buildTextField('Full Name', _fullNameCtrl, required: true),
           _buildTextField('Abbreviation', _abbreviationCtrl),
-          _buildTextField('Employee Code', _empCodeCtrl),
+          _buildTextField(
+            'Employee Code',
+            _empCodeCtrl,
+            readOnly: (widget.profile.generalInfo?.employeeCode ?? '').trim().isNotEmpty,
+          ),
           _buildTextField('Punch ID (biometric Empcode)', _punchIdCtrl),
           _buildHelperChip('Must match the biometric machine Empcode — not employee code'),
           const SizedBox(height: 8),
@@ -1017,7 +1021,8 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
       }
       final rematch = await notifier.updateGeneralInfoDirect({
         'fullName': _fullNameCtrl.text.trim(),
-        if (empCode.isNotEmpty) 'employeeCode': empCode,
+        if ((widget.profile.generalInfo?.employeeCode ?? '').trim().isEmpty && empCode.isNotEmpty)
+          'employeeCode': empCode,
         'punchId': punchId.isEmpty ? null : punchId,
         'organization': _organization.trim(),
         'department': _departmentCtrl.text.trim(),

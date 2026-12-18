@@ -81,9 +81,20 @@ export const generalService = {
     const existing = await prisma.employeeGeneralInfo.findUnique({ where: { employeeId } });
     if (!existing) throw { status: 404, message: 'General info not found' };
 
+    const existingCode = existing.employeeCode?.trim() || '';
+    if (existingCode && input.employeeCode !== undefined) {
+      const incomingCode = input.employeeCode == null ? '' : String(input.employeeCode).trim();
+      if (incomingCode !== existingCode) {
+        throw { status: 400, message: 'Employee code cannot be changed' };
+      }
+    }
+
+    const { employeeCode: _ignoredCode, ...restInput } = input;
+
     // Normalize empty punchId to null for unique constraint
     const data = {
-      ...input,
+      ...restInput,
+      ...(existingCode ? {} : input.employeeCode !== undefined ? { employeeCode: input.employeeCode } : {}),
       weeklyOffDays: normalizeWeeklyOffDays(input.weeklyOffDays),
       punchId:
         input.punchId !== undefined

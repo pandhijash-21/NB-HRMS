@@ -282,9 +282,13 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
         ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      child: Row(
-        children: [
-          Expanded(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 720;
+          final searchField = SizedBox(
+            width: isNarrow
+                ? constraints.maxWidth
+                : (constraints.maxWidth - 460).clamp(240.0, 420.0),
             child: TextField(
               controller: _searchController,
               onChanged: _onSearchChanged,
@@ -322,56 +326,66 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
                 fontSize: 14,
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          _filterDropdown(
-            label: 'Status',
-            value: state.statusFilter,
-            items: const [
-              DropdownMenuItem(value: 'all', child: Text('All Status')),
-              DropdownMenuItem(value: 'true', child: Text('Active')),
-              DropdownMenuItem(value: 'false', child: Text('Inactive')),
-            ],
-            onChanged: (v) {
-              if (v != null) context.read<AdminUsersBloc>().add(AdminUsersFiltersChanged(status: v));
-            },
-          ),
-          const SizedBox(width: 12),
-          _filterDropdown(
-            label: 'Role',
-            value: state.roleIdFilter,
-            items: [
-              const DropdownMenuItem(value: 'all', child: Text('All Roles')),
-              ...roles.map(
-                (r) => DropdownMenuItem(value: r.id, child: Text(r.name)),
+          );
+
+          return Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              searchField,
+              _filterDropdown(
+                label: 'Status',
+                value: state.statusFilter,
+                items: const [
+                  DropdownMenuItem(value: 'all', child: Text('All Status')),
+                  DropdownMenuItem(value: 'true', child: Text('Active')),
+                  DropdownMenuItem(value: 'false', child: Text('Inactive')),
+                ],
+                onChanged: (v) {
+                  if (v != null) context.read<AdminUsersBloc>().add(AdminUsersFiltersChanged(status: v));
+                },
+              ),
+              _filterDropdown(
+                label: 'Role',
+                value: state.roleIdFilter,
+                maxWidth: 200,
+                items: [
+                  const DropdownMenuItem(value: 'all', child: Text('All Roles')),
+                  ...roles.map(
+                    (r) => DropdownMenuItem(
+                      value: r.id,
+                      child: Text(r.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) context.read<AdminUsersBloc>().add(AdminUsersFiltersChanged(roleId: v));
+                },
+              ),
+              FilterChip(
+                label: const Text('Locked only'),
+                selected: state.lockedOnly,
+                avatar: Icon(
+                  Icons.lock_outline_rounded,
+                  size: 16,
+                  color: state.lockedOnly ? Colors.white : Colors.orange,
+                ),
+                selectedColor: Colors.orange,
+                checkmarkColor: Colors.white,
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  color: state.lockedOnly
+                      ? Colors.white
+                      : (isDark ? Colors.white70 : const Color(0xFF263238)),
+                ),
+                onSelected: (v) =>
+                    context.read<AdminUsersBloc>().add(AdminUsersFiltersChanged(lockedOnly: v)),
               ),
             ],
-            onChanged: (v) {
-              if (v != null) context.read<AdminUsersBloc>().add(AdminUsersFiltersChanged(roleId: v));
-            },
-          ),
-          const SizedBox(width: 12),
-          FilterChip(
-            label: const Text('Locked only'),
-            selected: state.lockedOnly,
-            avatar: Icon(
-              Icons.lock_outline_rounded,
-              size: 16,
-              color: state.lockedOnly ? Colors.white : Colors.orange,
-            ),
-            selectedColor: Colors.orange,
-            checkmarkColor: Colors.white,
-            labelStyle: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
-              color: state.lockedOnly
-                  ? Colors.white
-                  : (isDark ? Colors.white70 : const Color(0xFF263238)),
-            ),
-            onSelected: (v) =>
-                context.read<AdminUsersBloc>().add(AdminUsersFiltersChanged(lockedOnly: v)),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -381,10 +395,12 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
     required String value,
     required List<DropdownMenuItem<String>> items,
     required ValueChanged<String?> onChanged,
+    double? maxWidth,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
+      constraints: maxWidth != null ? BoxConstraints(maxWidth: maxWidth) : null,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
@@ -396,6 +412,7 @@ class _AdminEmployeesScreenState extends State<AdminUsersScreen> {
       ),
       child: DropdownButtonHideUnderline(
         child: NbDropdownButton<String>(
+          isExpanded: maxWidth != null,
           value: items.any((i) => i.value == value) ? value : items.first.value,
           dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
           style: TextStyle(

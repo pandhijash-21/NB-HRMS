@@ -366,6 +366,19 @@ class VisitorRepository {
     );
   }
 
+  Future<VisitorLog> addVisitorComment(String id, String comment) async {
+    return _dio.postEnvelope<VisitorLog>(
+      'visitors/$id/comments',
+      data: {'comment': comment.trim()},
+      parse: (raw) {
+        if (raw is Map && raw['visitor'] is Map) {
+          return VisitorLog.fromJson(Map<String, dynamic>.from(raw['visitor'] as Map));
+        }
+        throw const FormatException('Invalid comment response');
+      },
+    );
+  }
+
   Future<VisitorLog> cancelScheduled(String id, {String? remarks}) async {
     return _dio.postEnvelope<VisitorLog>(
       'visitors/$id/cancel',

@@ -5,6 +5,8 @@ import { ok, fail } from '../../utils/response';
 import { hasCompanyAdminPrivileges, isAdminRole } from '../auth/permissions-map';
 import { visitorService, VisitorScanError } from './visitor.service';
 import { hubApiService } from '../hub/hub.service';
+import { hubAdminsService, normalizePartnerRole, visitorTypesForProfiles, type HubAdminProfile } from '../hub/hub-admins.service';
+import { prisma } from '../../config/prisma';
 
 const DESK_FEATURE_KEYS = [
   'DESK_CHECKIN',
@@ -21,9 +23,69 @@ function deskAction(req: Request): PermissionAction {
   return req.method === 'GET' || req.method === 'HEAD' ? 'READ' : 'WRITE';
 }
 
-/** Parent VISITOR_DESK or any DESK_* feature unlocks the desk router. */
-function requireDeskAccess(req: Request, res: Response, next: NextFunction) {
+/** Parent VISITOR_DESK, any DESK_* feature, or active Hub Partner Admin unlocks the desk router. */
+async function requireDeskAccess(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = (req as any).user;
+    const profiles = await hubAdminsService.getHubAdminProfilesForUser(user);
+    if (profiles.length > 0) {
+      (req as any).hubAdminProfiles = profiles;
+      return next();
+    }
+  } catch (_) {}
   return requireAnyPermission(['VISITOR_DESK', ...DESK_FEATURE_KEYS], deskAction(req))(req, res, next);
+}
+
+/**
+ * Allows either standard VISITOR_DESK RBAC permission OR an active Hub Partner Admin
+ * acting on visitor entries/leads belonging to their Hub profile(s) (CP, CA, DSA, MEMBER),
+ * regardless of assignedTo / handledBy / desk assignment.
+ */
+function requireDeskFeatureOrHubAdmin(feature: string | string[], action: PermissionAction) {
+  const rbacMiddleware = requireFeatureOrParent(feature, 'VISITOR_DESK', action);
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const user = (req as any).user;
+    let profiles: HubAdminProfile[] = (req as any).hubAdminProfiles;
+    if (!Array.isArray(profiles)) {
+      profiles = await hubAdminsService.getHubAdminProfilesForUser(user).catch(() => []);
+      (req as any).hubAdminProfiles = profiles;
+    }
+    if (profiles.length === 0) {
+      return rbacMiddleware(req, res, next);
+    }
+
+    // Check if user also has normal RBAC permission; if not, restrict :id actions to their Hub partner types
+    let hasRbac = false;
+    await new Promise<void>((resolve) => {
+      rbacMiddleware(req, {
+        status: () => ({ json: () => resolve() }),
+        json: () => resolve(),
+      } as any, () => {
+        hasRbac = true;
+        resolve();
+      });
+    });
+    if (hasRbac) return next();
+
+    const targetId = req.params?.id ? String(req.params.id).trim() : '';
+    if (targetId) {
+      const log = await (prisma as any).visitorLog.findUnique({
+        where: { id: targetId },
+        select: { visitorType: true },
+      });
+      if (!log) return res.status(404).json(fail('Visitor entry not found'));
+      const allowedTypes = new Set(visitorTypesForProfiles(profiles));
+      if (!allowedTypes.has(String(log.visitorType || '').toUpperCase())) {
+        return res.status(403).json(fail(`Only Hub Admin for ${log.visitorType} can perform this action`));
+      }
+    } else if (req.body?.visitorType) {
+      const reqRole = normalizePartnerRole(String(req.body.visitorType));
+      if (!reqRole || !profiles.includes(reqRole)) {
+        return res.status(403).json(fail(`Only Hub Admin for ${req.body.visitorType} can perform this action`));
+      }
+    }
+    return next();
+  };
 }
 
 function paramId(req: Request, key = 'id'): string {
@@ -196,17 +258,30 @@ visitorRouter.use(requireDeskAccess);
 async function resolveBuildingScope(req: Request) {
   const user = (req as any).user;
   const isAdmin = hasCompanyAdminPrivileges(user?.roleName, user?.companyAdminGranted) || isAdminRole(user?.roleName);
-  const assignment = await visitorService.getOperatorAssignment(user?.id, user?.employeeId);
+  const [assignment, hubAdminProfiles] = await Promise.all([
+    visitorService.getOperatorAssignment(user?.id, user?.employeeId),
+    hubAdminsService.getHubAdminProfilesForUser(user).catch(() => [] as HubAdminProfile[]),
+  ]);
   const isOperator = Boolean(assignment);
+  const isHubPartnerAdmin = !isAdmin && hubAdminProfiles.length > 0;
+  const hasDeskScope = isAdmin || isOperator || isHubPartnerAdmin;
 
   let effectiveBuildingId: string | undefined;
   if (isOperator && !isAdmin) {
     effectiveBuildingId = assignment?.id;
-  } else {
+  } else if (isAdmin) {
     effectiveBuildingId = (req.query.buildingId as string | undefined) || undefined;
   }
 
-  return { isAdmin, isOperator, assignment, effectiveBuildingId };
+  return {
+    isAdmin,
+    isOperator,
+    isHubPartnerAdmin,
+    hubAdminProfiles,
+    hasDeskScope,
+    assignment,
+    effectiveBuildingId,
+  };
 }
 
 // ── Building & Desk Operator Management ────────────────────────────────────
@@ -217,6 +292,8 @@ visitorRouter.get('/my-desk', async (req: Request, res: Response) => {
     return res.json(ok({
       isAdmin: scope.isAdmin,
       isOperator: scope.isOperator,
+      isHubPartnerAdmin: scope.isHubPartnerAdmin,
+      hubAdminProfiles: scope.hubAdminProfiles,
       assignedBuilding: scope.assignment,
       effectiveBuildingId: scope.effectiveBuildingId,
     }));
@@ -288,11 +365,15 @@ visitorRouter.get('/', async (req: Request, res: Response) => {
     const search = req.query.search as string | undefined;
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
+    if (!scope.hasDeskScope) {
+      return res.json(ok([]));
+    }
     const list = await visitorService.list({
       status,
       search,
       subOrganization: subOrg,
       buildingId: scope.effectiveBuildingId,
+      partnerAdminProfiles: scope.isAdmin ? undefined : scope.hubAdminProfiles,
     });
     return res.json(ok(list));
   } catch (e: any) {
@@ -304,7 +385,22 @@ visitorRouter.get('/stats', async (req: Request, res: Response) => {
   try {
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
-    const stats = await visitorService.getStats(subOrg, scope.effectiveBuildingId);
+    if (!scope.hasDeskScope) {
+      return res.json(
+        ok({
+          totalToday: 0,
+          checkedIn: 0,
+          expectedToday: 0,
+          checkedOutToday: 0,
+          pendingCouriers: 0,
+        }),
+      );
+    }
+    const stats = await visitorService.getStats(
+      subOrg,
+      scope.effectiveBuildingId,
+      scope.isAdmin ? undefined : scope.hubAdminProfiles,
+    );
     return res.json(ok(stats));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to fetch visitor stats'));
@@ -347,7 +443,7 @@ visitorRouter.post('/cp-match', async (req: Request, res: Response) => {
 
 visitorRouter.post(
   '/cp-transfer',
-  requireFeatureOrParent('DESK_CP_TRANSFER', 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin('DESK_CP_TRANSFER', 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const leadId = String(req.body?.leadId || req.body?.crmLeadId || '').trim();
@@ -355,10 +451,18 @@ visitorRouter.post(
     if (!leadId) return res.status(400).json(fail('leadId is required'));
     if (!toCpId) return res.status(400).json(fail('toCpId is required'));
     const user = (req as any).user;
-    const { hubAdminsService } = await import('../hub/hub-admins.service');
-    const allowed = await hubAdminsService.isCpAdmin(user);
+    const leadRow = await prisma.crmLead.findUnique({
+      where: { id: leadId },
+      select: { leadSource: true, hubPartnerId: true, customFields: true },
+    });
+    const cf = (leadRow?.customFields as Record<string, any>) || {};
+    const partnerRole =
+      normalizePartnerRole(cf.partnerRole || leadRow?.leadSource) ||
+      (leadRow?.hubPartnerId ? 'CP' : null) ||
+      'CP';
+    const allowed = await hubAdminsService.isPartnerRoleAdmin(user, partnerRole);
     if (!allowed) {
-      return res.status(403).json(fail('Only CP Admin can transfer CP leads.'));
+      return res.status(403).json(fail(`Only ${partnerRole} Admin can transfer ${partnerRole} leads.`));
     }
     const result = await visitorService.transferCustomerToCp(
       leadId,
@@ -584,7 +688,7 @@ visitorRouter.patch(
 /** Desk check-in of a pre-registered EXPECTED visitor. */
 visitorRouter.patch(
   '/:id/check-in',
-  requireFeatureOrParent('DESK_CHECKIN', 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin('DESK_CHECKIN', 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const scope = await resolveBuildingScope(req);
@@ -603,7 +707,7 @@ visitorRouter.patch(
 
 visitorRouter.post(
   '/pre-register',
-  requireFeatureOrParent('DESK_PREREGISTER', 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin('DESK_PREREGISTER', 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
@@ -634,7 +738,7 @@ visitorRouter.post(
 
 visitorRouter.patch(
   '/:id',
-  requireFeatureOrParent(['DESK_MANAGE', 'DESK_CHECKIN', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin(['DESK_MANAGE', 'DESK_CHECKIN', 'DESK_PREREGISTER'], 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const visitor = await visitorService.updateVisitor(paramId(req), req.body || {});
@@ -646,7 +750,7 @@ visitorRouter.patch(
 
 visitorRouter.post(
   '/:id/cancel',
-  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin(['DESK_MANAGE', 'DESK_PREREGISTER'], 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const visitor = await visitorService.cancelScheduled(paramId(req), req.body?.remarks);
@@ -658,7 +762,7 @@ visitorRouter.post(
 
 visitorRouter.post(
   '/:id/reschedule',
-  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin(['DESK_MANAGE', 'DESK_PREREGISTER'], 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const expectedAt = req.body?.expectedAt;
@@ -674,13 +778,29 @@ visitorRouter.post(
 
 visitorRouter.post(
   '/:id/resend-code',
-  requireFeatureOrParent(['DESK_MANAGE', 'DESK_PREREGISTER'], 'VISITOR_DESK', 'WRITE'),
+  requireDeskFeatureOrHubAdmin(['DESK_MANAGE', 'DESK_PREREGISTER'], 'WRITE'),
   async (req: Request, res: Response) => {
   try {
     const result = await visitorService.resendEntryCode(paramId(req));
     return res.json(ok(result));
   } catch (e: any) {
     return res.status(400).json(fail(e.message || 'Failed to resend entry code'));
+  }
+});
+
+visitorRouter.post('/:id/comments', async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const text = String(req.body?.comment ?? req.body?.text ?? req.body?.remarks ?? '').trim();
+    if (!text) return res.status(400).json(fail('Comment text is required'));
+    const result = await visitorService.addComment(paramId(req), text, {
+      userId: user?.id,
+      employeeId: user?.employeeId != null ? Number(user.employeeId) : undefined,
+      authorName: user?.fullName || user?.name || user?.username,
+    });
+    return res.json(ok(result));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message || 'Failed to add comment'));
   }
 });
 
@@ -694,6 +814,9 @@ visitorRouter.get(
     const status = req.query.status as string | undefined;
     const subOrg = (req.query.subOrganization as string | undefined) || (req as any).user?.subOrganization;
     const scope = await resolveBuildingScope(req);
+    if (!scope.hasDeskScope) {
+      return res.json(ok([]));
+    }
     const list = await visitorService.listCouriers({
       status,
       subOrganization: subOrg,

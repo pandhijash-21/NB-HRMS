@@ -350,7 +350,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
     setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        _visitorRepo.getMyDeskScope().catchError((_) => const DeskScopeInfo(isAdmin: true)),
+        _visitorRepo.getMyDeskScope().catchError((_) => const DeskScopeInfo(isAdmin: false)),
         _visitorRepo.listBuildings().catchError((_) => <VisitorBuilding>[]),
         _adminRepo.listEmployeeNames().catchError((_) => <EmployeeNameOption>[]),
         _visitorRepo.listChannelPartners().catchError((_) => <ChannelPartnerOption>[]),
@@ -1272,11 +1272,21 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 )
               else
                 Text(
-                  'Desk: ${_selectedBuilding?.displayName ?? "Assigned Facility"}',
+                  _deskScope.assignedBuilding != null
+                      ? 'Desk: ${_deskScope.assignedBuilding!.displayName}'
+                      : (_deskScope.isAdmin
+                          ? 'Desk: All Facilities'
+                          : (_deskScope.isHubPartnerAdmin
+                              ? 'Desk: Hub Admin (${_deskScope.hubAdminProfiles.join(', ')})'
+                              : 'Desk: No Desk Assigned')),
                   style: GoogleFonts.inter(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: p.gold,
+                    color: (!_deskScope.isAdmin &&
+                            _deskScope.assignedBuilding == null &&
+                            !_deskScope.isHubPartnerAdmin)
+                        ? p.amber
+                        : p.gold,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -2797,50 +2807,89 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 ),
             ],
           ),
-          if (visitor.isExpected || _canManage) ...[
+          if (visitor.comments.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (visitor.isExpected && _canCheckIn)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: p.gold,
-                      foregroundColor: p.onGold,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      minimumSize: const Size(0, 32),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: p.card.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final c in visitor.comments.take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: RichText(
+                        text: TextSpan(
+                          style: GoogleFonts.inter(fontSize: 11.5, color: p.textPrimary),
+                          children: [
+                            TextSpan(
+                              text: '${(c['by'] ?? 'User').toString().trim()}: ',
+                              style: TextStyle(fontWeight: FontWeight.w700, color: p.gold),
+                            ),
+                            TextSpan(text: (c['text'] ?? '').toString()),
+                          ],
+                        ),
+                      ),
                     ),
-                    onPressed: () => _checkInExpectedVisitor(visitor),
-                    icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
-                    label: const Text('Check In', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
-                if (_canManage)
-                  OutlinedButton.icon(
-                    onPressed: () => _showEditVisitorDialog(visitor),
-                    icon: const Icon(Icons.edit_outlined, size: 14),
-                    label: const Text('Edit', style: TextStyle(fontSize: 11)),
-                  ),
-                if (visitor.isExpected && _canPreRegister) ...[
-                  OutlinedButton.icon(
-                    onPressed: () => _resendCode(visitor),
-                    icon: const Icon(Icons.sms_outlined, size: 14),
-                    label: const Text('Resend code', style: TextStyle(fontSize: 11)),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _showRescheduleDialog(visitor),
-                    icon: const Icon(Icons.event_repeat_rounded, size: 14),
-                    label: const Text('Reschedule', style: TextStyle(fontSize: 11)),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _cancelScheduled(visitor),
-                    icon: const Icon(Icons.cancel_outlined, size: 14),
-                    label: const Text('Cancel', style: TextStyle(fontSize: 11)),
-                  ),
                 ],
-              ],
+              ),
             ),
           ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _showAddVisitorCommentDialog(visitor),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+                label: Text(
+                  visitor.comments.isEmpty ? 'Comment' : 'Comment (${visitor.comments.length})',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+              if (visitor.isExpected && _canCheckIn)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: p.gold,
+                    foregroundColor: p.onGold,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  onPressed: () => _checkInExpectedVisitor(visitor),
+                  icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
+                  label: const Text('Check In', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                ),
+              if (_canManage)
+                OutlinedButton.icon(
+                  onPressed: () => _showEditVisitorDialog(visitor),
+                  icon: const Icon(Icons.edit_outlined, size: 14),
+                  label: const Text('Edit', style: TextStyle(fontSize: 11)),
+                ),
+              if (visitor.isExpected && _canPreRegister) ...[
+                OutlinedButton.icon(
+                  onPressed: () => _resendCode(visitor),
+                  icon: const Icon(Icons.sms_outlined, size: 14),
+                  label: const Text('Resend code', style: TextStyle(fontSize: 11)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _showRescheduleDialog(visitor),
+                  icon: const Icon(Icons.event_repeat_rounded, size: 14),
+                  label: const Text('Reschedule', style: TextStyle(fontSize: 11)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _cancelScheduled(visitor),
+                  icon: const Icon(Icons.cancel_outlined, size: 14),
+                  label: const Text('Cancel', style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
@@ -3946,6 +3995,59 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showAddVisitorCommentDialog(VisitorLog visitor) async {
+    final p = _VmsPalette.of(context);
+    final ctrl = TextEditingController();
+    bool saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlg) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Text('Add Comment — ${visitor.visitorName}', style: TextStyle(color: p.textPrimary, fontSize: 16)),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            enabled: !saving,
+            style: TextStyle(color: p.textPrimary, fontSize: 13),
+            decoration: _inputDecoration(p, hint: 'Write a comment...', prefixIcon: Icons.chat_bubble_outline_rounded),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dlgCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: p.gold, foregroundColor: p.onGold),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final text = ctrl.text.trim();
+                      if (text.isEmpty) return;
+                      setDlg(() => saving = true);
+                      try {
+                        await _visitorRepo.addVisitorComment(visitor.id, text);
+                        if (!dlgCtx.mounted) return;
+                        Navigator.pop(dlgCtx);
+                        await _refreshData();
+                      } catch (e) {
+                        setDlg(() => saving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.toString())),
+                          );
+                        }
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Post Comment'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
   }
 
   Future<void> _showEditVisitorDialog(VisitorLog visitor) async {

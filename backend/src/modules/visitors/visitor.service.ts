@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { emitErpUpdate } from '../collaboration/socket';
 import { hubApiService } from '../hub/hub.service';
+import { visitorTypesForProfiles, type HubAdminProfile } from '../hub/hub-admins.service';
 import { crmService } from '../crm/crm.service';
 import { checkRateLimit } from '../push/rateLimit';
 import {
@@ -1547,6 +1548,7 @@ export const visitorService = {
     search?: string;
     subOrganization?: string;
     buildingId?: string;
+    partnerAdminProfiles?: HubAdminProfile[];
     limit?: number;
     offset?: number;
   }) {
@@ -1560,21 +1562,37 @@ export const visitorService = {
       where.subOrganization = query.subOrganization;
     }
 
-    if (query?.buildingId) {
+    const partnerTypes = query?.partnerAdminProfiles?.length
+      ? visitorTypesForProfiles(query.partnerAdminProfiles)
+      : [];
+
+    if (query?.buildingId && partnerTypes.length) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        { OR: [{ buildingId: query.buildingId }, { visitorType: { in: partnerTypes } }] },
+      ];
+    } else if (query?.buildingId) {
       where.buildingId = query.buildingId;
+    } else if (partnerTypes.length) {
+      where.visitorType = { in: partnerTypes };
     }
 
     if (query?.search?.trim()) {
       const q = query.search.trim();
-      where.OR = [
-        { visitorName: { contains: q, mode: 'insensitive' } },
-        { phoneNumber: { contains: q, mode: 'insensitive' } },
-        { companyName: { contains: q, mode: 'insensitive' } },
-        { clientName: { contains: q, mode: 'insensitive' } },
-        { passNumber: { contains: q, mode: 'insensitive' } },
-        { entryCode: { contains: q, mode: 'insensitive' } },
-        { purpose: { contains: q, mode: 'insensitive' } },
-        { referredByCpName: { contains: q, mode: 'insensitive' } },
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { visitorName: { contains: q, mode: 'insensitive' } },
+            { phoneNumber: { contains: q, mode: 'insensitive' } },
+            { companyName: { contains: q, mode: 'insensitive' } },
+            { clientName: { contains: q, mode: 'insensitive' } },
+            { passNumber: { contains: q, mode: 'insensitive' } },
+            { entryCode: { contains: q, mode: 'insensitive' } },
+            { purpose: { contains: q, mode: 'insensitive' } },
+            { referredByCpName: { contains: q, mode: 'insensitive' } },
+          ],
+        },
       ];
     }
 
@@ -1587,13 +1605,22 @@ export const visitorService = {
     return this.enrichVisitors(rows);
   },
 
-  async getStats(subOrganization?: string, buildingId?: string) {
+  async getStats(subOrganization?: string, buildingId?: string, partnerAdminProfiles?: HubAdminProfile[]) {
     const todayStart = startOfKolkataDay(new Date());
     const tomorrowStart = new Date(endOfKolkataDay(todayStart).getTime() + 1);
 
     const whereBase: any = { isTest: false };
     if (subOrganization) whereBase.subOrganization = subOrganization;
-    if (buildingId) whereBase.buildingId = buildingId;
+    const partnerTypes = partnerAdminProfiles?.length
+      ? visitorTypesForProfiles(partnerAdminProfiles)
+      : [];
+    if (buildingId && partnerTypes.length) {
+      whereBase.OR = [{ buildingId }, { visitorType: { in: partnerTypes } }];
+    } else if (buildingId) {
+      whereBase.buildingId = buildingId;
+    } else if (partnerTypes.length) {
+      whereBase.visitorType = { in: partnerTypes };
+    }
 
     const courierWhere: any = { status: 'PENDING' };
     if (subOrganization) courierWhere.subOrganization = subOrganization;
@@ -2474,5 +2501,81 @@ export const visitorService = {
     if (!existing.expectedAt) throw new Error('Scheduled date/time is missing');
     const whatsapp = await this.dispatchEntryCodeWhatsApp(existing);
     return { visitor: await this.enrichVisitor(existing), whatsapp };
+  },
+
+  async addComment(
+    id: string,
+    textInput: string,
+    actor?: { userId?: string; employeeId?: number; authorName?: string },
+  ) {
+    const cleanText = String(textInput || '').trim();
+    if (!cleanText) throw new Error('Comment text is required');
+    const existing = await (prisma as any).visitorLog.findUnique({ where: { id } });
+    if (!existing) throw new Error('Visitor entry not found');
+
+    let authorName = String(actor?.authorName || '').trim();
+    if (!authorName && actor?.employeeId != null && Number.isFinite(Number(actor.employeeId))) {
+      const info = await prisma.employeeGeneralInfo.findUnique({
+        where: { employeeId: Number(actor.employeeId) },
+        select: { fullName: true },
+      });
+      authorName = String(info?.fullName || '').trim();
+    }
+    if (!authorName && actor?.userId) {
+      const u = await prisma.user.findUnique({
+        where: { id: String(actor.userId) },
+        select: { username: true, employee: { select: { generalInfo: { select: { fullName: true } } } } },
+      });
+      authorName = String(u?.employee?.generalInfo?.fullName || u?.username || '').trim();
+    }
+    if (!authorName) authorName = 'Staff';
+
+    const nowIso = new Date().toISOString();
+    const commentEntry = {
+      id: randomBytes(8).toString('hex'),
+      text: cleanText,
+      by: authorName,
+      at: nowIso,
+    };
+    const prevComments = Array.isArray(existing.comments) ? [...existing.comments] : [];
+    const nextComments = [commentEntry, ...prevComments];
+
+    const updated = await (prisma as any).visitorLog.update({
+      where: { id },
+      data: { comments: nextComments },
+    });
+
+    if (existing.crmLeadId) {
+      try {
+        const lead = await prisma.crmLead.findUnique({
+          where: { id: existing.crmLeadId },
+          select: { id: true, scope: true, customFields: true },
+        });
+        if (lead) {
+          const cf = (lead.customFields as Record<string, any>) || {};
+          const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
+          events.push({
+            type: 'COMMENT',
+            summary: cleanText,
+            by: authorName,
+            at: nowIso,
+          });
+          await prisma.crmLead.update({
+            where: { id: lead.id },
+            data: { customFields: { ...cf, leadEventHistory: events } },
+          });
+          try {
+            const { emitCrmUpdate } = await import('../collaboration/socket');
+            emitCrmUpdate({ leadId: lead.id, reason: 'comment', scope: lead.scope });
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    try {
+      emitErpUpdate('visitors', 'desk', 'comment');
+    } catch (_) {}
+
+    return { comment: commentEntry, visitor: await this.enrichVisitor(updated) };
   },
 };

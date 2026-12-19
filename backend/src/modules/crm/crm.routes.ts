@@ -322,6 +322,7 @@ crmRouter.post('/leads/:id/mark-unique', generalCrmGuard, async (req, res) => {
     return res.status(400).json({ success: false, message: err.message || 'Failed to mark lead as unique' });
   }
 });
+crmRouter.post('/leads/:id/comments', generalCrmGuard, crmController.addLeadComment);
 crmRouter.patch('/leads/:id/status', generalCrmGuard, crmController.updateLeadStatus);
 crmRouter.patch('/leads/:id', generalCrmGuard, crmController.updateLead);
 crmRouter.get('/leads/:id', generalCrmGuard, crmController.getLeadById);

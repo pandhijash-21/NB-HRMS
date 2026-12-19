@@ -699,10 +699,20 @@ export const crmController = {
     try {
       const id = String(req.params.id);
       const authUser = (req as any).user;
-      const { hubAdminsService } = await import('../hub/hub-admins.service');
-      const allowed = await hubAdminsService.isCpAdmin(authUser);
+      const { prisma } = await import('../../config/prisma');
+      const { hubAdminsService, normalizePartnerRole } = await import('../hub/hub-admins.service');
+      const leadRow = await prisma.crmLead.findUnique({
+        where: { id },
+        select: { leadSource: true, hubPartnerId: true, customFields: true },
+      });
+      const cf = (leadRow?.customFields as Record<string, any>) || {};
+      const partnerRole =
+        normalizePartnerRole(cf.partnerRole || leadRow?.leadSource) ||
+        (leadRow?.hubPartnerId ? 'CP' : null) ||
+        'CP';
+      const allowed = await hubAdminsService.isPartnerRoleAdmin(authUser, partnerRole);
       if (!allowed) {
-        return res.status(403).json(fail('Only CP Admin can transfer CP leads.'));
+        return res.status(403).json(fail(`Only ${partnerRole} Admin can transfer ${partnerRole} leads.`));
       }
       const result = await crmService.transferLeadToCp(id, req.body, {
         userId: authUser?.id,
@@ -712,6 +722,23 @@ export const crmController = {
       res.json(ok(result));
     } catch (err: any) {
       res.status(400).json(fail(err.message || 'Failed to transfer lead to Channel Partner'));
+    }
+  },
+
+  async addLeadComment(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const authUser = (req as any).user;
+      const text = String(req.body?.comment ?? req.body?.text ?? req.body?.remarks ?? '').trim();
+      if (!text) return res.status(400).json(fail('Comment text is required'));
+      const result = await crmService.addLeadComment(id, text, {
+        userId: authUser?.id,
+        employeeId: authUser?.employeeId != null ? Number(authUser.employeeId) : undefined,
+        authorName: authUser?.fullName || authUser?.name || authUser?.username,
+      });
+      res.json(ok(result));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to add comment'));
     }
   },
 

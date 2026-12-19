@@ -102,15 +102,21 @@ hubBridgeRouter.get('/my-clients', async (req: Request, res: Response) => {
  */
 hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
   try {
-    const code = String(req.query.employeeCode || req.query.employee_code || '').trim();
+    const code = String(
+      req.query.employeeCode ||
+        req.query.employee_code ||
+        req.query.identifier ||
+        req.query.username ||
+        req.query.email ||
+        req.query.employeeId ||
+        '',
+    ).trim();
     if (!code) {
       return res.status(400).json({ success: false, message: 'employeeCode is required' });
     }
-    const { prisma } = await import('../../config/prisma');
-    const row = await prisma.app2HubAdmin.findFirst({
-      where: { employeeCode: code, isActive: true },
-    });
-    if (!row) {
+    const { hubAdminsService } = await import('./hub-admins.service');
+    const resolved = await hubAdminsService.resolveHubAdminByIdentifier(code);
+    if (!resolved) {
       return res.json({
         success: true,
         data: {
@@ -120,18 +126,14 @@ hubBridgeRouter.get('/admin-access', async (req: Request, res: Response) => {
         },
       });
     }
-    const allowed = new Set(['CP', 'CA', 'DSA', 'MEMBER']);
-    const profiles = (row.profiles || [])
-      .map((p) => String(p || '').trim().toUpperCase())
-      .filter((p) => allowed.has(p));
-    const effectiveProfiles = profiles.length ? profiles : ['CP', 'CA', 'DSA', 'MEMBER'];
+    const effectiveProfiles = resolved.profiles;
     res.json({
       success: true,
       data: {
         isAdmin: true,
-        employeeCode: row.employeeCode,
-        fullName: row.fullName,
-        email: row.email,
+        employeeCode: resolved.employeeCode,
+        fullName: resolved.fullName,
+        email: resolved.email,
         profiles: effectiveProfiles,
         uiSections: {
           showCpSection: effectiveProfiles.includes('CP'),
@@ -160,6 +162,237 @@ hubBridgeRouter.get('/admins', async (_req: Request, res: Response) => {
 /** Hub app: fetch configurable New CP tab limit (x). */
 hubBridgeRouter.get('/new-cp-limit', hubController.getNewCpLimit);
 
+/** Hub app: fetch configurable Bronze / Silver / Gold CP tier thresholds & colors. */
+hubBridgeRouter.get('/cp-tier-config', async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: await hubApiService.getCpTierConfig() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to load CP tier config' });
+  }
+});
+
+/** Hub app: update configurable Bronze / Silver / Gold CP tier thresholds & colors. */
+hubBridgeRouter.put('/cp-tier-config', async (req: Request, res: Response) => {
+  try {
+    const employeeCode = String(
+      req.body?.employeeCode ||
+        req.body?.employee_code ||
+        req.body?.username ||
+        req.body?.email ||
+        req.body?.employeeId ||
+        req.headers['x-hub-admin-code'] ||
+        '',
+    ).trim();
+    if (employeeCode) {
+      const { hubAdminsService } = await import('./hub-admins.service');
+      const adminRow = await hubAdminsService.resolveHubAdminByIdentifier(employeeCode);
+      if (!adminRow) {
+        return res.status(403).json({ success: false, message: 'Only active Hub Admins can update CP tier settings' });
+      }
+    }
+    const bronzeMinDeals = Number(req.body?.bronzeMinDeals ?? 1);
+    const silverMinDeals = Number(req.body?.silverMinDeals ?? 3);
+    const goldMinDeals = Number(req.body?.goldMinDeals ?? 6);
+    if (!Number.isFinite(bronzeMinDeals) || !Number.isFinite(silverMinDeals) || !Number.isFinite(goldMinDeals)) {
+      return res.status(400).json({ success: false, message: 'Tier deal thresholds must be valid numbers' });
+    }
+    const saved = await hubApiService.setCpTierConfig({
+      bronzeMinDeals,
+      silverMinDeals,
+      goldMinDeals,
+      bronzeLabel: req.body?.bronzeLabel,
+      silverLabel: req.body?.silverLabel,
+      goldLabel: req.body?.goldLabel,
+      bronzeColor: req.body?.bronzeColor,
+      silverColor: req.body?.silverColor,
+      goldColor: req.body?.goldColor,
+      updatedBy: employeeCode || 'NB Hub Admin',
+    });
+    res.json({ success: true, data: saved });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to update CP tier config' });
+  }
+});
+
+/** Hub app: blacklist or unblacklist a Channel Partner. */
+hubBridgeRouter.patch('/partners/:id/blacklist', async (req: Request, res: Response) => {
+  try {
+    const partnerId = String(req.params.id || '').trim();
+    if (!partnerId) {
+      return res.status(400).json({ success: false, message: 'Partner ID is required' });
+    }
+    const isBlacklisted = Boolean(req.body?.isBlacklisted ?? req.body?.blacklisted ?? true);
+    const reason = req.body?.reason ? String(req.body.reason) : null;
+    const actorName = req.body?.actorName ? String(req.body.actorName) : 'NB Hub Admin';
+    const saved = await hubApiService.setPartnerBlacklist(partnerId, {
+      isBlacklisted,
+      reason,
+      actorName,
+      email: req.body?.email ?? undefined,
+      phone: req.body?.phone ?? undefined,
+    });
+    res.json({ success: true, data: saved });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to update CP blacklist status' });
+  }
+});
+
+/** Hub app: list active Visitor Desk buildings/sites for CP visit scheduling. */
+hubBridgeRouter.get('/buildings', async (_req: Request, res: Response) => {
+  try {
+    const { prisma } = await import('../../config/prisma');
+    const buildings = await (prisma as any).visitorBuilding.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, code: true, subOrganization: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json({ success: true, data: buildings });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to list buildings' });
+  }
+});
+
+/** Hub app: allow CP/CA/DSA to schedule a customer site visit (shows in Visitor Desk Expected tab). */
+hubBridgeRouter.post('/schedule-visit', async (req: Request, res: Response) => {
+  try {
+    const partnerId = String(req.body?.partnerId || '').trim();
+    const identifier = String(req.body?.identifier || '').trim();
+    const customerName = String(req.body?.customerName || '').trim();
+    const rawPhone = String(req.body?.customerPhone || '').trim();
+    const expectedAtRaw = req.body?.expectedAt;
+    const leadId = req.body?.leadId ? String(req.body.leadId).trim() : undefined;
+    const buildingId = req.body?.buildingId ? String(req.body.buildingId).trim() : undefined;
+    const buildingName = req.body?.buildingName ? String(req.body.buildingName).trim() : undefined;
+    const purpose = String(req.body?.purpose || 'Site Visit').trim() || 'Site Visit';
+    const remarks = req.body?.remarks ? String(req.body.remarks).trim() : undefined;
+
+    if (!customerName) {
+      return res.status(400).json({ success: false, message: 'Customer name is required' });
+    }
+    const { normalizeIndianMobile, parseExpectedAt } = await import('../visitors/visitorSchedule');
+    const phone = normalizeIndianMobile(rawPhone);
+    if (!phone) {
+      return res.status(400).json({ success: false, message: 'Valid 10-digit Indian mobile number is required' });
+    }
+    const expectedAt = parseExpectedAt(expectedAtRaw);
+    if (!expectedAt) {
+      return res.status(400).json({ success: false, message: 'Valid expectedAt date & time is required' });
+    }
+
+    const allPartners = await hubApiService.listAllPartnersEnriched();
+    const partner = allPartners.find((p) => {
+      if (partnerId && p.id === partnerId) return true;
+      if (identifier) {
+        const ident = identifier.toLowerCase();
+        return (
+          (p.email || '').toLowerCase() === ident ||
+          (p.username || '').toLowerCase() === ident ||
+          p.id.toLowerCase() === ident
+        );
+      }
+      return false;
+    });
+
+    if (!partner) {
+      return res.status(404).json({ success: false, message: 'Partner account not found' });
+    }
+    if ((partner as any).isBlacklisted || String(partner.status || '').toUpperCase() === 'BLACKLISTED') {
+      return res.status(403).json({ success: false, message: 'Blacklisted partners cannot schedule site visits' });
+    }
+
+    const { prisma } = await import('../../config/prisma');
+    let hostEmployeeId = partner.assigned_to_employee_id ? Number(partner.assigned_to_employee_id) : null;
+    if (leadId) {
+      const lead = await prisma.crmLead.findUnique({
+        where: { id: leadId },
+        select: { id: true, assignedToId: true, scope: true, status: true, customFields: true },
+      });
+      if (lead?.assignedToId) hostEmployeeId = lead.assignedToId;
+      if (lead) {
+        const cf = ((lead.customFields as Record<string, any>) || {});
+        const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
+        events.push({
+          type: 'SITE_VISIT_SCHEDULED',
+          summary: `Site visit scheduled by CP for ${expectedAt.toISOString()}${remarks ? ` — ${remarks}` : ''}`,
+          by: partner.contact_person_name || partner.company_or_firm_name || 'Partner',
+          at: new Date().toISOString(),
+        });
+        await prisma.crmLead.update({
+          where: { id: lead.id },
+          data: {
+            status: 'SITE_VISIT_SCHEDULED' as any,
+            scheduledVisitAt: expectedAt,
+            customFields: { ...cf, leadEventHistory: events },
+          },
+        }).catch(() => {});
+        try {
+          const { emitCrmUpdate } = await import('../collaboration/socket');
+          emitCrmUpdate({ leadId: lead.id, reason: 'cp_schedule_visit', scope: lead.scope });
+        } catch (_) {}
+      }
+    }
+
+    if (!hostEmployeeId) {
+      const fallbackEmp = await prisma.employeeGeneralInfo.findFirst({
+        where: { employee: { status: 'ACTIVE' } },
+        select: { employeeId: true },
+        orderBy: { employeeId: 'asc' },
+      });
+      hostEmployeeId = fallbackEmp?.employeeId ?? 1;
+    }
+
+    let resolvedBuildingName = buildingName;
+    let resolvedBuildingId = buildingId;
+    if (resolvedBuildingId && !resolvedBuildingName) {
+      const b = await (prisma as any).visitorBuilding.findUnique({
+        where: { id: resolvedBuildingId },
+        select: { name: true },
+      });
+      resolvedBuildingName = b?.name || undefined;
+    }
+
+    const roleUpper = String(partner.role || 'CP').toUpperCase();
+    const partnerRole = (roleUpper === 'CA' || roleUpper === 'DSA') ? roleUpper : 'CP';
+    const visitorType = `${partnerRole}_CUSTOMER`;
+    const cpDisplayName = partner.company_or_firm_name || partner.contact_person_name || 'Channel Partner';
+
+    const { visitorService } = await import('../visitors/visitor.service');
+    const visitor = await visitorService.preRegister(
+      {
+        visitorName: customerName,
+        phoneNumber: phone,
+        visitorType,
+        partnerRole,
+        referredByCpId: partner.id,
+        referredByCpName: cpDisplayName,
+        referredByPartnerPhone: partner.phone || undefined,
+        crmLeadId: leadId,
+        hostEmployeeId,
+        assignedToEmployeeId: hostEmployeeId,
+        currentlyHandledById: hostEmployeeId,
+        expectedAt: expectedAt.toISOString(),
+        buildingId: resolvedBuildingId,
+        buildingName: resolvedBuildingName,
+        purpose,
+        remarks: remarks ? `[Scheduled by ${partnerRole}: ${cpDisplayName}] ${remarks}` : `Scheduled by ${partnerRole}: ${cpDisplayName}`,
+        checkInNow: false,
+      },
+      undefined,
+    );
+
+    res.status(201).json({
+      success: true,
+      data: {
+        visitor,
+        entryCode: visitor?.entryCode || null,
+        passNumber: visitor?.passNumber || null,
+      },
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message || 'Failed to schedule customer site visit' });
+  }
+});
+
 /** Hub app: allow active Hub Admins to decide/update CP/CA/DSA commission rate. */
 hubBridgeRouter.patch('/partners/:id/commission', async (req: Request, res: Response) => {
   try {
@@ -168,13 +401,17 @@ hubBridgeRouter.patch('/partners/:id/commission', async (req: Request, res: Resp
       return res.status(400).json({ success: false, message: 'Partner ID is required' });
     }
     const employeeCode = String(
-      req.body?.employeeCode || req.body?.employee_code || req.headers['x-hub-admin-code'] || '',
+      req.body?.employeeCode ||
+        req.body?.employee_code ||
+        req.body?.username ||
+        req.body?.email ||
+        req.body?.employeeId ||
+        req.headers['x-hub-admin-code'] ||
+        '',
     ).trim();
     if (employeeCode) {
-      const { prisma } = await import('../../config/prisma');
-      const adminRow = await prisma.app2HubAdmin.findFirst({
-        where: { employeeCode, isActive: true },
-      });
+      const { hubAdminsService } = await import('./hub-admins.service');
+      const adminRow = await hubAdminsService.resolveHubAdminByIdentifier(employeeCode);
       if (!adminRow) {
         return res.status(403).json({ success: false, message: 'Only active Hub Admins can update partner commission' });
       }
@@ -356,6 +593,23 @@ hubBridgeRouter.post('/leads/:leadId/transfer', async (req: Request, res: Respon
     res.json({ success: true, data: { ...updated, assignedToName: targetName } });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message || 'Failed to transfer lead' });
+  }
+});
+
+/** Hub app: add a comment on a CRM lead (allowed for Admins, CP, CA, DSA, and Member). */
+hubBridgeRouter.post('/leads/:leadId/comments', async (req: Request, res: Response) => {
+  try {
+    const leadId = String(req.params.leadId || '').trim();
+    const text = String(req.body?.comment ?? req.body?.text ?? req.body?.remarks ?? '').trim();
+    const actorName = String(req.body?.actorName || req.body?.authorName || '').trim() || 'User';
+    if (!leadId || !text) {
+      return res.status(400).json({ success: false, message: 'leadId and comment text are required' });
+    }
+    const { crmService } = await import('../crm/crm.service');
+    const result = await crmService.addLeadComment(leadId, text, { authorName: actorName });
+    res.json({ success: true, data: result.comment });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message || 'Failed to add comment' });
   }
 });
 

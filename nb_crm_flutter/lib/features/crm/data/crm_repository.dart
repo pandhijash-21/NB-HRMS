@@ -1053,6 +1053,14 @@ class CrmRepository {
     );
   }
 
+  Future<Map<String, dynamic>> addLeadComment(String leadId, String comment) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'crm/leads/$leadId/comments',
+      data: {'comment': comment.trim()},
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
   Future<Map<String, dynamic>> dispositionNineanceCall(
     String callId, {
     required String disposition,

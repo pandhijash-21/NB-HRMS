@@ -62,6 +62,7 @@ class VisitorLog {
   final String? referredByCpName;
   final String? crmLeadId;
   final String? checkInVia;
+  final List<Map<String, dynamic>> comments;
 
   const VisitorLog({
     required this.id,
@@ -108,9 +109,17 @@ class VisitorLog {
     this.referredByCpName,
     this.crmLeadId,
     this.checkInVia,
+    this.comments = const [],
   });
 
   factory VisitorLog.fromJson(Map<String, dynamic> json) {
+    final rawComments = json['comments'];
+    final parsedComments = rawComments is List
+        ? rawComments
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : const <Map<String, dynamic>>[];
     return VisitorLog(
       id: json['id']?.toString() ?? '',
       passNumber: json['passNumber']?.toString() ?? json['pass_number']?.toString(),
@@ -163,6 +172,7 @@ class VisitorLog {
       referredByCpName: json['referredByCpName']?.toString() ?? json['referred_by_cp_name']?.toString(),
       crmLeadId: json['crmLeadId']?.toString() ?? json['crm_lead_id']?.toString(),
       checkInVia: json['checkInVia']?.toString() ?? json['check_in_via']?.toString(),
+      comments: parsedComments,
     );
   }
 
@@ -915,20 +925,30 @@ class VisitorBuilding {
 class DeskScopeInfo {
   final bool isAdmin;
   final bool isOperator;
+  final bool isHubPartnerAdmin;
+  final List<String> hubAdminProfiles;
   final VisitorBuilding? assignedBuilding;
   final String? effectiveBuildingId;
 
   const DeskScopeInfo({
     this.isAdmin = false,
     this.isOperator = false,
+    this.isHubPartnerAdmin = false,
+    this.hubAdminProfiles = const [],
     this.assignedBuilding,
     this.effectiveBuildingId,
   });
 
   factory DeskScopeInfo.fromJson(Map<String, dynamic> json) {
+    final rawProfiles = json['hubAdminProfiles'];
+    final profiles = rawProfiles is List
+        ? rawProfiles.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
     return DeskScopeInfo(
       isAdmin: json['isAdmin'] ?? false,
       isOperator: json['isOperator'] ?? false,
+      isHubPartnerAdmin: json['isHubPartnerAdmin'] ?? false,
+      hubAdminProfiles: profiles,
       assignedBuilding: json['assignedBuilding'] != null && json['assignedBuilding'] is Map
           ? VisitorBuilding.fromJson(Map<String, dynamic>.from(json['assignedBuilding'] as Map))
           : null,

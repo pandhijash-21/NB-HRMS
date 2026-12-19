@@ -6,6 +6,40 @@ const HUB_PROFILES = ['CP', 'CA', 'DSA', 'MEMBER'] as const;
 export type HubAdminProfile = (typeof HUB_PROFILES)[number];
 const DEFAULT_PROFILES: HubAdminProfile[] = ['CP', 'CA', 'DSA', 'MEMBER'];
 
+export function normalizePartnerRole(raw?: string | null): HubAdminProfile | null {
+  const t = String(raw || '').trim().toUpperCase();
+  if (!t) return null;
+  if (t === 'CP' || t === 'CP_CUSTOMER' || t === 'CHANNEL_PARTNER' || t === 'VISITOR_CP') return 'CP';
+  if (t === 'CA' || t === 'CA_CUSTOMER' || t === 'VISITOR_CA') return 'CA';
+  if (t === 'DSA' || t === 'DSA_CUSTOMER' || t === 'VISITOR_DSA') return 'DSA';
+  if (t === 'MEMBER' || t === 'MEMBER_CUSTOMER') return 'MEMBER';
+  return null;
+}
+
+export function visitorTypesForProfiles(profiles: HubAdminProfile[]): string[] {
+  const types = new Set<string>();
+  for (const p of profiles) {
+    if (p === 'CP') {
+      types.add('CP_CUSTOMER');
+      types.add('CHANNEL_PARTNER');
+      types.add('CP');
+      types.add('VISITOR_CP');
+    } else if (p === 'CA') {
+      types.add('CA_CUSTOMER');
+      types.add('CA');
+      types.add('VISITOR_CA');
+    } else if (p === 'DSA') {
+      types.add('DSA_CUSTOMER');
+      types.add('DSA');
+      types.add('VISITOR_DSA');
+    } else if (p === 'MEMBER') {
+      types.add('MEMBER');
+      types.add('MEMBER_CUSTOMER');
+    }
+  }
+  return [...types];
+}
+
 /**
  * Parse employee codes for Hub admins (employee_general_info.employee_code).
  * Preserves leading zeros — never coerce with Number()/parseInt ("035" must stay "035").
@@ -324,11 +358,102 @@ export const hubAdminsService = {
   },
 
   /**
-   * True if the authenticated user is a System/Company Admin OR an active
-   * NB Hub Admin with the 'CP' profile granted in app2_hub_admins.
+   * Resolve an active Hub Admin (or System/Super Admin) by employeeCode, username, email, userId,
+   * or numeric employeeId (for legacy callers).
    */
-  async isCpAdmin(authUser: any): Promise<boolean> {
-    if (!authUser) return false;
+  async resolveHubAdminByIdentifier(identifier: string): Promise<{
+    employeeCode: string;
+    fullName: string | null;
+    email: string;
+    profiles: HubAdminProfile[];
+    isSystemAdmin: boolean;
+  } | null> {
+    const clean = String(identifier || '').trim();
+    if (!clean) return null;
+
+    let row = await prisma.app2HubAdmin.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { employeeCode: { equals: clean, mode: 'insensitive' } },
+          { username: { equals: clean, mode: 'insensitive' } },
+          { email: { equals: clean, mode: 'insensitive' } },
+          { userId: clean },
+        ],
+      },
+    });
+
+    if (!row && /^\d+$/.test(clean)) {
+      const empId = Number(clean);
+      if (Number.isFinite(empId) && empId > 0) {
+        const info = await prisma.employeeGeneralInfo.findUnique({
+          where: { employeeId: empId },
+          select: { employeeCode: true },
+        });
+        const code = String(info?.employeeCode || '').trim();
+        if (code) {
+          row = await prisma.app2HubAdmin.findFirst({
+            where: { employeeCode: code, isActive: true },
+          });
+        }
+      }
+    }
+
+    if (row) {
+      return {
+        employeeCode: row.employeeCode,
+        fullName: row.fullName,
+        email: row.email,
+        profiles: normalizeProfiles(row.profiles),
+        isSystemAdmin: false,
+      };
+    }
+
+    // Fallback: allow CRM System/Super Admins even if not explicitly listed in app2_hub_admins
+    const user = await prisma.user.findFirst({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        OR: [
+          { id: clean },
+          { username: { equals: clean, mode: 'insensitive' } },
+          { employee: { generalInfo: { employeeCode: { equals: clean, mode: 'insensitive' } } } },
+        ],
+      },
+      select: {
+        username: true,
+        role: { select: { name: true } },
+        employee: { select: { generalInfo: { select: { employeeCode: true, fullName: true } } } },
+      },
+    });
+    const compactRole = String(user?.role?.name || '')
+      .toUpperCase()
+      .replace(/[\s_-]+/g, '');
+    if (
+      compactRole === 'SUPERADMIN' ||
+      compactRole === 'ADMIN' ||
+      compactRole === 'SYSTEMADMIN' ||
+      compactRole === 'ITADMIN' ||
+      compactRole === 'COMPANYADMIN'
+    ) {
+      return {
+        employeeCode: user?.employee?.generalInfo?.employeeCode || clean,
+        fullName: user?.employee?.generalInfo?.fullName || user?.username || clean,
+        email: '',
+        profiles: [...DEFAULT_PROFILES],
+        isSystemAdmin: true,
+      };
+    }
+
+    return null;
+  },
+
+  /**
+   * Resolve the Hub Admin profiles (CP, CA, DSA, MEMBER) granted to an authenticated user.
+   * System/Company Admins receive all profiles.
+   */
+  async getHubAdminProfilesForUser(authUser: any): Promise<HubAdminProfile[]> {
+    if (!authUser) return [];
     let role = String(
       authUser?.roleName ||
         authUser?.role?.name ||
@@ -343,13 +468,14 @@ export const hubAdminsService = {
     }
     const compact = role.replace(/[\s_-]+/g, '');
     if (
+      authUser?.companyAdminGranted === true ||
       compact === 'SUPERADMIN' ||
       compact === 'ADMIN' ||
       compact === 'SYSTEMADMIN' ||
       compact === 'ITADMIN' ||
       compact === 'COMPANYADMIN'
     ) {
-      return true;
+      return [...DEFAULT_PROFILES];
     }
 
     const orClauses: any[] = [];
@@ -363,13 +489,33 @@ export const hubAdminsService = {
       });
       if (emp?.employeeCode) orClauses.push({ employeeCode: emp.employeeCode });
     }
-    if (orClauses.length === 0) return false;
+    if (orClauses.length === 0) return [];
 
     const row = await prisma.app2HubAdmin.findFirst({
       where: { isActive: true, OR: orClauses },
     });
-    if (!row) return false;
-    const profiles = normalizeProfiles(row.profiles);
-    return profiles.includes('CP');
+    if (!row) return [];
+    return normalizeProfiles(row.profiles);
+  },
+
+  /**
+   * True if the authenticated user is a System/Company Admin OR an active
+   * NB Hub Admin with the requested partnerRole profile (or any profile when omitted).
+   */
+  async isPartnerRoleAdmin(authUser: any, partnerRole?: string | null): Promise<boolean> {
+    const profiles = await this.getHubAdminProfilesForUser(authUser);
+    if (!profiles.length) return false;
+    if (!partnerRole) return true;
+    const normalized = normalizePartnerRole(partnerRole);
+    if (!normalized) return false;
+    return profiles.includes(normalized);
+  },
+
+  /**
+   * True if the authenticated user is a System/Company Admin OR an active
+   * NB Hub Admin with the 'CP' profile granted in app2_hub_admins.
+   */
+  async isCpAdmin(authUser: any): Promise<boolean> {
+    return this.isPartnerRoleAdmin(authUser, 'CP');
   },
 };

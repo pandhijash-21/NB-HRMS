@@ -264,7 +264,18 @@ export const businessDiaryService = {
     const cap = query.maxPageSize && query.maxPageSize > 0 ? query.maxPageSize : 100;
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(cap, Math.max(1, Number(query.pageSize) || 25));
-    const where: any = { deletedAt: null, source: { not: 'VISITOR' }, ...scopeWhere(actor) };
+    const testVisitors = await asPrisma().visitorLog
+      .findMany({ where: { isTest: true }, select: { id: true } })
+      .catch(() => []);
+    const testVisitorIds = testVisitors.map((v: any) => v.id).filter(Boolean);
+    const where: any = {
+      deletedAt: null,
+      source: { not: 'VISITOR' },
+      ...(testVisitorIds.length
+        ? { OR: [{ visitorLogId: null }, { visitorLogId: { notIn: testVisitorIds } }] }
+        : {}),
+      ...scopeWhere(actor),
+    };
     if (query.department) where.departmentCategory = { contains: query.department, mode: 'insensitive' };
     if (query.city) where.city = { contains: query.city, mode: 'insensitive' };
     if (query.year) where.year = Number(query.year);
@@ -461,8 +472,8 @@ export const businessDiaryService = {
     const pageSize = Math.min(cap, Math.max(1, Number(query.pageSize) || 25));
 
     const where: any = {};
-    if (query.excludeTest) {
-      where.isTest = false;
+    if (query.excludeTest !== false) {
+      where.NOT = { isTest: true };
     }
     if (query.status?.trim()) {
       where.status = query.status.trim().toUpperCase();

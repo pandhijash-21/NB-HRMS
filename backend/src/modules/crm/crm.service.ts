@@ -1693,6 +1693,23 @@ export const crmService = {
       if (campaignIdsAssignedToUser.length > 0) {
         visibilityOr.push({ campaignId: { in: campaignIdsAssignedToUser } });
       }
+      try {
+        const { hubAdminsService, visitorTypesForProfiles } = await import('../hub/hub-admins.service');
+        const hubProfiles = await hubAdminsService.getHubAdminProfilesForUser({
+          employeeId: query.userEmployeeId,
+          role: rawRole,
+        });
+        if (hubProfiles.length > 0) {
+          const partnerSources = visitorTypesForProfiles(hubProfiles);
+          visibilityOr.push({ leadSource: { in: partnerSources } });
+          for (const p of hubProfiles) {
+            visibilityOr.push({ customFields: { path: ['partnerRole'], equals: p } });
+          }
+          if (hubProfiles.includes('CP')) {
+            visibilityOr.push({ hubPartnerId: { not: null } });
+          }
+        }
+      } catch (_) {}
       const visibilityBlock: any = { OR: visibilityOr };
 
       // Channel Partner leads: only designated CP viewer (+ admins) may see them
@@ -4663,7 +4680,24 @@ export const crmService = {
       userContext.employeeId === existing.assignedToId
     );
 
+    let isHubLeadAdmin = false;
     if (!isAdmin && !isCurrentTelecaller) {
+      try {
+        const { hubAdminsService, normalizePartnerRole } = await import('../hub/hub-admins.service');
+        const cf = (existing.customFields as Record<string, any>) || {};
+        const partnerRole =
+          normalizePartnerRole(cf.partnerRole || existing.leadSource) ||
+          (existing.hubPartnerId ? 'CP' : null);
+        if (partnerRole) {
+          isHubLeadAdmin = await hubAdminsService.isPartnerRoleAdmin(
+            { id: userContext?.userId, employeeId: userContext?.employeeId, role: userContext?.role },
+            partnerRole,
+          );
+        }
+      } catch (_) {}
+    }
+
+    if (!isAdmin && !isCurrentTelecaller && !isHubLeadAdmin) {
       throw new Error('You do not have permission to transfer this lead. Only the currently allocated telecaller or an Admin can transfer it.');
     }
 
@@ -6050,6 +6084,78 @@ export const crmService = {
       lead: updatedLead,
       transfer: historyEntry,
     };
+  },
+
+  async addLeadComment(
+    leadId: string,
+    textInput: string,
+    actor?: { userId?: string; employeeId?: number; authorName?: string },
+  ) {
+    const cleanText = String(textInput || '').trim();
+    if (!cleanText) throw new Error('Comment text is required');
+    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
+    if (!existing) throw new Error('Lead not found');
+
+    let authorName = String(actor?.authorName || '').trim();
+    if (!authorName && actor?.employeeId != null && Number.isFinite(Number(actor.employeeId))) {
+      const info = await prisma.employeeGeneralInfo.findUnique({
+        where: { employeeId: Number(actor.employeeId) },
+        select: { fullName: true },
+      });
+      authorName = String(info?.fullName || '').trim();
+    }
+    if (!authorName && actor?.userId) {
+      const u = await prisma.user.findUnique({
+        where: { id: String(actor.userId) },
+        select: { username: true, employee: { select: { generalInfo: { select: { fullName: true } } } } },
+      });
+      authorName = String(u?.employee?.generalInfo?.fullName || u?.username || '').trim();
+    }
+    if (!authorName) authorName = 'User';
+
+    const nowIso = new Date().toISOString();
+    const eventEntry = {
+      type: 'COMMENT',
+      summary: cleanText,
+      by: authorName,
+      at: nowIso,
+    };
+    const cf = (existing.customFields as Record<string, any>) || {};
+    const events = Array.isArray(cf.leadEventHistory) ? [...cf.leadEventHistory] : [];
+    events.push(eventEntry);
+
+    const updatedLead = await prisma.crmLead.update({
+      where: { id: leadId },
+      data: { customFields: { ...cf, leadEventHistory: events } },
+    });
+
+    // Mirror to any linked VisitorLog entries so Visitor Desk shows the comment too
+    try {
+      const linkedLogs = await (prisma as any).visitorLog.findMany({
+        where: { crmLeadId: leadId },
+        select: { id: true, comments: true },
+      });
+      for (const log of linkedLogs) {
+        const prev = Array.isArray(log.comments) ? [...log.comments] : [];
+        await (prisma as any).visitorLog.update({
+          where: { id: log.id },
+          data: {
+            comments: [{ id: `${Date.now()}`, text: cleanText, by: authorName, at: nowIso }, ...prev],
+          },
+        });
+      }
+      if (linkedLogs.length > 0) {
+        const { emitErpUpdate } = await import('../collaboration/socket');
+        emitErpUpdate('visitors', 'desk', 'comment');
+      }
+    } catch (_) {}
+
+    try {
+      const { emitCrmUpdate } = await import('../collaboration/socket');
+      emitCrmUpdate({ leadId, reason: 'comment', scope: existing.scope });
+    } catch (_) {}
+
+    return { comment: eventEntry, lead: updatedLead };
   },
 
   /**

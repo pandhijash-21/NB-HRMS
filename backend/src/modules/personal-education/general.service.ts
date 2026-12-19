@@ -177,6 +177,48 @@ export const generalService = {
 
     if (nextEmployeeCode && nextEmployeeCode !== existingCode) {
       try {
+        const emp = await prisma.employee.findUnique({
+          where: { id: employeeId },
+          select: { userId: true },
+        });
+        const hubOr: any[] = [];
+        if (existingCode) hubOr.push({ employeeCode: existingCode });
+        if (emp?.userId) hubOr.push({ userId: emp.userId });
+        if (hubOr.length) {
+          await prisma.app2HubAdmin.updateMany({
+            where: { OR: hubOr },
+            data: { employeeCode: nextEmployeeCode },
+          });
+        }
+        const hubCodesSetting = await prisma.crmSetting.findUnique({
+          where: { key: 'hub_admin_employee_codes' },
+        });
+        if (hubCodesSetting?.value && existingCode) {
+          try {
+            const parsed = JSON.parse(hubCodesSetting.value);
+            if (Array.isArray(parsed)) {
+              let changed = false;
+              const updatedCodes = parsed.map((c) => {
+                if (String(c).trim() === existingCode) {
+                  changed = true;
+                  return nextEmployeeCode;
+                }
+                return c;
+              });
+              if (changed) {
+                await prisma.crmSetting.update({
+                  where: { key: 'hub_admin_employee_codes' },
+                  data: { value: JSON.stringify([...new Set(updatedCodes)]) },
+                });
+              }
+            }
+          } catch (_) {}
+        }
+      } catch (e) {
+        console.warn('[generalService] Failed to sync Hub admin employeeCode:', e);
+      }
+
+      try {
         emitErpUpdate('employees', String(employeeId), 'update');
       } catch (_) {}
     }

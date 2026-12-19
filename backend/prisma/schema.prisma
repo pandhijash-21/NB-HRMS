@@ -4600,6 +4600,7 @@ model VisitorLog {
   assetsDeclared  String?   @map("assets_declared")
   vehicleNumber   String?   @map("vehicle_number")
   remarks         String?
+  comments        Json      @default("[]") @map("comments")
   
   receptionistId         String?   @map("receptionist_id")
   buildingId             String?   @map("building_id")
@@ -4757,8 +4758,12 @@ model HubPartnerAssignment {
   assignedToName        String?  @map("assigned_to_name")
   onboardedByEmployeeId Int?     @map("onboarded_by_employee_id")
   onboardedByName       String?  @map("onboarded_by_name")
-  isNewCp               Boolean  @default(false) @map("is_new_cp")
-  commissionRate        Decimal? @db.Decimal(6, 2) @map("commission_rate")
+  isNewCp               Boolean   @default(false) @map("is_new_cp")
+  isBlacklisted         Boolean   @default(false) @map("is_blacklisted")
+  blacklistReason       String?   @map("blacklist_reason")
+  blacklistedAt         DateTime? @map("blacklisted_at")
+  blacklistedBy         String?   @map("blacklisted_by")
+  commissionRate        Decimal?  @db.Decimal(6, 2) @map("commission_rate")
   commissionNotes       String?  @map("commission_notes")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")

@@ -8541,15 +8541,19 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
       for (final e in eventsRaw) {
         if (e is Map) {
           final dt = DateTime.tryParse(e['at']?.toString() ?? '');
+          final typeStr = e['type']?.toString().toUpperCase() ?? '';
+          final isComment = typeStr == 'COMMENT';
           final summary = e['summary']?.toString() ?? e['type']?.toString() ?? 'Event';
-          final by = e['by']?.toString();
+          final by = e['by']?.toString().trim();
           timeline.add({
             'time': dt ?? DateTime.fromMillisecondsSinceEpoch(0),
             'title': summary,
-            'subtitle': by != null && by.isNotEmpty ? 'Logged by: $by' : null,
-            'type': 'EVENT',
-            'icon': Icons.bolt_rounded,
-            'color': const Color(0xFF0EA5E9),
+            'subtitle': (by != null && by.isNotEmpty)
+                ? (isComment ? by : 'Logged by: $by')
+                : null,
+            'type': isComment ? 'COMMENT' : 'EVENT',
+            'icon': isComment ? Icons.chat_bubble_outline_rounded : Icons.bolt_rounded,
+            'color': isComment ? const Color(0xFFC5A059) : const Color(0xFF0EA5E9),
           });
         }
       }
@@ -8999,20 +9003,70 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                         ),
                 ),
 
-                // Modal Footer
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B).withValues(alpha: 0.4) : const Color(0xFFF8FAFC),
-                    borderRadius: const BorderRadius.vertical(bottom: Radius.circular(15)),
-                    border: Border(top: BorderSide(color: borderColor)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF6366F1),
+                // Modal Footer (with quick Add Comment)
+                Builder(
+                  builder: (footerCtx) {
+                    final leadIdStr = lead['id']?.toString() ?? '';
+                    final commentCtrl = TextEditingController();
+                    bool posting = false;
+                    return StatefulBuilder(
+                      builder: (sbCtx, setFooter) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF1E293B).withValues(alpha: 0.4) : const Color(0xFFF8FAFC),
+                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(15)),
+                          border: Border(top: BorderSide(color: borderColor)),
+                        ),
+                        child: Row(
+                          children: [
+                            if (leadIdStr.isNotEmpty) ...[
+                              Expanded(
+                                child: TextField(
+                                  controller: commentCtrl,
+                                  enabled: !posting,
+                                  style: const TextStyle(fontSize: 12.5),
+                                  decoration: InputDecoration(
+                                    hintText: 'Add a comment...',
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                onPressed: posting
+                                    ? null
+                                    : () async {
+                                        final text = commentCtrl.text.trim();
+                                        if (text.isEmpty) return;
+                                        setFooter(() => posting = true);
+                                        try {
+                                          await context.read<CrmRepository>().addLeadComment(leadIdStr, text);
+                                          commentCtrl.clear();
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(content: Text('Comment added')),
+                                            );
+                                            Navigator.pop(context);
+                                          }
+                                        } catch (e) {
+                                          setFooter(() => posting = false);
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(content: Text(e.toString())),
+                                            );
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(Icons.send_rounded, size: 14),
+                                label: Text(posting ? 'Posting...' : 'Comment', style: const TextStyle(fontSize: 12)),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF6366F1),
                   foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -9022,6 +9076,9 @@ class _CrmPreSalesViewState extends State<_CrmPreSalesView>
                       ),
                     ],
                   ),
+                ),
+                    );
+                  },
                 ),
               ],
             ),

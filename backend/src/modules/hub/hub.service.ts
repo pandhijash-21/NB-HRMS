@@ -394,9 +394,26 @@ export class HubApiService {
       const rawRate = meta?.commissionRate ?? (p as any).commission_rate ?? (p as any).commissionRate ?? null;
       const commissionRate = rawRate != null && Number.isFinite(Number(rawRate)) ? Number(rawRate) : null;
       const commissionNotes = meta?.commissionNotes ?? (p as any).commission_notes ?? (p as any).commissionNotes ?? null;
+      const isBlacklisted = Boolean(
+        meta?.isBlacklisted ?? (p as any).is_blacklisted ?? (p as any).isBlacklisted ?? false,
+      );
+      const blacklistReason = meta?.blacklistReason ?? (p as any).blacklist_reason ?? (p as any).blacklistReason ?? null;
+      const blacklistedAt = meta?.blacklistedAt ? new Date(meta.blacklistedAt).toISOString() : ((p as any).blacklisted_at ?? null);
+      const blacklistedBy = meta?.blacklistedBy ?? (p as any).blacklisted_by ?? null;
+      const rawStatus = String(p.status ?? 'ACTIVE').toUpperCase();
+      const effectiveStatus = isBlacklisted ? 'BLACKLISTED' : rawStatus;
 
       return {
         ...p,
+        status: effectiveStatus,
+        is_blacklisted: isBlacklisted,
+        isBlacklisted,
+        blacklist_reason: blacklistReason,
+        blacklistReason,
+        blacklisted_at: blacklistedAt,
+        blacklistedAt,
+        blacklisted_by: blacklistedBy,
+        blacklistedBy,
         assigned_to_employee_id: assignedId,
         assigned_to_name: assignedName,
         assignedToEmployeeId: assignedId,
@@ -428,6 +445,10 @@ export class HubApiService {
     isNewCp?: boolean;
     commissionRate?: number | null;
     commissionNotes?: string | null;
+    isBlacklisted?: boolean;
+    blacklistReason?: string | null;
+    blacklistedAt?: Date | null;
+    blacklistedBy?: string | null;
   }) {
     const cleanPhone = last10Digits(input.phone);
     const cleanEmail = input.email?.trim().toLowerCase() || null;
@@ -470,6 +491,10 @@ export class HubApiService {
     if (input.commissionNotes !== undefined) {
       data.commissionNotes = input.commissionNotes?.trim() || null;
     }
+    if (input.isBlacklisted !== undefined) data.isBlacklisted = input.isBlacklisted;
+    if (input.blacklistReason !== undefined) data.blacklistReason = input.blacklistReason?.trim() || null;
+    if (input.blacklistedAt !== undefined) data.blacklistedAt = input.blacklistedAt;
+    if (input.blacklistedBy !== undefined) data.blacklistedBy = input.blacklistedBy?.trim() || null;
 
     if (existing) {
       return (prisma as any).hubPartnerAssignment.update({
@@ -481,15 +506,10 @@ export class HubApiService {
     return (prisma as any).hubPartnerAssignment.create({ data });
   }
 
-  /**
-   * List enriched Channel Partners for Visitor Desk dropdown & lookup.
-   * Falls back to local HubPartnerAssignment table if external Hub API is unreachable.
-   */
-  async listChannelPartners(): Promise<HubPartner[]> {
+  async listAllPartnersEnriched(): Promise<HubPartner[]> {
     try {
       const all = await this.getAllPartners();
-      const enriched = await this.enrichPartnersWithAssignments(all);
-      return enriched.filter((p) => (p.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+      return await this.enrichPartnersWithAssignments(all);
     } catch {
       const rows = await (prisma as any).hubPartnerAssignment.findMany({
         orderBy: { updatedAt: 'desc' },
@@ -508,10 +528,126 @@ export class HubApiService {
           onboarded_by_employee_id: r.onboardedByEmployeeId,
           onboarded_by_name: r.onboardedByName,
           is_new_cp: r.isNewCp,
-          status: 'ACTIVE',
+          is_blacklisted: r.isBlacklisted,
+          blacklist_reason: r.blacklistReason,
+          blacklisted_at: r.blacklistedAt ? new Date(r.blacklistedAt).toISOString() : null,
+          blacklisted_by: r.blacklistedBy,
+          status: r.isBlacklisted ? 'BLACKLISTED' : 'ACTIVE',
         }),
       );
     }
+  }
+
+  /**
+   * List enriched Channel Partners for Visitor Desk dropdown & lookup.
+   * Excludes blacklisted and non-ACTIVE partners.
+   */
+  async listChannelPartners(): Promise<HubPartner[]> {
+    const enriched = await this.listAllPartnersEnriched();
+    return enriched.filter(
+      (p) =>
+        !(p as any).isBlacklisted &&
+        (p.status || 'ACTIVE').toUpperCase() === 'ACTIVE',
+    );
+  }
+
+  async getCpTierConfig() {
+    const defaults = {
+      bronzeMinDeals: 1,
+      silverMinDeals: 3,
+      goldMinDeals: 6,
+      bronzeLabel: 'Bronze',
+      silverLabel: 'Silver',
+      goldLabel: 'Gold',
+      bronzeColor: '#CD7F32',
+      silverColor: '#94A3B8',
+      goldColor: '#D4AF37',
+    };
+    try {
+      const row = await prisma.crmSetting.findUnique({
+        where: { key: 'nb_hub_cp_tier_config' },
+      });
+      if (!row?.value) return defaults;
+      const parsed = JSON.parse(row.value);
+      const b = Number(parsed?.bronzeMinDeals);
+      const s = Number(parsed?.silverMinDeals);
+      const g = Number(parsed?.goldMinDeals);
+      return {
+        bronzeMinDeals: Number.isFinite(b) && b >= 0 ? Math.round(b) : defaults.bronzeMinDeals,
+        silverMinDeals: Number.isFinite(s) && s >= 1 ? Math.round(s) : defaults.silverMinDeals,
+        goldMinDeals: Number.isFinite(g) && g >= 1 ? Math.round(g) : defaults.goldMinDeals,
+        bronzeLabel: String(parsed?.bronzeLabel || defaults.bronzeLabel).trim() || defaults.bronzeLabel,
+        silverLabel: String(parsed?.silverLabel || defaults.silverLabel).trim() || defaults.silverLabel,
+        goldLabel: String(parsed?.goldLabel || defaults.goldLabel).trim() || defaults.goldLabel,
+        bronzeColor: String(parsed?.bronzeColor || defaults.bronzeColor).trim() || defaults.bronzeColor,
+        silverColor: String(parsed?.silverColor || defaults.silverColor).trim() || defaults.silverColor,
+        goldColor: String(parsed?.goldColor || defaults.goldColor).trim() || defaults.goldColor,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  async setCpTierConfig(input: {
+    bronzeMinDeals: number;
+    silverMinDeals: number;
+    goldMinDeals: number;
+    bronzeLabel?: string;
+    silverLabel?: string;
+    goldLabel?: string;
+    bronzeColor?: string;
+    silverColor?: string;
+    goldColor?: string;
+    updatedBy?: string | null;
+  }) {
+    const b = Math.max(0, Math.round(Number(input.bronzeMinDeals)));
+    const s = Math.max(b + 1, Math.round(Number(input.silverMinDeals)));
+    const g = Math.max(s + 1, Math.round(Number(input.goldMinDeals)));
+    const next = {
+      bronzeMinDeals: b,
+      silverMinDeals: s,
+      goldMinDeals: g,
+      bronzeLabel: (input.bronzeLabel || 'Bronze').trim(),
+      silverLabel: (input.silverLabel || 'Silver').trim(),
+      goldLabel: (input.goldLabel || 'Gold').trim(),
+      bronzeColor: (input.bronzeColor || '#CD7F32').trim(),
+      silverColor: (input.silverColor || '#94A3B8').trim(),
+      goldColor: (input.goldColor || '#D4AF37').trim(),
+    };
+    await prisma.crmSetting.upsert({
+      where: { key: 'nb_hub_cp_tier_config' },
+      update: { value: JSON.stringify(next), updatedBy: input.updatedBy ?? null },
+      create: {
+        key: 'nb_hub_cp_tier_config',
+        value: JSON.stringify(next),
+        description: 'Configurable Bronze / Silver / Gold CP tier thresholds and colors for NB Hub',
+        updatedBy: input.updatedBy ?? null,
+      },
+    });
+    return next;
+  }
+
+  async setPartnerBlacklist(
+    partnerId: string,
+    opts: {
+      isBlacklisted: boolean;
+      reason?: string | null;
+      actorName?: string | null;
+      email?: string | null;
+      phone?: string | null;
+    },
+  ) {
+    const nextStatus = opts.isBlacklisted ? 'BLACKLISTED' : 'ACTIVE';
+    await this.updatePartner(partnerId, { status: nextStatus }).catch(() => {});
+    return this.upsertPartnerAssignment({
+      hubPartnerId: partnerId,
+      email: opts.email ?? undefined,
+      phone: opts.phone ?? undefined,
+      isBlacklisted: opts.isBlacklisted,
+      blacklistReason: opts.isBlacklisted ? (opts.reason?.trim() || 'Blacklisted by Admin') : null,
+      blacklistedAt: opts.isBlacklisted ? new Date() : null,
+      blacklistedBy: opts.isBlacklisted ? (opts.actorName?.trim() || 'NB Hub Admin') : null,
+    });
   }
 
   /**
@@ -533,8 +669,12 @@ export class HubApiService {
     identifier?: string;
     search?: string;
     scope?: string;
+    includeAllStatuses?: boolean;
   }) {
-    let partners = await this.listChannelPartners();
+    let partners =
+      options?.includeAllStatuses === false
+        ? await this.listChannelPartners()
+        : await this.listAllPartnersEnriched();
 
     if (options?.partnerId) {
       const pid = options.partnerId.trim();
@@ -577,7 +717,7 @@ export class HubApiService {
       leadWhere.scope = options.scope;
     }
 
-    const [leads, cpVisits] = await Promise.all([
+    const [leads, cpVisits, dealCommissions, tierConfig] = await Promise.all([
       prisma.crmLead.findMany({
         where: leadWhere,
         include: {
@@ -609,7 +749,19 @@ export class HubApiService {
         select: { id: true, hubPartnerId: true, phoneNumber: true, checkInTime: true, status: true },
         orderBy: { checkInTime: 'desc' },
       }).catch(() => []),
+      (prisma as any).dealCommission.findMany({
+        where: { beneficiaryType: 'PARTNER' },
+        orderBy: { createdAt: 'desc' },
+      }).catch(() => []),
+      this.getCpTierConfig(),
     ]);
+
+    const commissionByLeadId = new Map<string, any>();
+    for (const dc of dealCommissions as any[]) {
+      if (dc.leadId && !commissionByLeadId.has(dc.leadId)) {
+        commissionByLeadId.set(dc.leadId, dc);
+      }
+    }
 
     const normText = (v?: string | null) =>
       String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -643,6 +795,18 @@ export class HubApiService {
               ? 1
               : 0;
 
+      const dc = commissionByLeadId.get(lead.id);
+      const isDealWon =
+        lead.status === 'WON' ||
+        lead.status === 'BOOKING_CONFIRMED' ||
+        Boolean(dc);
+      const dealDateRaw = dc?.createdAt || lead.updatedAt || lead.createdAt;
+      const dealDate = dealDateRaw ? new Date(dealDateRaw) : null;
+      const dealYear = dealDate ? dealDate.getUTCFullYear() : null;
+      const dealAmount = dc ? Number(dc.dealAmount || 0) : Number(cf.dealAmount || 0);
+      const commissionRate = dc ? Number(dc.commissionRate || 0) : null;
+      const commissionAmount = dc ? Number(dc.commissionAmount || 0) : 0;
+
       return {
         id: lead.id,
         name: lead.name || 'Unnamed Client',
@@ -650,8 +814,9 @@ export class HubApiService {
         scope: lead.scope,
         status: lead.status,
         leadSource: lead.leadSource,
-        projectName: lead.campaign?.project?.name || null,
+        projectName: lead.campaign?.project?.name || cf.projectName || null,
         campaignName: lead.campaign?.name || null,
+        unitNo: cf.unitNo || cf.unitNumber || null,
         channelPartnerName: lead.channelPartnerName,
         hubPartnerId: lead.hubPartnerId,
         relationType,
@@ -666,6 +831,15 @@ export class HubApiService {
         lastCallAt: lead.lastCallAt ? new Date(lead.lastCallAt).toISOString() : null,
         createdAt: new Date(lead.createdAt).toISOString(),
         updatedAt: new Date(lead.updatedAt).toISOString(),
+        isDealWon,
+        dealAmount,
+        commissionRate,
+        commissionAmount,
+        commissionStatus: dc?.status || null,
+        dealDate: dealDate ? dealDate.toISOString() : null,
+        dealYear,
+        approvedAt: dc?.approvedAt ? new Date(dc.approvedAt).toISOString() : null,
+        dealRemarks: dc?.remarks || null,
         loanType: lead.loanApplication?.loanType || null,
         loanStage: lead.loanApplication?.loanStage || null,
         isDisbursed: lead.loanApplication?.isDisbursed === true,
@@ -751,12 +925,71 @@ export class HubApiService {
       const siteVisitsDone = currentClients.filter(
         (c) => c.siteVisitCount > 0 || c.status === 'SITE_VISIT_DONE',
       ).length;
-      const wonClients = currentClients.filter((c) => c.status === 'WON').length;
+      const wonClients = currentClients.filter((c) => c.status === 'WON' || c.isDealWon === true).length;
+      const partnerDeals = currentClients
+        .filter((c) => c.isDealWon === true)
+        .map((c) => ({
+          leadId: c.id,
+          leadName: c.name,
+          leadPhone: c.phone,
+          projectName: c.projectName,
+          campaignName: c.campaignName,
+          unitNo: c.unitNo,
+          dealAmount: Number(c.dealAmount || 0),
+          commissionRate: c.commissionRate,
+          commissionAmount: Number(c.commissionAmount || 0),
+          commissionStatus: c.commissionStatus || 'PENDING',
+          dealDate: c.dealDate,
+          dealYear: c.dealYear,
+          approvedAt: c.approvedAt,
+          remarks: c.dealRemarks,
+          assignedToName: c.assignedToName,
+        }));
+
+      const dealsByYear: Record<string, number> = {};
+      let totalDealAmount = 0;
+      let totalCommissionAmount = 0;
+      for (const d of partnerDeals) {
+        if (d.dealYear != null) {
+          const yKey = String(d.dealYear);
+          dealsByYear[yKey] = (dealsByYear[yKey] || 0) + 1;
+        }
+        totalDealAmount += Number(d.dealAmount || 0);
+        totalCommissionAmount += Number(d.commissionAmount || 0);
+      }
+
+      const dealsCount = partnerDeals.length;
+      let tier: 'GOLD' | 'SILVER' | 'BRONZE' | 'NONE' = 'NONE';
+      let tierLabel = 'Standard';
+      let tierColor = '#64748B';
+      if (dealsCount >= tierConfig.goldMinDeals) {
+        tier = 'GOLD';
+        tierLabel = tierConfig.goldLabel;
+        tierColor = tierConfig.goldColor;
+      } else if (dealsCount >= tierConfig.silverMinDeals) {
+        tier = 'SILVER';
+        tierLabel = tierConfig.silverLabel;
+        tierColor = tierConfig.silverColor;
+      } else if (dealsCount >= tierConfig.bronzeMinDeals) {
+        tier = 'BRONZE';
+        tierLabel = tierConfig.bronzeLabel;
+        tierColor = tierConfig.bronzeColor;
+      }
 
       const normalizedPartner = this.normalizePartnerResponse(partner);
       return {
         partner: {
           ...normalizedPartner,
+          status: (partner as any).isBlacklisted
+            ? 'BLACKLISTED'
+            : String(partner.status || normalizedPartner.status || 'ACTIVE').toUpperCase(),
+          isBlacklisted: Boolean((partner as any).isBlacklisted),
+          blacklistReason: (partner as any).blacklistReason ?? null,
+          blacklistedAt: (partner as any).blacklistedAt ?? null,
+          blacklistedBy: (partner as any).blacklistedBy ?? null,
+          tier,
+          tierLabel,
+          tierColor,
           // CRM hierarchy UI aliases
           firmName: normalizedPartner.company_or_firm_name,
           fullName: normalizedPartner.contact_person_name,
@@ -774,9 +1007,18 @@ export class HubApiService {
           siteVisits: siteVisitsDone,
           wonClients,
           disbursed: wonClients,
+          dealsCount,
+          totalDealAmount,
+          totalCommissionAmount,
+          dealsByYear,
+          tier,
+          tierLabel,
+          tierColor,
+          tierConfig,
           pendingFollowUps,
           deskVisitsCount: partnerDeskVisits.length,
         },
+        deals: partnerDeals,
         clients: allClients,
       };
     });

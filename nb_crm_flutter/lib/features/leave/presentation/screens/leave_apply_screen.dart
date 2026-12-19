@@ -4,8 +4,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/app_back_button.dart';
-import '../../../../core/services/form_draft_service.dart';
-import '../../../../core/widgets/form_draft_banner.dart';
 import '../../../../core/tour/models/tour_models.dart';
 import '../../../../core/tour/widgets/tour_target.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -51,76 +49,9 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
   bool _uploadingDoc = false;
   String? _documentUrl;
   String? _documentName;
-  FormDraftInfo? _draftInfo;
-
-  @override
-  void initState() {
-    super.initState();
-    _reasonController.addListener(_autoSaveDraft);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraftIfAny());
-  }
-
-  void _autoSaveDraft({bool immediate = false}) {
-    if (_submitting) return;
-    final data = {
-      'leaveTypeId': _leaveTypeId,
-      'fromDate': _fromDate?.toIso8601String(),
-      'toDate': _toDate?.toIso8601String(),
-      'isHalfDay': _isHalfDay,
-      'halfDaySession': _halfDaySession,
-      'reason': _reasonController.text.trim(),
-      'documentUrl': _documentUrl,
-      'documentName': _documentName,
-    };
-    FormDraftService.instance.autoSave(
-      formId: 'hrms_leave_apply',
-      data: data,
-      immediate: immediate,
-    );
-  }
-
-  Future<void> _restoreDraftIfAny() async {
-    final draft = await FormDraftService.instance.loadDraftInfo('hrms_leave_apply');
-    if (draft != null && mounted) {
-      setState(() {
-        _draftInfo = draft;
-        final d = draft.data;
-        if (d['leaveTypeId'] != null) _leaveTypeId = d['leaveTypeId'];
-        if (d['fromDate'] != null) {
-          _fromDate = DateTime.tryParse(d['fromDate'].toString());
-        }
-        if (d['toDate'] != null) {
-          _toDate = DateTime.tryParse(d['toDate'].toString());
-        }
-        if (d['isHalfDay'] != null) _isHalfDay = d['isHalfDay'] == true;
-        if (d['halfDaySession'] != null) _halfDaySession = d['halfDaySession'];
-        if ((d['reason'] as String?)?.isNotEmpty == true) {
-          _reasonController.text = d['reason'];
-        }
-        if (d['documentUrl'] != null) _documentUrl = d['documentUrl'];
-        if (d['documentName'] != null) _documentName = d['documentName'];
-      });
-    }
-  }
-
-  void _discardDraft() {
-    FormDraftService.instance.clearDraft('hrms_leave_apply');
-    setState(() {
-      _draftInfo = null;
-      _leaveTypeId = null;
-      _fromDate = null;
-      _toDate = null;
-      _isHalfDay = false;
-      _halfDaySession = null;
-      _reasonController.clear();
-      _documentUrl = null;
-      _documentName = null;
-    });
-  }
 
   @override
   void dispose() {
-    _autoSaveDraft(immediate: true);
     _reasonController.dispose();
     super.dispose();
   }
@@ -154,7 +85,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
         _toDate = picked;
       }
     });
-    _autoSaveDraft();
   }
 
   Future<void> _pickDocument() async {
@@ -185,7 +115,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
         _documentUrl = url;
         _documentName = picked.name;
       });
-      _autoSaveDraft();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -238,7 +167,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
         'reason': _reasonController.text.trim(),
         if (_documentUrl != null) 'documentUrl': _documentUrl,
       });
-      await FormDraftService.instance.clearDraft('hrms_leave_apply');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Leave application submitted.')),
@@ -262,9 +190,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
 
     return PopScope(
       canPop: true,
-      onPopInvokedWithResult: (didPop, _) {
-        _autoSaveDraft(immediate: true);
-      },
       child: Scaffold(
       appBar: AppBar(
         title: const Text('Apply Leave'),
@@ -290,11 +215,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  FormDraftBanner(
-                    formId: 'hrms_leave_apply',
-                    draftInfo: _draftInfo,
-                    onDiscard: _draftInfo != null ? _discardDraft : null,
-                  ),
                   NbDropdownButtonFormField<String>(
                     key: ValueKey('leave_type_$_leaveTypeId'),
                     initialValue: _leaveTypeId,
@@ -322,7 +242,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
                           _halfDaySession = null;
                         }
                       });
-                      _autoSaveDraft();
                     },
                     validator: (v) => v == null ? 'Select leave type' : null,
                   ),
@@ -361,7 +280,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
                           _isHalfDay = v;
                           if (!v) _halfDaySession = null;
                         });
-                        _autoSaveDraft();
                       },
                     ),
                   if (_isHalfDay) ...[
@@ -378,7 +296,6 @@ class _LeaveApplyViewState extends State<_LeaveApplyView> {
                       ],
                       onChanged: (v) {
                         setState(() => _halfDaySession = v);
-                        _autoSaveDraft();
                       },
                     ),
                     const SizedBox(height: 16),

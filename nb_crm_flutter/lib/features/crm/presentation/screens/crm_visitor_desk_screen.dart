@@ -4,8 +4,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/router/app_back_button.dart';
-import '../../../../core/services/form_draft_service.dart';
-import '../../../../core/widgets/form_draft_banner.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/crm_repository.dart';
@@ -51,7 +49,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
   int? _selectedSalesId;
   String _selectedLeadSource = 'Walk IN';
   String _selectedRefType = 'B2B';
-  DateTime? _draftTime;
 
   List<HubPartner> _registeredCps = [];
   bool _loadingCps = false;
@@ -61,18 +58,10 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
   String? _transferToCpId;
   final TextEditingController _transferRemarksController = TextEditingController();
 
-  static const String _draftKey = 'crm_visitor_desk';
-
   @override
   void initState() {
     super.initState();
-    _phoneController.addListener(_autoSaveDraft);
-    _nameController.addListener(_autoSaveDraft);
-    _cpNameController.addListener(_autoSaveDraft);
-    _refNameController.addListener(_autoSaveDraft);
-    _remarksController.addListener(_autoSaveDraft);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _restoreDraftIfAny();
       _loadRegisteredCps();
     });
   }
@@ -93,65 +82,8 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
     }
   }
 
-  void _autoSaveDraft({bool immediate = false}) {
-    if (!mounted) return;
-    FormDraftService.instance.autoSave(
-      formId: _draftKey,
-      data: {
-        'phone': _phoneController.text,
-        'name': _nameController.text,
-        'cpName': _cpNameController.text,
-        'refName': _refNameController.text,
-        'remarks': _remarksController.text,
-        'leadSource': _selectedLeadSource,
-        'refType': _selectedRefType,
-        'selectedSalesId': _selectedSalesId,
-      },
-      immediate: immediate,
-    );
-  }
-
-  Future<void> _restoreDraftIfAny() async {
-    final draft = await FormDraftService.instance.loadDraftInfo(_draftKey);
-    if (draft != null && mounted) {
-      final d = draft.data;
-      setState(() {
-        _draftTime = draft.savedAt;
-        if (d['phone'] != null) _phoneController.text = d['phone'].toString();
-        if (d['name'] != null) _nameController.text = d['name'].toString();
-        if (d['cpName'] != null) _cpNameController.text = d['cpName'].toString();
-        if (d['refName'] != null) _refNameController.text = d['refName'].toString();
-        if (d['remarks'] != null) _remarksController.text = d['remarks'].toString();
-        if (d['leadSource'] != null) _selectedLeadSource = d['leadSource'].toString();
-        if (d['refType'] != null) _selectedRefType = d['refType'].toString();
-        if (d['selectedSalesId'] != null) _selectedSalesId = int.tryParse(d['selectedSalesId'].toString());
-      });
-      if (_phoneController.text.trim().length == 10) {
-        _handleLookup(context);
-      }
-    }
-  }
-
-  Future<void> _discardDraft() async {
-    await FormDraftService.instance.clearDraft(_draftKey);
-    if (!mounted) return;
-    setState(() {
-      _draftTime = null;
-      _phoneController.clear();
-      _nameController.clear();
-      _cpNameController.clear();
-      _refNameController.clear();
-      _remarksController.text = 'Visitor checked in at site reception.';
-      _selectedLeadSource = 'Walk IN';
-      _selectedRefType = 'B2B';
-      _selectedSalesId = null;
-    });
-    _resetLookup();
-  }
-
   @override
   void dispose() {
-    _autoSaveDraft(immediate: true);
     _phoneController.dispose();
     _nameController.dispose();
     _cpNameController.dispose();
@@ -189,8 +121,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
     return BlocConsumer<CrmLeadsBloc, CrmLeadsState>(
       listener: (context, state) {
         if (state.actionSuccessMessage != null) {
-          FormDraftService.instance.clearDraft(_draftKey);
-          setState(() => _draftTime = null);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(state.actionSuccessMessage!),
@@ -235,9 +165,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
 
         return PopScope(
           canPop: true,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) _autoSaveDraft(immediate: true);
-          },
           child: Scaffold(
           appBar: AppBar(
             leading: const AppBackButton(fallbackLocation: '/crm/pre-sales'),
@@ -405,14 +332,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                           ),
                         ],
                       ),
-                      if (_draftTime != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 14),
-                          child: FormDraftBanner(
-                            savedAt: _draftTime!,
-                            onDiscard: _discardDraft,
-                          ),
-                        ),
                       const SizedBox(height: 18),
 
                       // Mobile Lookup Row
@@ -1095,7 +1014,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
             onChanged: (val) {
               if (val != null) {
                 setState(() => _selectedLeadSource = val);
-                _autoSaveDraft();
               }
             },
           ),
@@ -1131,7 +1049,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
                       _cpNameController.text = cp.displayName;
                     }
                   });
-                  _autoSaveDraft();
                 },
               ),
               const SizedBox(height: 8),
@@ -1163,7 +1080,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
               onChanged: (val) {
                 if (val != null) {
                   setState(() => _selectedRefType = val);
-                  _autoSaveDraft();
                 }
               },
             ),
@@ -1217,7 +1133,6 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
           }).toList(),
           onChanged: (val) {
             setState(() => _selectedSalesId = val);
-            _autoSaveDraft();
           },
         ),
         if (exists) ...[

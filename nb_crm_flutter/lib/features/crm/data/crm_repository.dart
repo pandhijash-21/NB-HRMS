@@ -1248,6 +1248,44 @@ class CrmRepository {
   // ---------------------------------------------------------------------------
   // WhatsApp Automation API
   // ---------------------------------------------------------------------------
+  Future<Map<String, dynamic>> getSmsConfig() async {
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'crm/sms/config',
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateSmsConfig(Map<String, dynamic> config) async {
+    return _dio.putEnvelope<Map<String, dynamic>>(
+      'crm/sms/config',
+      data: config,
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<Map<String, dynamic>> getSmsUsage() async {
+    return _dio.getEnvelope<Map<String, dynamic>>(
+      'crm/sms/usage',
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
+  Future<Map<String, dynamic>> sendTestSms({
+    required String phone,
+    required String message,
+    String? templateId,
+  }) async {
+    return _dio.postEnvelope<Map<String, dynamic>>(
+      'crm/sms/test',
+      data: {
+        'phone': phone.trim(),
+        'message': message.trim(),
+        if (templateId != null && templateId.trim().isNotEmpty) 'templateId': templateId.trim(),
+      },
+      parse: (raw) => Map<String, dynamic>.from(raw as Map? ?? {}),
+    );
+  }
+
   Future<CrmWhatsappConfig> getWhatsappConfig() async {
     return _dio.getEnvelope<CrmWhatsappConfig>(
       'crm/whatsapp/config',

@@ -1595,6 +1595,67 @@ export const crmController = {
   },
 
   // WhatsApp Automation
+  async getSmsUsage(req: Request, res: Response) {
+    try {
+      const { smsService } = await import('./sms.service');
+      const usage = await smsService.getUsageSummary(getScope(req));
+      res.json(ok(usage));
+    } catch (err: any) {
+      res.status(500).json(fail(err.message || 'Failed to fetch SMS usage'));
+    }
+  },
+
+  async getSmsConfig(req: Request, res: Response) {
+    try {
+      const { smsService } = await import('./sms.service');
+      const config = await smsService.getConfig(getScope(req));
+      res.json(ok(config));
+    } catch (err: any) {
+      res.status(500).json(fail(err.message || 'Failed to fetch SMS configuration'));
+    }
+  },
+
+  async updateSmsConfig(req: Request, res: Response) {
+    try {
+      const authUser = (req as any).user;
+      const { smsService } = await import('./sms.service');
+      const config = await smsService.updateConfig(req.body || {}, getScope(req), authUser?.id);
+      res.json(ok(config));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to update SMS configuration'));
+    }
+  },
+
+  async sendTestSmsMessage(req: Request, res: Response) {
+    try {
+      const phone = String(req.body?.phone || '').trim();
+      const message = String(req.body?.message || 'Test greeting from NB CRM via MSG91 SMS').trim();
+      const templateId = req.body?.templateId ? String(req.body.templateId).trim() : undefined;
+      if (!phone) return res.status(400).json(fail('Phone number is required'));
+      const { smsService } = await import('./sms.service');
+      const result = await smsService.sendSms({
+        phone,
+        message,
+        event: 'TEST',
+        templateId,
+        scope: getScope(req),
+      });
+      res.json(ok(result));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to send test SMS'));
+    }
+  },
+
+  async getSmsLogs(req: Request, res: Response) {
+    try {
+      const { smsService } = await import('./sms.service');
+      const logs = await smsService.getLogs(getScope(req));
+      res.json(ok(logs));
+    } catch (err: any) {
+      res.status(500).json(fail(err.message || 'Failed to fetch SMS logs'));
+    }
+  },
+
   async getWhatsappConfig(req: Request, res: Response) {
     try {
       const config = await crmService.getWhatsappConfig(getScope(req));

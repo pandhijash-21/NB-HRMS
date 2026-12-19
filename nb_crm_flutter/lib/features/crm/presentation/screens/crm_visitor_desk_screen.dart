@@ -20,7 +20,7 @@ class CrmVisitorDeskScreen extends StatelessWidget {
     return BlocProvider<CrmLeadsBloc>(
       create: (ctx) => CrmLeadsBloc(
         crmRepository: ctx.read<CrmRepository>(),
-      )..add(const CrmLeadsLoadRequested()),
+      )..add(const CrmLeadsLoadRequested(ignoreSavedFilters: true)),
       child: const _CrmVisitorDeskView(),
     );
   }
@@ -138,26 +138,27 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
       builder: (context, state) {
         final authState = context.watch<AuthBloc>().state;
         final currentUser = authState.user;
-        final userRole = currentUser?.role.toUpperCase() ?? '';
+        final userRole = (currentUser?.role.toUpperCase() ?? '').replaceAll(RegExp(r'[\s_-]+'), '');
         final userEmployeeId = currentUser?.employeeId;
-        final isAdmin = [
-          'ADMIN',
-          'SUPER_ADMIN',
-          'SUPERADMIN',
-          'SYSTEM_ADMIN',
-          'SYSTEMADMIN',
-          'ITADMIN',
-          'IT_ADMIN',
-        ].contains(userRole);
+        final isAdmin = currentUser?.companyAdminGranted == true ||
+            [
+              'ADMIN',
+              'SUPERADMIN',
+              'SYSTEMADMIN',
+              'ITADMIN',
+              'COMPANYADMIN',
+            ].contains(userRole);
         final isDesignatedDeskEmployee = userEmployeeId != null &&
             state.settings?.siteVisitDeskEmployeeId != null &&
             userEmployeeId == state.settings!.siteVisitDeskEmployeeId;
         final hasAccess = isAdmin || isDesignatedDeskEmployee;
 
-        // Today's (or All) Visited Leads
+        // Today's (or All) Visited & Scheduled Leads
         final now = DateTime.now();
         final todayVisitedLeads = state.leads.where((l) {
-          if (l.status != CrmStatus.siteVisitDone) return false;
+          if (l.status != CrmStatus.siteVisitDone && l.status != CrmStatus.scheduledVisit) {
+            return false;
+          }
           if (_showAllVisited) return true;
           final visitDate = l.visitedAt ?? l.updatedAt;
           return visitDate.year == now.year && visitDate.month == now.month && visitDate.day == now.day;
@@ -187,7 +188,7 @@ class _CrmVisitorDeskViewState extends State<_CrmVisitorDeskView> {
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 tooltip: 'Refresh Desk',
-                onPressed: () => context.read<CrmLeadsBloc>().add(const CrmLeadsLoadRequested()),
+                onPressed: () => context.read<CrmLeadsBloc>().add(const CrmLeadsLoadRequested(ignoreSavedFilters: true)),
               ),
               const SizedBox(width: 8),
             ],

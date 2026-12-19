@@ -18,7 +18,11 @@ abstract class CrmLeadsEvent extends Equatable {
 }
 
 class CrmLeadsLoadRequested extends CrmLeadsEvent {
-  const CrmLeadsLoadRequested();
+  const CrmLeadsLoadRequested({this.ignoreSavedFilters = false});
+  final bool ignoreSavedFilters;
+
+  @override
+  List<Object?> get props => [ignoreSavedFilters];
 }
 
 class CrmLeadsRefreshRequested extends CrmLeadsEvent {
@@ -827,21 +831,23 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
   ) async {
     emit(state.copyWith(status: LoadStatus.loading));
 
-    String? effProjectId = state.selectedProjectId;
-    String? effCampaignId = state.selectedCampaignId;
-    String? effFlow = state.leadFlowFilter != 'ALL' ? state.leadFlowFilter : null;
-    String? effStatus = state.statusFilter != 'ALL' ? state.statusFilter : null;
-    String? effDatePreset = state.datePreset != 'all' ? state.datePreset : null;
+    String? effProjectId = event.ignoreSavedFilters ? null : state.selectedProjectId;
+    String? effCampaignId = event.ignoreSavedFilters ? null : state.selectedCampaignId;
+    String? effFlow = (!event.ignoreSavedFilters && state.leadFlowFilter != 'ALL') ? state.leadFlowFilter : null;
+    String? effStatus = (!event.ignoreSavedFilters && state.statusFilter != 'ALL') ? state.statusFilter : null;
+    String? effDatePreset = (!event.ignoreSavedFilters && state.datePreset != 'all') ? state.datePreset : null;
 
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final scope = _crmRepository.scope;
-      effProjectId ??= prefs.getString('crm_pref_project_$scope');
-      effCampaignId ??= prefs.getString('crm_pref_campaign_$scope');
-      effFlow ??= prefs.getString('crm_pref_flow_$scope');
-      effStatus ??= prefs.getString('crm_pref_status_$scope');
-      effDatePreset ??= prefs.getString('crm_pref_date_preset_$scope');
-    } catch (_) {}
+    if (!event.ignoreSavedFilters) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final scope = _crmRepository.scope;
+        effProjectId ??= prefs.getString('crm_pref_project_$scope');
+        effCampaignId ??= prefs.getString('crm_pref_campaign_$scope');
+        effFlow ??= prefs.getString('crm_pref_flow_$scope');
+        effStatus ??= prefs.getString('crm_pref_status_$scope');
+        effDatePreset ??= prefs.getString('crm_pref_date_preset_$scope');
+      } catch (_) {}
+    }
 
     if (effProjectId != state.selectedProjectId ||
         effCampaignId != state.selectedCampaignId ||

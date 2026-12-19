@@ -320,7 +320,7 @@ hubBridgeRouter.post('/schedule-visit', async (req: Request, res: Response) => {
         await prisma.crmLead.update({
           where: { id: lead.id },
           data: {
-            status: 'SITE_VISIT_SCHEDULED' as any,
+            status: 'SCHEDULED_VISIT' as any,
             scheduledVisitAt: expectedAt,
             customFields: { ...cf, leadEventHistory: events },
           },
@@ -497,11 +497,34 @@ hubBridgeRouter.patch('/partners/:id/assign', async (req: Request, res: Response
 hubBridgeRouter.patch('/leads/:leadId/status', async (req: Request, res: Response) => {
   try {
     const leadId = String(req.params.leadId || '').trim();
-    const status = String(req.body?.status || '').trim().toUpperCase();
+    const VALID_LEAD_STATUSES = new Set([
+      'NOT_STARTED',
+      'ASSIGNED',
+      'CNR',
+      'SCHEDULED_VISIT',
+      'NOT_INTERESTED',
+      'SITE_VISIT_DONE',
+      'FOLLOW_UP',
+      'INTERESTED',
+      'PROPOSAL_SENT',
+      'BOOKING_CONFIRMED',
+      'REJECTED',
+    ]);
+    const STATUS_ALIASES: Record<string, string> = {
+      IN_PROGRESS: 'INTERESTED',
+      SITE_VISIT_SCHEDULED: 'SCHEDULED_VISIT',
+      NEGOTIATION: 'PROPOSAL_SENT',
+      LOST: 'REJECTED',
+    };
+    const rawStatus = String(req.body?.status || '').trim().toUpperCase();
+    const status = STATUS_ALIASES[rawStatus] || rawStatus;
     const remarks = String(req.body?.remarks || '').trim();
     const actorName = String(req.body?.actorName || 'NB Hub Admin').trim();
     if (!leadId || !status) {
       return res.status(400).json({ success: false, message: 'leadId and status are required' });
+    }
+    if (!VALID_LEAD_STATUSES.has(status)) {
+      return res.status(400).json({ success: false, message: `Invalid lead status: ${rawStatus}` });
     }
     const { prisma } = await import('../../config/prisma');
     const { emitCrmUpdate } = await import('../collaboration/socket');

@@ -34,7 +34,9 @@ function isPublicCrmEndpoint(req: Request): boolean {
     p.includes('/vendor-quote') ||
     // Public visitor QR self check-in / pass / scanner — works without CRM login.
     // Allows unencrypted plain JSON, while still decrypting/encrypting Flutter DioClient requests.
-    p.includes('/api/visitors/public')
+    p.includes('/api/visitors/public') ||
+    // Standalone NB Hub bridge (authenticated via x-hub-bridge-key, sends plain JSON)
+    p.includes('/api/hub-bridge')
   ) {
     return true;
   }

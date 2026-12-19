@@ -148,6 +148,13 @@ const envSchema = z.object({
   /** Public URL returned to clients (may differ from docker-internal NTFY_BASE_URL). */
   NTFY_PUBLIC_URL: optionalNonEmptyString,
   NTFY_TOKEN: optionalNonEmptyString,
+
+  /** MSG91 SMS (Text Message) API — optional; senders no-op when unset. */
+  MSG91_AUTH_KEY: optionalNonEmptyString,
+  MSG91_SENDER_ID: optionalNonEmptyString,
+  MSG91_ROUTE: z.string().default('4'),
+  MSG91_DEFAULT_TEMPLATE_ID: optionalNonEmptyString,
+  MSG91_ENTRY_CODE_TEMPLATE_ID: optionalNonEmptyString,
 })
 
 

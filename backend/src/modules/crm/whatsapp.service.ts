@@ -1,4 +1,5 @@
 import { prisma } from '../../config/prisma';
+import { smsService } from './sms.service';
 import {
   BotBizApiClient,
   BotbizTemplate,
@@ -38,7 +39,7 @@ export type ConnectionStatusType =
 
 export interface CrmWhatsappConfig {
   enabled: boolean;
-  provider: 'botbiz' | 'generic' | 'ultramsg' | 'wati' | 'meta' | 'custom';
+  provider: 'botbiz' | 'generic' | 'ultramsg' | 'wati' | 'meta' | 'msg91' | 'custom';
   apiBase: string; // BotBiz API Base: https://dash.botbiz.io/api/v1
   apiUrl: string; // Legacy field retained for compatibility
   apiKey: string; // Masked on return for security
@@ -498,7 +499,7 @@ export class WhatsappService {
    */
   async getRawConfig(scope: string = 'NB_DEVELOPER'): Promise<{
     enabled: boolean;
-    provider: 'botbiz' | 'generic' | 'ultramsg' | 'wati' | 'meta' | 'custom';
+    provider: 'botbiz' | 'generic' | 'ultramsg' | 'wati' | 'meta' | 'msg91' | 'custom';
     apiBase: string;
     apiKey: string;
     senderId: string;
@@ -1208,7 +1209,8 @@ export class WhatsappService {
       return { success: false, error: errMsg };
     }
 
-    if (!raw.enabled) {
+    const smsReady = await smsService.isConfigured(scope);
+    if (!raw.enabled && !smsReady && raw.provider !== 'msg91') {
       await this.addLog({
         phone: normalizedPhone,
         event: params.event || 'MANUAL',
@@ -1216,9 +1218,9 @@ export class WhatsappService {
         message: messageText,
         mediaUrl: params.mediaUrl,
         status: 'DISABLED',
-        error: `WhatsApp automation is currently disabled in ${scope === 'NB_FINSERVE' ? 'NB Capital' : 'NB Infra Projects LTD.'} settings`,
+        error: `Messaging automation is currently disabled in ${scope === 'NB_FINSERVE' ? 'NB Capital' : 'NB Infra Projects LTD.'} settings`,
       }, scope);
-      return { success: false, error: 'WhatsApp automation is disabled' };
+      return { success: false, error: 'Messaging automation is disabled' };
     }
 
     // Deduplication check: prevent duplicate dispatch within 30 seconds for automated background events
@@ -1227,8 +1229,8 @@ export class WhatsappService {
     const lastSent = this.recentDispatches.get(dedupKey);
     const now = Date.now();
     if (!isManual && lastSent && now - lastSent < 30000) {
-      console.log(`[CRM WhatsApp - ${scope}] Suppressing duplicate automated dispatch to ${normalizedPhone} (${dedupKey})`);
-      // Not a delivery success — caller must not treat this as "message sent to WhatsApp".
+      console.log(`[CRM Messaging - ${scope}] Suppressing duplicate automated dispatch to ${normalizedPhone} (${dedupKey})`);
+      // Not a delivery success — caller must not treat this as "message sent".
       return {
         success: true,
         skipped: true,
@@ -1241,6 +1243,35 @@ export class WhatsappService {
       };
     }
     this.recentDispatches.set(dedupKey, now);
+
+    // Prefer MSG91 SMS text messaging when configured (replaces WhatsApp for greetings & all CRM messages)
+    if (smsReady || raw.provider === 'msg91') {
+      const smsRes = await smsService.sendSms({
+        phone: normalizedPhone,
+        message: messageText,
+        event: params.event || 'MANUAL',
+        leadId: params.leadId,
+        variables: params.variables,
+        scope,
+      });
+      await this.addLog({
+        phone: normalizedPhone,
+        event: params.event || 'MANUAL',
+        leadId: params.leadId,
+        message: messageText,
+        messageType: 'TEXT',
+        waMessageId: smsRes.requestId,
+        status: smsRes.success ? 'SENT' : 'FAILED',
+        error: smsRes.error,
+      }, scope);
+      return {
+        success: smsRes.success,
+        data: smsRes,
+        error: smsRes.error,
+        skipped: smsRes.skipped,
+        message: smsRes.success ? 'Text message sent via MSG91 SMS' : smsRes.error,
+      };
+    }
 
     this.botbizClient.updateCredentials(
       raw.apiKey,
@@ -1636,8 +1667,9 @@ export class WhatsappService {
       const scope = context?.scope || (lead as any)?.scope || 'NB_DEVELOPER';
       const isFinserve = scope === 'NB_FINSERVE';
       const raw = await this.getRawConfig(scope);
-      if (!raw.enabled) {
-        return { success: false, skipped: true, error: 'WhatsApp automation is disabled' };
+      const smsReady = await smsService.isConfigured(scope);
+      if (!raw.enabled && !smsReady && raw.provider !== 'msg91') {
+        return { success: false, skipped: true, error: 'Messaging automation is disabled' };
       }
 
       const normalizedEvent = event.toUpperCase();

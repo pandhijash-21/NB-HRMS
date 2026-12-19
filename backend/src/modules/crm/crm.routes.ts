@@ -217,6 +217,12 @@ crmRouter.post(
   crmController.uploadBrochure,
 );
 
+// MSG91 SMS (Text Message) Configuration, Testing & Logs
+crmRouter.get('/sms/config', requireCrmSubmodule('CRM_SETTINGS'), crmController.getSmsConfig);
+crmRouter.put('/sms/config', requireCrmSubmodule('CRM_SETTINGS'), crmController.updateSmsConfig);
+crmRouter.post('/sms/test', requireCrmSubmodule('CRM_SETTINGS'), crmController.sendTestSmsMessage);
+crmRouter.get('/sms/logs', requireCrmSubmodule('CRM_SETTINGS'), crmController.getSmsLogs);
+
 // KPI Metrics & Dashboard
 crmRouter.get('/kpi', requireCrmSubmodule('CRM_DASHBOARD'), crmController.getKpiMetrics);
 
@@ -329,6 +335,7 @@ crmRouter.get('/leads/:id', generalCrmGuard, crmController.getLeadById);
 crmRouter.post('/admin/wipe-real-estate-presales', generalCrmGuard, crmController.wipeRealEstatePreSalesData);
 crmRouter.post('/admin/migrate-finserve-loan-tables', generalCrmGuard, crmController.migrateFinserveLoanTables);
 crmRouter.post('/leads/:id/whatsapp', generalCrmGuard, crmController.sendLeadWhatsapp);
+crmRouter.get('/sms/usage', generalCrmGuard, crmController.getSmsUsage);
 crmRouter.delete('/leads/:id', generalCrmGuard, crmController.moveToBin);
 crmRouter.patch('/leads/:id/restore', generalCrmGuard, crmController.restoreFromBin);
 crmRouter.put('/leads/:id/application-details', generalCrmGuard, crmController.updateLeadApplicationDetails);

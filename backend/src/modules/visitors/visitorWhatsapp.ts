@@ -14,7 +14,7 @@
 
 export interface VisitorWhatsAppSendResult {
   success: boolean;
-  provider: 'cloud' | 'botbiz' | 'stub';
+  provider: 'sms' | 'cloud' | 'botbiz' | 'stub';
   stubbed?: boolean;
   error?: string;
   messageId?: string;
@@ -112,7 +112,35 @@ class BotBizAdapterProvider implements VisitorWhatsAppProvider {
   }
 }
 
+class Msg91SmsProvider implements VisitorWhatsAppProvider {
+  async sendText(phone: string, message: string): Promise<VisitorWhatsAppSendResult> {
+    try {
+      const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+      const res = await smsService.sendSms({
+        phone,
+        message,
+        event: 'VISITOR_ENTRY_CODE',
+      });
+      if (res.skipped) {
+        return { success: true, provider: 'sms', stubbed: true };
+      }
+      return {
+        success: res.success,
+        provider: 'sms',
+        messageId: res.requestId,
+        error: res.error,
+      };
+    } catch (e: any) {
+      return { success: false, provider: 'sms', error: e?.message || 'MSG91 SMS failed' };
+    }
+  }
+}
+
 function resolveProvider(): VisitorWhatsAppProvider {
+  if ((process.env.MSG91_AUTH_KEY || '').trim()) {
+    return new Msg91SmsProvider();
+  }
+
   const token = (process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
   const phoneId = (process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID || '').trim();
   const version = (process.env.WHATSAPP_CLOUD_API_VERSION || 'v21.0').trim();
@@ -139,6 +167,14 @@ function resolveProvider(): VisitorWhatsAppProvider {
   // For environments with no CRM WhatsApp at all, wrap with stub fallback.
   return {
     async sendText(phone, message) {
+      // Check DB-configured MSG91 SMS first
+      try {
+        const { smsService } = require('../crm/sms.service') as typeof import('../crm/sms.service');
+        if (await smsService.isConfigured()) {
+          return new Msg91SmsProvider().sendText(phone, message);
+        }
+      } catch (_) {}
+
       const botbiz = new BotBizAdapterProvider();
       const result = await botbiz.sendText(phone, message);
       if (result.success && !result.stubbed) return result;

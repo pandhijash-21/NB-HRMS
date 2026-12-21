@@ -1292,6 +1292,8 @@ model Organization {
   pinCode           String?  @map("pin_code")
   tagLine           String?  @map("tag_line")
   hostingUrl        String?  @map("hosting_url")
+  databaseName      String?  @unique @map("database_name")
+  databaseUrl       String?  @map("database_url")
   pageSize          String?  @map("page_size")
   dateFormat        String?  @map("date_format")
   timeZone          String?  @map("time_zone")

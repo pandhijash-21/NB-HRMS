@@ -745,8 +745,12 @@ export class HubApiService {
         orderBy: { updatedAt: 'desc' },
       }),
       (prisma as any).visitorLog.findMany({
-        where: { visitorType: 'CHANNEL_PARTNER' },
-        select: { id: true, hubPartnerId: true, phoneNumber: true, checkInTime: true, status: true },
+        where: {
+          visitorType: {
+            in: ['CHANNEL_PARTNER', 'CP', 'CA', 'DSA', 'CP_CUSTOMER', 'CA_CUSTOMER', 'DSA_CUSTOMER'],
+          },
+        },
+        select: { id: true, hubPartnerId: true, referredByCpId: true, phoneNumber: true, checkInTime: true, status: true },
         orderBy: { checkInTime: 'desc' },
       }).catch(() => []),
       (prisma as any).dealCommission.findMany({
@@ -912,6 +916,7 @@ export class HubApiService {
       const partnerDeskVisits = cpVisits.filter(
         (v: any) =>
           (v.hubPartnerId && v.hubPartnerId === partner.id) ||
+          (v.referredByCpId && v.referredByCpId === partner.id) ||
           (last10Digits(partner.phone).length >= 10 &&
             last10Digits(v.phoneNumber) === last10Digits(partner.phone)),
       );

@@ -677,7 +677,12 @@ export const visitorService = {
       wf.showHubCpPicker ||
       wf.isUnregisteredCp ||
       CP_VISITOR_TYPES.has(visitorType);
-    const isCpCustomer = wf.workflowMode === 'CP_CUSTOMER' || wf.showReferringCpPicker || visitorType === 'CP_CUSTOMER';
+    const isCpCustomer =
+      wf.workflowMode === 'CP_CUSTOMER' ||
+      wf.showReferringCpPicker ||
+      visitorType === 'CP_CUSTOMER' ||
+      visitorType === 'CA_CUSTOMER' ||
+      visitorType === 'DSA_CUSTOMER';
     const checkInNow = input.checkInNow !== false;
     if (checkInNow) {
       this.requireBuildingForInOut(input.buildingId, input.buildingName);
@@ -762,63 +767,27 @@ export const visitorService = {
       : (isCp && !isNewCp ? resolvedCpName : null);
 
     let linkedCrmLeadId = input.crmLeadId?.trim() || null;
-    const shouldCreateLead =
-      checkInNow &&
-      wf.createsLeadOnCheckIn &&
-      !isNewCp &&
-      (wf.workflowMode === 'CP_CUSTOMER' ||
-        (wf.workflowMode === 'REGISTERED_CP' && Boolean(input.clientName?.trim())) ||
-        (!wf.syncsLeadToHub && Boolean(input.clientName?.trim() || input.visitorName.trim())));
-
-    if (shouldCreateLead && (!wf.syncsLeadToHub || Boolean(effectiveCustomerCpId))) {
-      const leadCustomerName =
-        wf.workflowMode === 'REGISTERED_CP'
-          ? String(input.clientName || '').trim()
-          : (String(input.clientName || '').trim() || input.visitorName.trim());
-      const leadCustomerPhone =
-        wf.workflowMode === 'REGISTERED_CP'
-          ? (normalizeIndianMobile(input.clientPhone) || phone)
-          : phone;
-      const leadAssigneeId = assignedToId ?? handledById ?? effectiveHostId;
-      if (leadCustomerName) {
-        linkedCrmLeadId = await this.syncVisitorCheckinToCrmAndHub({
-          customerName: leadCustomerName,
-          customerPhone: leadCustomerPhone,
-          email: input.email,
-          companyName: input.companyName,
-          assignedToId: leadAssigneeId,
-          handledById: handledById ?? leadAssigneeId,
-          hubPartnerId: wf.syncsLeadToHub ? effectiveCustomerCpId : null,
-          channelPartnerName: wf.syncsLeadToHub ? effectiveCustomerCpName : null,
-          partnerRole,
-          crmLeadId: linkedCrmLeadId,
-          remarks: input.remarks,
-          receptionistId,
-          allowsCpTransfer: wf.allowsCpTransfer,
-        });
-      }
-    } else if (
-      checkInNow &&
-      ((isCp && isNewCp && Boolean(input.clientName?.trim())) ||
-        (isCpCustomer && !effectiveCustomerCpId && Boolean(effectiveCustomerCpName || referredByPartnerPhone)))
-    ) {
-      const leadAssigneeId = assignedToId ?? handledById ?? effectiveHostId;
-      const customerName = isCpCustomer
-        ? (String(input.clientName || '').trim() || input.visitorName.trim())
-        : String(input.clientName || '').trim();
-      const customerPhone = isCpCustomer
-        ? phone
-        : (normalizeIndianMobile(input.clientPhone) || phone);
-      linkedCrmLeadId = await this.createVisitorCpLeadWithDuplicateCheck({
-        customerName,
-        customerPhone,
+    if (checkInNow) {
+      linkedCrmLeadId = await this.resolveLeadForCheckIn({
+        wf,
+        isCp,
+        isCpCustomer,
+        isNewCp,
+        partnerRole,
+        effectiveCustomerCpId,
+        effectiveCustomerCpName,
+        resolvedCpName,
+        referredByPartnerPhone,
+        phone,
+        visitorName: input.visitorName,
+        clientName: input.clientName,
+        clientPhone: input.clientPhone,
         email: input.email,
         companyName: input.companyName,
-        cpName: effectiveCustomerCpName || resolvedCpName,
-        partnerRole,
-        referredByPartnerPhone,
-        assignedToId: leadAssigneeId,
-        handledById: handledById ?? leadAssigneeId,
+        assignedToId,
+        handledById,
+        effectiveHostId,
+        crmLeadId: linkedCrmLeadId,
         remarks: input.remarks,
         receptionistId,
       });
@@ -1038,6 +1007,93 @@ export const visitorService = {
     );
   },
 
+  async resolveLeadForCheckIn(params: {
+    wf: VisitorTypeWorkflowConfig;
+    isCp: boolean;
+    isCpCustomer: boolean;
+    isNewCp: boolean;
+    partnerRole: 'CP' | 'CA' | 'DSA' | null;
+    effectiveCustomerCpId: string | null;
+    effectiveCustomerCpName: string | null;
+    resolvedCpName: string;
+    referredByPartnerPhone: string | null;
+    phone: string;
+    visitorName: string;
+    clientName?: string | null;
+    clientPhone?: string | null;
+    email?: string | null;
+    companyName?: string | null;
+    assignedToId: number | null;
+    handledById: number | null;
+    effectiveHostId: number;
+    crmLeadId: string | null;
+    remarks?: string | null;
+    receptionistId?: string | null;
+  }): Promise<string | null> {
+    const { wf, isCp, isCpCustomer, isNewCp } = params;
+    let linkedCrmLeadId = params.crmLeadId;
+    const shouldCreateLead =
+      wf.createsLeadOnCheckIn &&
+      !isNewCp &&
+      (wf.workflowMode === 'CP_CUSTOMER' ||
+        (wf.workflowMode === 'REGISTERED_CP' && Boolean(params.clientName?.trim())) ||
+        (!wf.syncsLeadToHub && Boolean(params.clientName?.trim() || params.visitorName.trim())));
+
+    if (shouldCreateLead && (!wf.syncsLeadToHub || Boolean(params.effectiveCustomerCpId))) {
+      const leadCustomerName =
+        wf.workflowMode === 'REGISTERED_CP'
+          ? String(params.clientName || '').trim()
+          : (String(params.clientName || '').trim() || params.visitorName.trim());
+      const leadCustomerPhone =
+        wf.workflowMode === 'REGISTERED_CP'
+          ? (normalizeIndianMobile(params.clientPhone) || params.phone)
+          : params.phone;
+      const leadAssigneeId = params.assignedToId ?? params.handledById ?? params.effectiveHostId;
+      if (leadCustomerName) {
+        linkedCrmLeadId = await this.syncVisitorCheckinToCrmAndHub({
+          customerName: leadCustomerName,
+          customerPhone: leadCustomerPhone,
+          email: params.email,
+          companyName: params.companyName,
+          assignedToId: leadAssigneeId,
+          handledById: params.handledById ?? leadAssigneeId,
+          hubPartnerId: wf.syncsLeadToHub ? params.effectiveCustomerCpId : null,
+          channelPartnerName: wf.syncsLeadToHub ? params.effectiveCustomerCpName : null,
+          partnerRole: params.partnerRole,
+          crmLeadId: linkedCrmLeadId,
+          remarks: params.remarks,
+          receptionistId: params.receptionistId,
+          allowsCpTransfer: wf.allowsCpTransfer,
+        });
+      }
+    } else if (
+      (isCp && isNewCp && Boolean(params.clientName?.trim())) ||
+      (isCpCustomer && !params.effectiveCustomerCpId && Boolean(params.effectiveCustomerCpName || params.referredByPartnerPhone))
+    ) {
+      const leadAssigneeId = params.assignedToId ?? params.handledById ?? params.effectiveHostId;
+      const customerName = isCpCustomer
+        ? (String(params.clientName || '').trim() || params.visitorName.trim())
+        : String(params.clientName || '').trim();
+      const customerPhone = isCpCustomer
+        ? params.phone
+        : (normalizeIndianMobile(params.clientPhone) || params.phone);
+      linkedCrmLeadId = await this.createVisitorCpLeadWithDuplicateCheck({
+        customerName,
+        customerPhone,
+        email: params.email,
+        companyName: params.companyName,
+        cpName: params.effectiveCustomerCpName || params.resolvedCpName,
+        partnerRole: params.partnerRole,
+        referredByPartnerPhone: params.referredByPartnerPhone,
+        assignedToId: leadAssigneeId,
+        handledById: params.handledById ?? leadAssigneeId,
+        remarks: params.remarks,
+        receptionistId: params.receptionistId,
+      });
+    }
+    return linkedCrmLeadId;
+  },
+
   /** Desk check-in of a pre-registered (EXPECTED) visitor without scanning. */
   async checkInExpected(
     id: string,
@@ -1054,6 +1110,58 @@ export const visitorService = {
     const effectiveBuildingId = existing.buildingId || opts?.buildingId || null;
     const effectiveBuildingName = existing.buildingName || opts?.buildingName || null;
     this.requireBuildingForInOut(effectiveBuildingId, effectiveBuildingName);
+
+    const visitorType = String(existing.visitorType || 'CLIENT').toUpperCase();
+    const workflows = await this.getVisitorWorkflows(existing.subOrganization ?? undefined);
+    const wf = resolveWorkflowForType(workflows, visitorType);
+    const isCp =
+      wf.workflowMode === 'REGISTERED_CP' ||
+      wf.workflowMode === 'UNREGISTERED_CP' ||
+      wf.showHubCpPicker ||
+      wf.isUnregisteredCp ||
+      CP_VISITOR_TYPES.has(visitorType);
+    const isCpCustomer =
+      wf.workflowMode === 'CP_CUSTOMER' ||
+      wf.showReferringCpPicker ||
+      visitorType === 'CP_CUSTOMER' ||
+      visitorType === 'CA_CUSTOMER' ||
+      visitorType === 'DSA_CUSTOMER';
+    const partnerRole = (existing.partnerRole?.trim().toUpperCase() ||
+      wf.partnerRole ||
+      (isCp || isCpCustomer ? 'CP' : null)) as 'CP' | 'CA' | 'DSA' | null;
+    const isNewCp = Boolean(existing.isNewCp) || wf.isUnregisteredCp;
+    const resolvedCpName = existing.companyName?.trim() || existing.visitorName?.trim() || '';
+    const effectiveCustomerCpId = isCpCustomer
+      ? (existing.referredByCpId?.trim() || null)
+      : (isCp && !isNewCp ? (existing.hubPartnerId?.trim() || null) : null);
+    const effectiveCustomerCpName = isCpCustomer
+      ? (existing.referredByCpName?.trim() || existing.companyName?.trim() || null)
+      : (isCp && !isNewCp ? resolvedCpName : null);
+
+    const linkedCrmLeadId = await this.resolveLeadForCheckIn({
+      wf,
+      isCp,
+      isCpCustomer,
+      isNewCp,
+      partnerRole,
+      effectiveCustomerCpId,
+      effectiveCustomerCpName,
+      resolvedCpName,
+      referredByPartnerPhone: existing.referredByPartnerPhone || null,
+      phone: normalizeIndianMobile(existing.phoneNumber) || String(existing.phoneNumber || ''),
+      visitorName: existing.visitorName || '',
+      clientName: existing.clientName,
+      clientPhone: existing.clientPhone,
+      email: existing.email,
+      companyName: existing.companyName,
+      assignedToId: existing.assignedToEmployeeId ?? null,
+      handledById: existing.currentlyHandledById ?? null,
+      effectiveHostId: Number(existing.hostEmployeeId),
+      crmLeadId: existing.crmLeadId ?? null,
+      remarks: existing.remarks,
+      receptionistId: existing.receptionistId ?? null,
+    });
+
     const now = new Date();
     const updated = await (prisma as any).visitorLog.update({
       where: { id },
@@ -1061,6 +1169,7 @@ export const visitorService = {
         status: 'CHECKED_IN',
         checkInTime: now,
         checkInVia: via,
+        ...(linkedCrmLeadId && linkedCrmLeadId !== existing.crmLeadId ? { crmLeadId: linkedCrmLeadId } : {}),
         ...(existing.buildingId ? {} : { buildingId: effectiveBuildingId, buildingName: effectiveBuildingName }),
         ...(existing.codeUsedAt ? {} : { codeUsedAt: now }),
       },

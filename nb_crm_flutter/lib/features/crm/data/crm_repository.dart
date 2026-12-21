@@ -1745,6 +1745,9 @@ class CrmRepository {
       },
       parse: (raw) {
         if (raw is Map) return Map<String, dynamic>.from(raw);
+        if (raw is List && raw.isNotEmpty && raw.first is Map) {
+          return Map<String, dynamic>.from(raw.first as Map);
+        }
         return null;
       },
     );

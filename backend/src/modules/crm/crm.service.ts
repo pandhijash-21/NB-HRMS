@@ -5924,18 +5924,25 @@ export const crmService = {
 
     // Validate target CP is registered in NB Hub
     const registeredPartners = await hubApiService.listChannelPartners();
+    const partnerContactName = (p: any) =>
+      String(p.contact_person_name || p.fullName || '').trim();
+    const partnerFirmName = (p: any) =>
+      String(p.company_or_firm_name || p.firmName || '').trim();
+
     const targetCp = registeredPartners.find(
       (p) =>
         p.id === dto.toCpId.trim() ||
         (p.phone && p.phone === dto.toCpId.trim()) ||
-        (dto.toCpName && p.fullName?.toLowerCase() === dto.toCpName.trim().toLowerCase()),
+        (dto.toCpName &&
+          (partnerContactName(p).toLowerCase() === dto.toCpName.trim().toLowerCase() ||
+            partnerFirmName(p).toLowerCase() === dto.toCpName.trim().toLowerCase())),
     );
     if (!targetCp) {
       throw new Error('Target Channel Partner must be registered in NB Hub before transferring a customer lead.');
     }
 
-    const targetCpName = targetCp.fullName || targetCp.firmName || dto.toCpName || 'Registered CP';
-    const targetCpFirm = targetCp.firmName || null;
+    const targetCpName = partnerContactName(targetCp) || partnerFirmName(targetCp) || dto.toCpName || 'Registered CP';
+    const targetCpFirm = partnerFirmName(targetCp) || null;
 
     // Resolve previous CP details (if any)
     let fromCpId = lead.hubPartnerId || null;
@@ -5945,11 +5952,13 @@ export const crmService = {
       const prevCp = registeredPartners.find(
         (p) =>
           (fromCpId && p.id === fromCpId) ||
-          (fromCpName && p.fullName?.toLowerCase() === fromCpName.trim().toLowerCase()),
+          (fromCpName &&
+            (partnerContactName(p).toLowerCase() === fromCpName.trim().toLowerCase() ||
+              partnerFirmName(p).toLowerCase() === fromCpName.trim().toLowerCase())),
       );
       if (prevCp) {
         fromCpId = prevCp.id;
-        fromCpFirm = prevCp.firmName || null;
+        fromCpFirm = partnerFirmName(prevCp) || null;
       }
     }
 

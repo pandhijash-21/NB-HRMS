@@ -474,7 +474,9 @@ const EMPLOYEE_RO = {
  * Idempotent: ensures all HRMS, CRM, and ERP system modules exist in DB
  * with their category, sort order, and administrator permissions.
  */
-export async function ensureErpModulePermissions(): Promise<void> {
+export async function ensureErpModulePermissions(options?: {
+  skipPlatformUsers?: boolean;
+}): Promise<void> {
   // Ensure DB columns exist
   try {
     await prisma.$executeRawUnsafe(`
@@ -775,7 +777,8 @@ export async function ensureErpModulePermissions(): Promise<void> {
   // 1. Ensure dedicated Platform SUPERADMIN user (The CRM Product Owner)
   // Password always restored to seed default; login locks always cleared.
   // Superadmin is never subject to ID block / attempt lockout.
-  try {
+  if (!options?.skipPlatformUsers) {
+    try {
     const defaultSuperadminHash = await bcrypt.hash('01011998', 12);
     const existingSuperadmin = await prisma.user.findUnique({
       where: { username: 'superadmin' },
@@ -851,8 +854,9 @@ export async function ensureErpModulePermissions(): Promise<void> {
         },
       });
     }
-  } catch (err) {
-    console.warn('Superadmin and System Admin user alignment notice:', err);
+    } catch (err) {
+      console.warn('Superadmin and System Admin user alignment notice:', err);
+    }
   }
 
   // Default permissions for EMPLOYEE role

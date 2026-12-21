@@ -6,11 +6,28 @@ import { platformService } from './platform.service';
 import { brandingService } from './branding.service';
 import { maintenanceService } from './maintenance.service';
 import { authService } from '../auth/auth.service';
+import { runWithTenantPrisma } from '../../config/prisma';
+import { getTenantPrismaForOrg } from '../../config/tenantDb';
 
 export const platformRouter = Router();
 
 // Apply Superadmin authentication guard to ALL platform routes
 platformRouter.use(requireAuth, requireSuperAdmin());
+
+// Route /companies/:id/* requests into that company's isolated DB when applicable
+platformRouter.param('id', async (req, _res, next, id) => {
+  if (req.path.startsWith('/companies/')) {
+    try {
+      const match = await getTenantPrismaForOrg(String(id));
+      if (match) {
+        return runWithTenantPrisma(match.client, () => next());
+      }
+    } catch {
+      // fall through to default platformPrisma
+    }
+  }
+  return next();
+});
 
 const p = (v: string | string[]) => (Array.isArray(v) ? v[0] : v);
 

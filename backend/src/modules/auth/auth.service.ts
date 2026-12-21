@@ -1,7 +1,13 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../../config/prisma';
+import { prisma, platformPrisma, runWithTenantPrisma } from '../../config/prisma';
+import {
+  listIsolatedTenantOrgs,
+  getTenantPrismaByUrl,
+  getTenantPrismaForOrg,
+  type TenantOrgRecord,
+} from '../../config/tenantDb';
 import { redis, connectRedis } from '../../config/redis';
 import { env } from '../../config/env';
 import { isSmtpConfigured, sendOtpEmail, sendPasswordResetEmail } from '../../utils/mailer';
@@ -208,72 +214,98 @@ export const authService = {
       },
     } as const;
 
-    // 1. Resolve user:
-    //    - Priority 1: employeeGeneralInfo.employeeCode (matches '007', 'IT5', etc. even if numeric or has leading zeroes)
-    //    - Priority 2: User.username (position/alias accounts)
-    //    - Priority 3: Employee.id numeric primary key (if numeric)
-    //    - Priority 4: Institutional or personal email
-    let user = null;
+    const resolveUserInActiveDb = async () => {
+      let found = null;
 
-    // Check by employeeCode (case-insensitive)
-    const byCode = await prisma.employeeGeneralInfo.findFirst({
-      where: { employeeCode: { equals: identifier, mode: 'insensitive' } },
-      select: { employeeId: true },
-    });
-    if (byCode?.employeeId != null) {
-      user = await prisma.user.findUnique({
-        where: { employeeId: byCode.employeeId },
-        include: userInclude,
-      });
-    }
-
-    // Check by username (position accounts)
-    if (!user) {
-      user = await prisma.user.findFirst({
-        where: { username: { equals: identifier, mode: 'insensitive' } },
-        include: userInclude,
-      });
-    }
-
-    // Direct fallback for root administrator identifiers ('admin', 'superadmin')
-    if (!user && (identifier.toLowerCase() === 'admin' || identifier.toLowerCase() === 'superadmin')) {
-      user = await prisma.user.findFirst({
-        where: {
-          OR: [
-            { employeeId: 1 },
-            { role: { name: { in: ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'SYSTEM_ADMINISTRATOR'] } } },
-          ],
-        },
-        include: userInclude,
-      });
-    }
-
-    // If numeric, check by Employee.id (internal DB PK)
-    if (!user && isNumericEmployeeId) {
-      user = await prisma.user.findUnique({
-        where: { employeeId: Number(identifier) },
-        include: userInclude,
-      });
-    }
-
-    // Check by institutional or personal email
-    if (!user && identifier.includes('@')) {
-      const byEmail = await prisma.employeeAddress.findFirst({
-        where: {
-          OR: [
-            { instituteEmail: { equals: identifier, mode: 'insensitive' } },
-            { personalEmail: { equals: identifier, mode: 'insensitive' } },
-          ],
-        },
+      // Check by employeeCode (case-insensitive)
+      const byCode = await prisma.employeeGeneralInfo.findFirst({
+        where: { employeeCode: { equals: identifier, mode: 'insensitive' } },
         select: { employeeId: true },
       });
-      if (byEmail?.employeeId != null) {
-        user = await prisma.user.findUnique({
-          where: { employeeId: byEmail.employeeId },
+      if (byCode?.employeeId != null) {
+        found = await prisma.user.findUnique({
+          where: { employeeId: byCode.employeeId },
           include: userInclude,
         });
       }
+
+      // Check by username (position accounts)
+      if (!found) {
+        found = await prisma.user.findFirst({
+          where: { username: { equals: identifier, mode: 'insensitive' } },
+          include: userInclude,
+        });
+      }
+
+      // Direct fallback for root administrator identifiers ('admin', 'superadmin')
+      if (!found && (identifier.toLowerCase() === 'admin' || identifier.toLowerCase() === 'superadmin')) {
+        found = await prisma.user.findFirst({
+          where: {
+            OR: [
+              { employeeId: 1 },
+              { role: { name: { in: ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'SYSTEM_ADMINISTRATOR'] } } },
+            ],
+          },
+          include: userInclude,
+        });
+      }
+
+      // If numeric, check by Employee.id (internal DB PK)
+      if (!found && isNumericEmployeeId) {
+        found = await prisma.user.findUnique({
+          where: { employeeId: Number(identifier) },
+          include: userInclude,
+        });
+      }
+
+      // Check by institutional or personal email
+      if (!found && identifier.includes('@')) {
+        const byEmail = await prisma.employeeAddress.findFirst({
+          where: {
+            OR: [
+              { instituteEmail: { equals: identifier, mode: 'insensitive' } },
+              { personalEmail: { equals: identifier, mode: 'insensitive' } },
+            ],
+          },
+          select: { employeeId: true },
+        });
+        if (byEmail?.employeeId != null) {
+          found = await prisma.user.findUnique({
+            where: { employeeId: byEmail.employeeId },
+            include: userInclude,
+          });
+        }
+      }
+
+      return found;
+    };
+
+    let matchedTenant: TenantOrgRecord | null = null;
+    let activeClient = platformPrisma;
+    let user = await runWithTenantPrisma(platformPrisma, resolveUserInActiveDb);
+
+    if (!user && input.portal !== 'superadmin') {
+      const tenants = await listIsolatedTenantOrgs().catch(() => [] as TenantOrgRecord[]);
+      for (const tenant of tenants) {
+        if (!tenant.databaseUrl) continue;
+        const tClient = getTenantPrismaByUrl(tenant.databaseUrl);
+        const foundInTenant = await runWithTenantPrisma(tClient, resolveUserInActiveDb).catch(() => null);
+        if (foundInTenant) {
+          if (!tenant.isActive) {
+            return {
+              error: `Organization "${tenant.name}" is currently suspended. Please contact platform support.`,
+              status: 403,
+            } as const;
+          }
+          user = foundInTenant;
+          matchedTenant = tenant;
+          activeClient = tClient;
+          break;
+        }
+      }
     }
+
+    return runWithTenantPrisma(activeClient, async () => {
 
     const isExempt =
       isLoginLockExempt({
@@ -453,6 +485,7 @@ export const authService = {
         companyAdminGranted,
         subOrganization: scopeSubOrg,
         organizationId,
+        tenantOrgId: matchedTenant?.id ?? null,
         employeeViewScope,
         permissions,
         enabledModules,
@@ -536,6 +569,7 @@ export const authService = {
         onTrip,
       },
     };
+    });
   },
 
   async logout(userId: string, roleId: string) {
@@ -597,42 +631,52 @@ export const authService = {
         return { error: 'Session displaced by another sign-in. Please log in again.', status: 401 };
       }
 
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        include: {
-          role: true,
-          employee: { include: { generalInfo: true } },
-        },
+      const tenantHint = (decoded.tenantOrgId as string | undefined) || (decoded.subOrganization as string | undefined) || null;
+      const isSuperToken = isSuperAdminRole(String(decoded.roleName ?? ''));
+      const tenantMatch = !isSuperToken && tenantHint
+        ? await getTenantPrismaForOrg(tenantHint).catch(() => null)
+        : null;
+      const activeClient = tenantMatch?.client ?? platformPrisma;
+
+      return await runWithTenantPrisma(activeClient, async () => {
+        const user = await prisma.user.findUnique({
+          where: { id: userId },
+          include: {
+            role: true,
+            employee: { include: { generalInfo: true } },
+          },
+        });
+        if (!user || !user.isActive || user.deletedAt) {
+          await deleteSession(userId, user?.roleId);
+          return { error: 'Account inactive. Please log in again.', status: 401 };
+        }
+
+        const permState = await permissionsForUser(user.id, user.roleId);
+        const isRememberMe = Boolean(decoded.rememberMe);
+        const expiresIn = isRememberMe ? '30d' : '8h';
+        const newToken = jwt.sign(
+          {
+            sub: user.id,
+            username: user.username,
+            roleId: user.roleId,
+            roleName: user.role.name,
+            companyAdminGranted: Boolean(user.companyAdminGranted),
+            employeeId: user.employeeId,
+            organizationId: decoded.organizationId ?? null,
+            tenantOrgId: tenantMatch?.org.id ?? decoded.tenantOrgId ?? null,
+            subOrganization: user.subOrganization ?? user.employee?.generalInfo?.subOrganization ?? null,
+            employeeViewScope: permState?.employeeViewScope ?? decoded.employeeViewScope ?? 'NONE',
+            permissions: permState?.permissions ?? decoded.permissions ?? {},
+            rememberMe: isRememberMe,
+          },
+          env.JWT_SECRET,
+          { expiresIn },
+        );
+
+        await redis.set(`prev_session:${userId}`, token.trim(), { EX: 60 });
+        await redis.set(`session:${userId}`, newToken, { EX: 30 * 24 * 60 * 60 });
+        return { token: newToken, expiresIn };
       });
-      if (!user || !user.isActive || user.deletedAt) {
-        await deleteSession(userId, user?.roleId);
-        return { error: 'Account inactive. Please log in again.', status: 401 };
-      }
-
-      const permState = await permissionsForUser(user.id, user.roleId);
-      const isRememberMe = Boolean(decoded.rememberMe);
-      const expiresIn = isRememberMe ? '30d' : '8h';
-      const newToken = jwt.sign(
-        {
-          sub: user.id,
-          username: user.username,
-          roleId: user.roleId,
-          roleName: user.role.name,
-          companyAdminGranted: Boolean(user.companyAdminGranted),
-          employeeId: user.employeeId,
-          organizationId: decoded.organizationId ?? null,
-          subOrganization: user.subOrganization ?? user.employee?.generalInfo?.subOrganization ?? null,
-          employeeViewScope: permState?.employeeViewScope ?? decoded.employeeViewScope ?? 'NONE',
-          permissions: permState?.permissions ?? decoded.permissions ?? {},
-          rememberMe: isRememberMe,
-        },
-        env.JWT_SECRET,
-        { expiresIn },
-      );
-
-      await redis.set(`prev_session:${userId}`, token.trim(), { EX: 60 });
-      await redis.set(`session:${userId}`, newToken, { EX: 30 * 24 * 60 * 60 });
-      return { token: newToken, expiresIn };
     } catch (err) {
       console.error('refreshSession failed:', err);
       return { error: 'Session service temporarily unavailable', status: 503 };
@@ -647,8 +691,8 @@ export const authService = {
   async impersonate(superadminId: string, targetUserId: string) {
     await connectRedis();
 
-    // 1. Verify superadmin caller
-    const superadmin = await prisma.user.findUnique({
+    // 1. Verify superadmin caller in platform DB
+    const superadmin = await platformPrisma.user.findUnique({
       where: { id: superadminId },
       include: { role: true },
     });
@@ -656,22 +700,44 @@ export const authService = {
       return { error: 'Unauthorized: Only Superadmin can initiate impersonation.', status: 403 } as const;
     }
 
-    // 2. Fetch target user
-    const targetUser = await prisma.user.findFirst({
-      where: { id: targetUserId, deletedAt: null },
-      include: {
-        role: {
-          include: { permissions: true },
+    // 2. Fetch target user (check platform DB first, then isolated tenant DBs)
+    const fetchTarget = () =>
+      prisma.user.findFirst({
+        where: { id: targetUserId, deletedAt: null },
+        include: {
+          role: {
+            include: { permissions: true },
+          },
+          employee: {
+            include: { generalInfo: true },
+          },
         },
-        employee: {
-          include: { generalInfo: true },
-        },
-      },
-    });
+      });
+
+    let matchedTenant: TenantOrgRecord | null = null;
+    let targetClient = platformPrisma;
+    let targetUser = await runWithTenantPrisma(platformPrisma, fetchTarget);
+
+    if (!targetUser) {
+      const tenants = await listIsolatedTenantOrgs().catch(() => [] as TenantOrgRecord[]);
+      for (const tenant of tenants) {
+        if (!tenant.databaseUrl) continue;
+        const tClient = getTenantPrismaByUrl(tenant.databaseUrl);
+        const found = await runWithTenantPrisma(tClient, fetchTarget).catch(() => null);
+        if (found) {
+          targetUser = found;
+          matchedTenant = tenant;
+          targetClient = tClient;
+          break;
+        }
+      }
+    }
 
     if (!targetUser) {
       return { error: 'Target account not found or has been deleted.', status: 404 } as const;
     }
+
+    return runWithTenantPrisma(targetClient, async () => {
 
     const isTargetSuperAdmin =
       targetUser.role?.name?.toUpperCase() === 'SUPERADMIN' ||
@@ -725,6 +791,7 @@ export const authService = {
         companyAdminGranted,
         subOrganization: scopeSubOrg,
         organizationId,
+        tenantOrgId: matchedTenant?.id ?? null,
         employeeViewScope,
         permissions,
         enabledModules,
@@ -771,6 +838,7 @@ export const authService = {
         impersonatedBy: superadminId,
       },
     };
+    });
   },
 
   /** Revert and invalidate active impersonation session */

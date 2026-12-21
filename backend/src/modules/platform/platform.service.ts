@@ -1,6 +1,13 @@
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { prisma } from '../../config/prisma';
+import { prisma, platformPrisma, runWithTenantPrisma } from '../../config/prisma';
+import {
+  provisionTenantDatabase,
+  dropTenantDatabase,
+  getTenantPrismaByUrl,
+  listIsolatedTenantOrgs,
+  invalidateTenantRegistryCache,
+} from '../../config/tenantDb';
 import { redis, connectRedis } from '../../config/redis';
 import { encryptPasswordForAdmin, decryptPasswordForAdmin } from '../../utils/passwordCrypto';
 import { clearLoginLock, loadLocksByUserIds } from '../auth/loginLock.service';
@@ -123,18 +130,19 @@ export const platformService = {
 
   /** List all client companies (Tenants) */
   async listCompanies() {
-    const orgs = await prisma.organization.findMany({
+    const orgs = await platformPrisma.organization.findMany({
       where: { deletedAt: null },
       orderBy: [{ createdAt: 'desc' }],
     });
 
     const results = await Promise.all(
       orgs.map(async (org) => {
+        const db = org.databaseUrl ? getTenantPrismaByUrl(org.databaseUrl) : platformPrisma;
         const [userCount, adminUser] = await Promise.all([
-          prisma.user.count({
+          db.user.count({
             where: { subOrganization: org.name, deletedAt: null },
-          }),
-          prisma.user.findFirst({
+          }).catch(() => 0),
+          db.user.findFirst({
             where: {
               subOrganization: org.name,
               deletedAt: null,
@@ -150,7 +158,7 @@ export const platformService = {
               lastLoginAt: true,
             },
             orderBy: { createdAt: 'asc' },
-          }),
+          }).catch(() => null),
         ]);
 
         return {
@@ -163,6 +171,8 @@ export const platformService = {
           address: [org.address1, org.city, org.state].filter(Boolean).join(', ') || null,
           isActive: org.isActive,
           enabledModules: parseModules(org.tagLine),
+          databaseName: org.databaseName ?? null,
+          isIsolatedDb: Boolean(org.databaseUrl),
           userCount,
           primaryAdmin: adminUser,
           createdAt: org.createdAt.toISOString(),
@@ -187,8 +197,8 @@ export const platformService = {
       throw new Error('Admin password must be at least 6 characters');
     }
 
-    // Check uniqueness
-    const existingOrg = await prisma.organization.findFirst({
+    // Check uniqueness in platform registry
+    const existingOrg = await platformPrisma.organization.findFirst({
       where: {
         OR: [{ name: { equals: trimmedName, mode: 'insensitive' } }, { code: cleanCode }],
       },
@@ -197,88 +207,145 @@ export const platformService = {
       throw new Error(`A company with name "${trimmedName}" or code "${cleanCode}" already exists.`);
     }
 
-    const existingUser = await prisma.user.findUnique({
+    const existingUser = await platformPrisma.user.findUnique({
       where: { username: cleanUsername },
     });
     if (existingUser) {
       throw new Error(`Username "${cleanUsername}" is already in use.`);
     }
 
-    // Find Company Admin role (ADMIN)
-    const sysAdminRole = await prisma.role.findFirst({
-      where: { name: 'ADMIN', isActive: true },
-    }) ?? await prisma.role.findFirst({
-      where: { name: { in: ['ADMIN', 'SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR'] }, isActive: true },
-      orderBy: { isSystem: 'desc' },
-    });
-    if (!sysAdminRole) {
-      throw new Error('Admin role not found. Please contact support.');
+    // Also ensure admin username isn't already taken in another tenant's isolated DB
+    const existingTenants = await listIsolatedTenantOrgs(true);
+    for (const t of existingTenants) {
+      if (!t.databaseUrl) continue;
+      const tClient = getTenantPrismaByUrl(t.databaseUrl);
+      const dup = await tClient.user.findFirst({
+        where: { username: { equals: cleanUsername, mode: 'insensitive' }, deletedAt: null },
+        select: { id: true },
+      }).catch(() => null);
+      if (dup) {
+        throw new Error(`Username "${cleanUsername}" is already in use in company "${t.name}".`);
+      }
     }
 
     const modules = input.enabledModules && input.enabledModules.length > 0
       ? input.enabledModules
       : ['HRMS', 'CRM', 'ERP'];
 
-    const org = await prisma.organization.create({
-      data: {
-        name: trimmedName,
-        code: cleanCode,
-        contactPerson: input.contactPerson?.trim() || null,
-        email: input.email?.trim() || null,
-        mobileNo: input.mobileNo?.trim() || null,
-        address1: input.address?.trim() || null,
-        tagLine: JSON.stringify(modules),
-        isActive: true,
-      },
-    });
+    // Provision a brand-new, completely isolated PostgreSQL database for this company
+    const { databaseName, databaseUrl } = await provisionTenantDatabase(cleanCode);
+    let orgId: string | null = null;
 
-    const passwordHash = await bcrypt.hash(input.adminPassword, 12);
-    const adminPasswordEnc = encryptPasswordForAdmin(input.adminPassword);
+    try {
+      const org = await platformPrisma.organization.create({
+        data: {
+          name: trimmedName,
+          code: cleanCode,
+          contactPerson: input.contactPerson?.trim() || null,
+          email: input.email?.trim() || null,
+          mobileNo: input.mobileNo?.trim() || null,
+          address1: input.address?.trim() || null,
+          tagLine: JSON.stringify(modules),
+          databaseName,
+          databaseUrl,
+          isActive: true,
+        },
+      });
+      orgId = org.id;
 
-    const user = await prisma.user.create({
-      data: {
-        username: cleanUsername,
-        roleId: sysAdminRole.id,
-        subOrganization: org.name,
-        passwordHash,
-        adminPasswordEnc,
-        isActive: true,
-        isFirstLogin: false,
-      },
-      select: {
-        id: true,
-        username: true,
-        subOrganization: true,
-        role: { select: { id: true, name: true } },
-        createdAt: true,
-      },
-    });
+      const tenantPrisma = getTenantPrismaByUrl(databaseUrl);
+      const passwordHash = await bcrypt.hash(input.adminPassword, 12);
+      const adminPasswordEnc = encryptPasswordForAdmin(input.adminPassword);
 
-    const { orgAdminPermissionService } = await import('./org-admin-permission.service');
-    await orgAdminPermissionService.seedForOrganization(org.id, modules, user.id);
+      const user = await runWithTenantPrisma(tenantPrisma, async () => {
+        // Seed system modules, roles (ADMIN, EMPLOYEE), etc. from scratch in the new DB
+        const { ensureErpModulePermissions } = await import('../../bootstrap/erpModules');
+        await ensureErpModulePermissions({ skipPlatformUsers: true });
 
-    return {
-      company: {
-        id: org.id,
-        name: org.name,
-        code: org.code,
-        contactPerson: org.contactPerson,
-        email: org.email,
-        mobileNo: org.mobileNo,
-        enabledModules: modules,
-        isActive: org.isActive,
-      },
-      admin: {
-        id: user.id,
-        username: user.username,
-        role: user.role.name,
-      },
-    };
+        // Mirror the Organization record (with the same ID) inside the tenant's own DB
+        await tenantPrisma.organization.create({
+          data: {
+            id: org.id,
+            name: org.name,
+            code: org.code,
+            contactPerson: org.contactPerson,
+            email: org.email,
+            mobileNo: org.mobileNo,
+            address1: org.address1,
+            tagLine: org.tagLine,
+            databaseName,
+            isActive: true,
+          },
+        });
+
+        const sysAdminRole = await tenantPrisma.role.findFirst({
+          where: { name: 'ADMIN', isActive: true },
+        }) ?? await tenantPrisma.role.findFirst({
+          where: { name: { in: ['ADMIN', 'SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR'] }, isActive: true },
+          orderBy: { isSystem: 'desc' },
+        });
+        if (!sysAdminRole) {
+          throw new Error('Admin role could not be initialized in the new tenant database.');
+        }
+
+        const createdUser = await tenantPrisma.user.create({
+          data: {
+            username: cleanUsername,
+            roleId: sysAdminRole.id,
+            subOrganization: org.name,
+            passwordHash,
+            adminPasswordEnc,
+            isActive: true,
+            isFirstLogin: false,
+          },
+          select: {
+            id: true,
+            username: true,
+            subOrganization: true,
+            role: { select: { id: true, name: true } },
+            createdAt: true,
+          },
+        });
+
+        const { orgAdminPermissionService } = await import('./org-admin-permission.service');
+        await orgAdminPermissionService.seedForOrganization(org.id, modules, createdUser.id);
+
+        return createdUser;
+      });
+
+      invalidateTenantRegistryCache();
+
+      return {
+        company: {
+          id: org.id,
+          name: org.name,
+          code: org.code,
+          contactPerson: org.contactPerson,
+          email: org.email,
+          mobileNo: org.mobileNo,
+          enabledModules: modules,
+          databaseName,
+          isActive: org.isActive,
+        },
+        admin: {
+          id: user.id,
+          username: user.username,
+          role: user.role.name,
+        },
+      };
+    } catch (err) {
+      if (orgId) {
+        await platformPrisma.organization.delete({ where: { id: orgId } }).catch(() => {});
+      }
+      await dropTenantDatabase(databaseName).catch(() => {});
+      invalidateTenantRegistryCache();
+      throw err;
+    }
   },
 
   /** Update company details, status (suspend/activate), or module entitlements */
   async updateCompany(id: string, input: UpdateCompanyInput) {
-    const existing = await prisma.organization.findUnique({ where: { id } });
+    const existing = await platformPrisma.organization.findUnique({ where: { id } });
     if (!existing) throw new Error('Company not found');
 
     const updateData: Record<string, unknown> = {};
@@ -295,10 +362,11 @@ export const platformService = {
       updateData.tagLine = JSON.stringify(input.enabledModules);
     }
 
-    const updated = await prisma.organization.update({
+    const updated = await platformPrisma.organization.update({
       where: { id },
       data: updateData,
     });
+    invalidateTenantRegistryCache();
 
     try {
       const { invalidateLicenseCache } = require('../../middleware/tenantLicense');
@@ -306,21 +374,34 @@ export const platformService = {
       if (input.name) invalidateLicenseCache(input.name);
     } catch {}
 
-    // If company name was updated, synchronize users' subOrganization
-    if (input.name && input.name.trim() !== existing.name) {
-      await prisma.user.updateMany({
-        where: { subOrganization: existing.name },
-        data: { subOrganization: input.name.trim() },
-      });
-    }
+    const targetClient = existing.databaseUrl
+      ? getTenantPrismaByUrl(existing.databaseUrl)
+      : platformPrisma;
 
-    if (input.enabledModules !== undefined) {
-      const { orgAdminPermissionService } = await import('./org-admin-permission.service');
-      const modules = parseModules(updated.tagLine);
-      await orgAdminPermissionService.trimUnlicensed(id, modules);
-      // Ensure newly licensed suites get seeded rows (create-only)
-      await orgAdminPermissionService.seedForOrganization(id, modules);
-    }
+    await runWithTenantPrisma(targetClient, async () => {
+      if (existing.databaseUrl) {
+        await targetClient.organization.update({
+          where: { id },
+          data: updateData,
+        }).catch(() => {});
+      }
+
+      // If company name was updated, synchronize users' subOrganization
+      if (input.name && input.name.trim() !== existing.name) {
+        await targetClient.user.updateMany({
+          where: { subOrganization: existing.name },
+          data: { subOrganization: input.name.trim() },
+        });
+      }
+
+      if (input.enabledModules !== undefined) {
+        const { orgAdminPermissionService } = await import('./org-admin-permission.service');
+        const modules = parseModules(updated.tagLine);
+        await orgAdminPermissionService.trimUnlicensed(id, modules);
+        // Ensure newly licensed suites get seeded rows (create-only)
+        await orgAdminPermissionService.seedForOrganization(id, modules);
+      }
+    });
 
     return {
       id: updated.id,

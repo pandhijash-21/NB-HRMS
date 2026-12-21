@@ -2,7 +2,8 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { redis, connectRedis } from '../config/redis';
-import { prisma } from '../config/prisma';
+import { prisma, runWithTenantPrisma } from '../config/prisma';
+import { getTenantPrismaForOrg } from '../config/tenantDb';
 import { fail } from '../utils/response';
 import {
   permissionsForUser,
@@ -71,69 +72,86 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       );
     }
 
-    let activeRoleId = String(decoded.roleId ?? '');
-    let activeRoleName = String(decoded.roleName ?? '');
-    let companyAdminGranted = decoded.companyAdminGranted === true;
-    try {
-      const liveUserRole = await getLiveUserRole(userId);
-      if (liveUserRole) {
-        activeRoleId = liveUserRole.roleId;
-        activeRoleName = liveUserRole.roleName;
-        companyAdminGranted = liveUserRole.companyAdminGranted;
-      }
-    } catch {}
+    const tenantHint = (decoded.tenantOrgId as string | undefined) || (decoded.subOrganization as string | undefined) || null;
+    const isSuperToken = isSuperAdminRole(String(decoded.roleName ?? ''));
+    const tenantMatch = !isSuperToken && tenantHint
+      ? await getTenantPrismaForOrg(tenantHint).catch(() => null)
+      : null;
 
-    const jwtPermissions = (decoded.permissions as Record<string, string[]>) ?? {};
-    let permissions = jwtPermissions;
-    let employeeViewScope =
-      (decoded.employeeViewScope as
-        | 'NONE'
-        | 'SELF'
-        | 'INSTITUTE'
-        | 'UNIVERSITY'
-        | undefined) ?? 'NONE';
-    let organizationId =
-      (decoded.organizationId as string | null | undefined) ?? null;
-    const subOrganization =
-      (decoded.subOrganization as string | null | undefined) ?? null;
-
-    try {
-      if (isSystemAdminRole(activeRoleName) && !isSuperAdminRole(activeRoleName)) {
-        const orgLive = await resolveSystemAdminPermissions(subOrganization);
-        if (orgLive) {
-          permissions = orgLive.permissions;
-          employeeViewScope = orgLive.employeeViewScope;
-          organizationId = orgLive.organizationId;
-        }
-      } else if (activeRoleId) {
-        const live = await permissionsForUser(userId, activeRoleId);
-        if (live) {
-          permissions = live.permissions;
-          employeeViewScope = live.employeeViewScope;
-        }
-      }
-    } catch (err) {
-      console.warn('Live role permissions lookup failed; using JWT permissions:', err);
+    if (tenantMatch && !tenantMatch.org.isActive) {
+      return res.status(403).json(fail('Your organization has been suspended. Please contact platform support.'));
     }
 
-    req.user = {
-      id: userId,
-      employeeId: decoded.employeeId as number | null | undefined,
-      roleId: activeRoleId,
-      roleName: activeRoleName,
-      role: activeRoleName,
-      subOrganization,
-      organizationId,
-      employeeViewScope,
-      companyAdminGranted,
-      permissions,
-      rememberMe: Boolean(decoded.rememberMe),
-      token,
-      isImpersonation: Boolean(decoded.isImpersonation),
-      impersonatedBy: decoded.impersonatedBy as string | undefined,
+    const executeRequest = async () => {
+      let activeRoleId = String(decoded.roleId ?? '');
+      let activeRoleName = String(decoded.roleName ?? '');
+      let companyAdminGranted = decoded.companyAdminGranted === true;
+      try {
+        const liveUserRole = await getLiveUserRole(userId);
+        if (liveUserRole) {
+          activeRoleId = liveUserRole.roleId;
+          activeRoleName = liveUserRole.roleName;
+          companyAdminGranted = liveUserRole.companyAdminGranted;
+        }
+      } catch {}
+
+      const jwtPermissions = (decoded.permissions as Record<string, string[]>) ?? {};
+      let permissions = jwtPermissions;
+      let employeeViewScope =
+        (decoded.employeeViewScope as
+          | 'NONE'
+          | 'SELF'
+          | 'INSTITUTE'
+          | 'UNIVERSITY'
+          | undefined) ?? 'NONE';
+      let organizationId =
+        (decoded.organizationId as string | null | undefined) ?? null;
+      const subOrganization =
+        (decoded.subOrganization as string | null | undefined) ?? null;
+
+      try {
+        if (isSystemAdminRole(activeRoleName) && !isSuperAdminRole(activeRoleName)) {
+          const orgLive = await resolveSystemAdminPermissions(subOrganization);
+          if (orgLive) {
+            permissions = orgLive.permissions;
+            employeeViewScope = orgLive.employeeViewScope;
+            organizationId = orgLive.organizationId;
+          }
+        } else if (activeRoleId) {
+          const live = await permissionsForUser(userId, activeRoleId);
+          if (live) {
+            permissions = live.permissions;
+            employeeViewScope = live.employeeViewScope;
+          }
+        }
+      } catch (err) {
+        console.warn('Live role permissions lookup failed; using JWT permissions:', err);
+      }
+
+      req.user = {
+        id: userId,
+        employeeId: decoded.employeeId as number | null | undefined,
+        roleId: activeRoleId,
+        roleName: activeRoleName,
+        role: activeRoleName,
+        subOrganization,
+        organizationId,
+        employeeViewScope,
+        companyAdminGranted,
+        permissions,
+        rememberMe: Boolean(decoded.rememberMe),
+        token,
+        isImpersonation: Boolean(decoded.isImpersonation),
+        impersonatedBy: decoded.impersonatedBy as string | undefined,
+      };
+
+      return next();
     };
 
-    return next();
+    if (tenantMatch) {
+      return runWithTenantPrisma(tenantMatch.client, executeRequest);
+    }
+    return executeRequest();
   } catch {
     return res.status(401).json(fail('Invalid or expired token'));
   }

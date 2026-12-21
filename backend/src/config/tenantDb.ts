@@ -167,7 +167,9 @@ export async function provisionTenantDatabase(companyCode: string): Promise<{
   );
 
   try {
-    await execFileAsync(prismaBin, ['migrate', 'deploy'], {
+    // Push the exact current Prisma schema into the brand-new empty tenant database
+    // (avoids historical migration ordering issues on fresh DBs).
+    await execFileAsync(prismaBin, ['db', 'push', '--skip-generate'], {
       cwd: backendRoot,
       env: { ...process.env, DATABASE_URL: databaseUrl },
       windowsHide: true,

@@ -1,4 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
 import { requirePermission, type PermissionAction } from '../../middleware/rbac';
 import { hubController } from './hub.controller';
 import { hubApiService } from './hub.service';
@@ -693,3 +696,92 @@ hubBridgeRouter.post('/leads/:leadId/follow-ups', async (req: Request, res: Resp
     res.status(500).json({ success: false, message: err.message || 'Failed to add follow-up' });
   }
 });
+
+// =============================================================================
+// NB Hub Welcome Popup Configuration & Media Upload (Images + Videos)
+// =============================================================================
+const welcomeMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 60 * 1024 * 1024 }, // 60 MB max for video/image uploads
+});
+
+hubBridgeRouter.get('/welcome-popup', async (_req: Request, res: Response) => {
+  try {
+    const config = await hubApiService.getWelcomePopupConfig();
+    res.json({ success: true, data: config });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to load welcome popup config' });
+  }
+});
+
+hubBridgeRouter.put('/welcome-popup', async (req: Request, res: Response) => {
+  try {
+    const employeeCode = String(
+      req.body?.employeeCode ||
+        req.body?.employee_code ||
+        req.body?.username ||
+        req.body?.email ||
+        req.headers['x-hub-admin-code'] ||
+        '',
+    ).trim();
+    if (employeeCode) {
+      const { hubAdminsService } = await import('./hub-admins.service');
+      const adminRow = await hubAdminsService.resolveHubAdminByIdentifier(employeeCode);
+      if (!adminRow) {
+        return res.status(403).json({ success: false, message: 'Only active Hub Admins can update welcome popup settings' });
+      }
+    }
+    const saved = await hubApiService.setWelcomePopupConfig(
+      req.body,
+      req.body?.updatedBy || employeeCode || 'NB Hub Admin',
+    );
+    res.json({ success: true, data: saved });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || 'Failed to save welcome popup config' });
+  }
+});
+
+hubBridgeRouter.post(
+  '/welcome-popup/media',
+  welcomeMediaUpload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      const file = (req as any).file as Express.Multer.File | undefined;
+      if (!file || !file.buffer) {
+        return res.status(400).json({ success: false, message: 'No media file uploaded' });
+      }
+      const mime = String(file.mimetype || '').toLowerCase();
+      const origName = String(file.originalname || 'media').replace(/[^a-zA-Z0-9._-]/g, '_');
+      const ext = path.extname(origName).toLowerCase();
+      const isVideo =
+        mime.startsWith('video/') ||
+        ['.mp4', '.webm', '.mov', '.m4v', '.ogg'].includes(ext);
+      const isImage =
+        mime.startsWith('image/') ||
+        ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext);
+
+      if (!isVideo && !isImage) {
+        return res.status(400).json({ success: false, message: 'Only image or video files are supported' });
+      }
+
+      const dir = path.join(process.cwd(), 'uploads', 'crm', 'hub-welcome');
+      fs.mkdirSync(dir, { recursive: true });
+      const filename = `${Date.now()}_${origName}`;
+      const fullPath = path.join(dir, filename);
+      fs.writeFileSync(fullPath, file.buffer);
+
+      const url = `/uploads/crm/hub-welcome/${filename}`;
+      res.status(201).json({
+        success: true,
+        data: {
+          url,
+          mediaType: isVideo ? 'video' : 'image',
+          fileName: origName,
+          sizeBytes: file.size,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message || 'Failed to upload welcome popup media' });
+    }
+  },
+);

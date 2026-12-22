@@ -11,6 +11,7 @@ function addDaysUtc(dateOnly: Date, days: number): Date {
 }
 
 type LeaveTypeConfig = {
+  code: string;
   skipPublicHolidays: boolean;
   skipWeekends: boolean;
   allowHalfDay: boolean;
@@ -19,7 +20,7 @@ type LeaveTypeConfig = {
 async function getLeaveTypeConfig(leaveTypeId: string): Promise<LeaveTypeConfig> {
   const lt = await prisma.leaveType.findUnique({
     where: { id: leaveTypeId },
-    select: { skipPublicHolidays: true, skipWeekends: true, allowHalfDay: true },
+    select: { code: true, skipPublicHolidays: true, skipWeekends: true, allowHalfDay: true },
   });
   if (!lt) throw new Error('Leave type not found');
   return lt;
@@ -64,6 +65,7 @@ export async function calculateLeaveDays(params: {
   const { fromDate, toDate, isHalfDay, leaveTypeId } = params;
 
   const cfg = await getLeaveTypeConfig(leaveTypeId);
+  const isWfh = cfg.code.trim().toUpperCase() === 'WFH';
 
   const from = toUtcDateOnly(fromDate);
   const to = toUtcDateOnly(toDate);
@@ -72,12 +74,14 @@ export async function calculateLeaveDays(params: {
   if (isHalfDay) {
     if (!cfg.allowHalfDay) throw new Error('Half-day is not allowed for this leave type');
     if (from.getTime() !== to.getTime()) throw new Error('Half-day leave must be a single day');
-    // Still respect Sunday rule: half-day on Sunday counts as 0
-    if (isSundayUtc(from)) return 0;
-    if (cfg.skipWeekends && isWeekendUtc(from)) return 0;
-    if (cfg.skipPublicHolidays) {
-      const hs = await getHolidaySet(from.getUTCFullYear());
-      if (hs.has(from.toISOString().slice(0, 10))) return 0;
+    // WFH is allowed on company holidays and weekends/Sundays
+    if (!isWfh) {
+      if (isSundayUtc(from)) return 0;
+      if (cfg.skipWeekends && isWeekendUtc(from)) return 0;
+      if (cfg.skipPublicHolidays) {
+        const hs = await getHolidaySet(from.getUTCFullYear());
+        if (hs.has(from.toISOString().slice(0, 10))) return 0;
+      }
     }
     return 0.5;
   }
@@ -87,17 +91,19 @@ export async function calculateLeaveDays(params: {
     years.add(d.getUTCFullYear());
   }
   const holidaySets: Record<number, Set<string>> = {};
-  if (cfg.skipPublicHolidays) {
+  if (!isWfh && cfg.skipPublicHolidays) {
     for (const y of years) holidaySets[y] = await getHolidaySet(y);
   }
 
   let total = 0;
   for (let d = new Date(from); d.getTime() <= to.getTime(); d = addDaysUtc(d, 1)) {
-    if (isSundayUtc(d)) continue;
-    if (cfg.skipWeekends && isWeekendUtc(d)) continue;
-    if (cfg.skipPublicHolidays) {
-      const key = d.toISOString().slice(0, 10);
-      if (holidaySets[d.getUTCFullYear()]?.has(key)) continue;
+    if (!isWfh) {
+      if (isSundayUtc(d)) continue;
+      if (cfg.skipWeekends && isWeekendUtc(d)) continue;
+      if (cfg.skipPublicHolidays) {
+        const key = d.toISOString().slice(0, 10);
+        if (holidaySets[d.getUTCFullYear()]?.has(key)) continue;
+      }
     }
     total += 1;
   }

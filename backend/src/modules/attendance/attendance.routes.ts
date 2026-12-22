@@ -391,6 +391,17 @@ attendanceRouter.patch('/admin/punch/:punchId', requireAuth, requirePermission('
   }
 });
 
+// Admin: delete existing punch
+attendanceRouter.delete('/admin/punch/:punchId', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req: Request, res: Response) => {
+  try {
+    if (!requireAttendanceAdmin(req, res)) return;
+    const data = await attendanceService.deleteAdminPunch(req.params.punchId as string);
+    return res.json(ok(data));
+  } catch (e: any) {
+    return res.status(400).json(fail(e.message));
+  }
+});
+
 /** Device / biometric sync status (PayTime MSSQL + optional eTimeOffice). */
 attendanceRouter.get('/admin/device/status', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req, res) => {
   try {

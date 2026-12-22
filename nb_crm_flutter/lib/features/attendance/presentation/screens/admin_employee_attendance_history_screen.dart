@@ -32,6 +32,50 @@ class AdminEmployeeAttendanceHistoryScreen extends ConsumerWidget {
     'December',
   ];
 
+  Future<void> _confirmDeletePunch(
+    BuildContext context, {
+    required WidgetRef ref,
+    required int employeeId,
+    required AttendancePunch punch,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Punch'),
+        content: Text(
+          'Are you sure you want to delete the ${punch.punchType ?? 'punch'} at ${formatIsoTime(punch.punchAt)} IST?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(attendanceRepositoryProvider).adminDeletePunch(punch.id);
+      ref.invalidate(adminEmployeeHistoryProvider(employeeId));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Punch deleted successfully')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete punch: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final month = ref.watch(adminEmployeeHistoryMonthProvider);
@@ -229,6 +273,12 @@ class AdminEmployeeAttendanceHistoryScreen extends ConsumerWidget {
                             existing: punch,
                             dateYmd: day.date,
                           ),
+                          onDelete: (punch) => _confirmDeletePunch(
+                            context,
+                            ref: ref,
+                            employeeId: employeeId,
+                            punch: punch,
+                          ),
                           onAdd: () => showAdminPunchDialog(
                             context,
                             ref: ref,
@@ -253,12 +303,14 @@ class _HistoryDayCard extends StatelessWidget {
     required this.day,
     required this.employeeId,
     required this.onEdit,
+    required this.onDelete,
     required this.onAdd,
   });
 
   final AdminAttendanceHistoryDay day;
   final int employeeId;
   final ValueChanged<AttendancePunch> onEdit;
+  final ValueChanged<AttendancePunch> onDelete;
   final VoidCallback onAdd;
 
   @override
@@ -487,6 +539,11 @@ class _HistoryDayCard extends StatelessWidget {
                           ? 'Edit Biometric Punch'
                           : 'Edit Punch',
                       onPressed: () => onEdit(p),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                      tooltip: 'Delete Punch',
+                      onPressed: () => onDelete(p),
                     ),
                   ],
                 ),

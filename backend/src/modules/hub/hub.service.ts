@@ -627,6 +627,144 @@ export class HubApiService {
     return next;
   }
 
+  async getWelcomePopupConfig() {
+    const defaults = {
+      enabled: false,
+      title: 'Welcome to NB Hub',
+      subtitle: 'Explore partner updates, offers & resources',
+      ctaLabel: 'Get Started',
+      ctaUrl: '',
+      skipLabel: 'Skip',
+      showFrequency: 'ONCE_PER_SESSION', // EVERY_LOGIN | ONCE_PER_SESSION | ONCE_PER_DAY | ONCE_EVER
+      targetRoles: ['CP', 'CA', 'DSA', 'MEMBER'],
+      backdropDismissible: false,
+      autoAdvanceImages: false,
+      themeStyle: 'LUXURY_DARK', // LUXURY_DARK | CLEAN_LIGHT | BRAND_GOLD
+      accentColor: '#D4AF37',
+      version: 1,
+      updatedAt: null as string | null,
+      updatedBy: null as string | null,
+      items: [] as Array<{
+        id: string;
+        type: 'image' | 'video';
+        url: string;
+        title?: string;
+        caption?: string;
+        imageSkipSeconds: number;
+        videoRequireHalfWatch: boolean;
+        sortOrder: number;
+      }>,
+    };
+    try {
+      const row = await prisma.crmSetting.findUnique({
+        where: { key: 'nb_hub_welcome_popup_config' },
+      });
+      if (!row?.value) return defaults;
+      const parsed = JSON.parse(row.value);
+      const validFreq = new Set(['EVERY_LOGIN', 'ONCE_PER_SESSION', 'ONCE_PER_DAY', 'ONCE_EVER']);
+      const validTheme = new Set(['LUXURY_DARK', 'CLEAN_LIGHT', 'BRAND_GOLD']);
+      const freq = String(parsed?.showFrequency || defaults.showFrequency).toUpperCase();
+      const theme = String(parsed?.themeStyle || defaults.themeStyle).toUpperCase();
+      const rawRoles = Array.isArray(parsed?.targetRoles)
+        ? parsed.targetRoles.map((r: unknown) => String(r || '').trim().toUpperCase()).filter(Boolean)
+        : defaults.targetRoles;
+      const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+      const items = rawItems
+        .filter((it: any) => it && typeof it.url === 'string' && it.url.trim().length > 0)
+        .map((it: any, idx: number) => ({
+          id: String(it.id || `item_${idx + 1}`),
+          type: (String(it.type || 'image').toLowerCase() === 'video' ? 'video' : 'image') as 'image' | 'video',
+          url: String(it.url).trim(),
+          title: it.title ? String(it.title).trim() : '',
+          caption: it.caption ? String(it.caption).trim() : '',
+          imageSkipSeconds: Math.max(0, Math.min(120, Math.round(Number(it.imageSkipSeconds ?? 5) || 0))),
+          videoRequireHalfWatch: it.videoRequireHalfWatch !== false,
+          sortOrder: Number.isFinite(Number(it.sortOrder)) ? Number(it.sortOrder) : idx,
+        }))
+        .sort((a: any, b: any) => a.sortOrder - b.sortOrder);
+
+      return {
+        enabled: parsed?.enabled === true,
+        title: String(parsed?.title ?? defaults.title).trim() || defaults.title,
+        subtitle: String(parsed?.subtitle ?? defaults.subtitle).trim(),
+        ctaLabel: String(parsed?.ctaLabel ?? defaults.ctaLabel).trim() || defaults.ctaLabel,
+        ctaUrl: String(parsed?.ctaUrl ?? '').trim(),
+        skipLabel: String(parsed?.skipLabel ?? defaults.skipLabel).trim() || defaults.skipLabel,
+        showFrequency: validFreq.has(freq) ? freq : defaults.showFrequency,
+        targetRoles: rawRoles.length > 0 ? rawRoles : defaults.targetRoles,
+        backdropDismissible: parsed?.backdropDismissible === true,
+        autoAdvanceImages: parsed?.autoAdvanceImages === true,
+        themeStyle: validTheme.has(theme) ? theme : defaults.themeStyle,
+        accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(parsed?.accentColor || ''))
+          ? String(parsed.accentColor)
+          : defaults.accentColor,
+        version: Number(parsed?.version) || 1,
+        updatedAt: parsed?.updatedAt ? String(parsed.updatedAt) : null,
+        updatedBy: parsed?.updatedBy ? String(parsed.updatedBy) : null,
+        items,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  async setWelcomePopupConfig(input: any, updatedBy?: string | null) {
+    const prev = await this.getWelcomePopupConfig();
+    const validFreq = new Set(['EVERY_LOGIN', 'ONCE_PER_SESSION', 'ONCE_PER_DAY', 'ONCE_EVER']);
+    const validTheme = new Set(['LUXURY_DARK', 'CLEAN_LIGHT', 'BRAND_GOLD']);
+    const freq = String(input?.showFrequency || prev.showFrequency).toUpperCase();
+    const theme = String(input?.themeStyle || prev.themeStyle).toUpperCase();
+    const rawRoles = Array.isArray(input?.targetRoles)
+      ? input.targetRoles.map((r: unknown) => String(r || '').trim().toUpperCase()).filter(Boolean)
+      : prev.targetRoles;
+    const rawItems = Array.isArray(input?.items) ? input.items : prev.items;
+    const items = rawItems
+      .filter((it: any) => it && typeof it.url === 'string' && it.url.trim().length > 0)
+      .map((it: any, idx: number) => ({
+        id: String(it.id || `item_${Date.now()}_${idx + 1}`),
+        type: (String(it.type || 'image').toLowerCase() === 'video' ? 'video' : 'image') as 'image' | 'video',
+        url: String(it.url).trim(),
+        title: it.title ? String(it.title).trim() : '',
+        caption: it.caption ? String(it.caption).trim() : '',
+        imageSkipSeconds: Math.max(0, Math.min(120, Math.round(Number(it.imageSkipSeconds ?? 5) || 0))),
+        videoRequireHalfWatch: it.videoRequireHalfWatch !== false,
+        sortOrder: idx,
+      }));
+
+    const next = {
+      enabled: Boolean(input?.enabled),
+      title: String(input?.title ?? prev.title).trim() || 'Welcome to NB Hub',
+      subtitle: String(input?.subtitle ?? prev.subtitle).trim(),
+      ctaLabel: String(input?.ctaLabel ?? prev.ctaLabel).trim() || 'Get Started',
+      ctaUrl: String(input?.ctaUrl ?? '').trim(),
+      skipLabel: String(input?.skipLabel ?? prev.skipLabel).trim() || 'Skip',
+      showFrequency: validFreq.has(freq) ? freq : 'ONCE_PER_SESSION',
+      targetRoles: rawRoles.length > 0 ? rawRoles : ['CP', 'CA', 'DSA', 'MEMBER'],
+      backdropDismissible: Boolean(input?.backdropDismissible),
+      autoAdvanceImages: Boolean(input?.autoAdvanceImages),
+      themeStyle: validTheme.has(theme) ? theme : 'LUXURY_DARK',
+      accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(input?.accentColor || ''))
+        ? String(input.accentColor)
+        : prev.accentColor,
+      version: (Number(prev.version) || 1) + 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || 'NB Hub Admin',
+      items,
+    };
+
+    await prisma.crmSetting.upsert({
+      where: { key: 'nb_hub_welcome_popup_config' },
+      update: { value: JSON.stringify(next), updatedBy: next.updatedBy },
+      create: {
+        key: 'nb_hub_welcome_popup_config',
+        value: JSON.stringify(next),
+        description: 'Configurable Welcome Popup (images, videos, skip timers, target roles) for NB Hub',
+        updatedBy: next.updatedBy,
+      },
+    });
+    return next;
+  }
+
   async setPartnerBlacklist(
     partnerId: string,
     opts: {

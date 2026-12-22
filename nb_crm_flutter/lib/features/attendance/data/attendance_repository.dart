@@ -362,6 +362,13 @@ class AttendanceRepository {
     );
   }
 
+  Future<void> adminDeletePunch(String punchId) async {
+    await _dio.deleteEnvelope<void>(
+      'attendance/admin/punch/$punchId',
+      parse: (raw) {},
+    );
+  }
+
   Future<AttendanceReportMeta> getAttendanceReportMeta() {
     return _dio.getEnvelope<AttendanceReportMeta>(
       'attendance/admin/report/meta',

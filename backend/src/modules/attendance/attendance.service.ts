@@ -1340,6 +1340,7 @@ export const attendanceService = {
     const leaveDaysInMonth = approvedOnly.reduce((sum, app) => sum + Number(app.totalDays), 0);
 
     let presentDays = 0;
+    let wfhDays = 0;
     let leaveDays = 0;
     let holidayDays = 0;
     let lateDays = 0;
@@ -1349,6 +1350,8 @@ export const attendanceService = {
       const status = (day as { dayStatus?: string }).dayStatus
         ?? resolveDayStatus(Boolean(day.firstIn), day.date, approvedLeaveDates, holidayDates);
       if (status === 'PRESENT') presentDays += 1;
+      if (status === 'WFH') wfhDays += 1;
+      if (status === 'WFH_HALF_DAY') wfhDays += 0.5;
       if (status === 'LEAVE') leaveDays += 1;
       if (status === 'HOLIDAY') holidayDays += 1;
       if (day.isLate === true) lateDays += 1;
@@ -1391,6 +1394,7 @@ export const attendanceService = {
       policy: history.policy,
       stats: {
         presentDays,
+        wfhDays,
         presentDaysForSalary,
         lateDays,
         halfDays,
@@ -1470,6 +1474,21 @@ export const attendanceService = {
       ...row,
       punchAt: row.punchAt.toISOString(),
       source: String(row.source),
+    };
+  },
+
+  async deleteAdminPunch(punchId: string) {
+    const existing = await prisma.attendancePunch.findUnique({
+      where: { id: punchId },
+      select: { id: true, employeeId: true, punchAt: true },
+    });
+    if (!existing) throw new Error('Punch record not found');
+    await prisma.attendancePunch.delete({ where: { id: punchId } });
+    return {
+      deleted: true,
+      id: existing.id,
+      employeeId: existing.employeeId,
+      punchAt: existing.punchAt.toISOString(),
     };
   },
 

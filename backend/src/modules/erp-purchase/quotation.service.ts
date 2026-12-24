@@ -478,14 +478,15 @@ export const quotationService = {
   },
 
   async update(id: string, body: Record<string, unknown>) {
-    const existing = await prisma.erpPurchaseQuotation.findUnique({ where: { id } });
+    const existing = await prisma.erpPurchaseQuotation.findUnique({
+      where: { id },
+      include: {
+        purchaseOrder: {
+          include: { items: { orderBy: { sortOrder: 'asc' } } },
+        },
+      },
+    });
     if (!existing) throw new Error('Quotation not found');
-    if (
-      existing.status === ErpPurchaseQuotationStatus.SELECTED ||
-      existing.status === ErpPurchaseQuotationStatus.REJECTED
-    ) {
-      throw new Error('Cannot edit a selected or rejected quotation');
-    }
 
     const linesData =
       Array.isArray(body.lines) && body.lines.length > 0 ? parseLines(body.lines) : null;
@@ -531,7 +532,7 @@ export const quotationService = {
           })),
         });
       }
-      return tx.erpPurchaseQuotation.update({
+      const updatedQuote = await tx.erpPurchaseQuotation.update({
         where: { id },
         data: {
           vendorId: body.vendorId !== undefined ? str(body.vendorId) : undefined,
@@ -548,6 +549,75 @@ export const quotationService = {
         },
         include: quoteInclude,
       });
+
+      // Keep linked PO in sync when a SELECTED quotation is edited
+      if (existing.purchaseOrder) {
+        const po = existing.purchaseOrder;
+        const quoteGstExclusive = commercial.gstMode === 'EXCLUSIVE';
+        const poCgst =
+          quoteGstExclusive && commercial.gstTaxType === 'CGST_SGST'
+            ? Number(commercial.cgstRate ?? 0)
+            : quoteGstExclusive && commercial.gstTaxType === 'IGST'
+              ? Number(commercial.igstRate ?? 0)
+              : 0;
+        const poSgst =
+          quoteGstExclusive && commercial.gstTaxType === 'CGST_SGST'
+            ? Number(commercial.sgstRate ?? 0)
+            : 0;
+
+        await tx.erpPurchaseOrder.update({
+          where: { id: po.id },
+          data: {
+            vendorId: updatedQuote.vendorId,
+            vendorName: updatedQuote.vendorName,
+            totalAmount: commercial.finalAmount,
+            cgstRate: poCgst,
+            sgstRate: poSgst,
+          },
+        });
+
+        if (linesData) {
+          const existingItems = po.items;
+          const minLen = Math.min(existingItems.length, linesData.length);
+          for (let i = 0; i < minLen; i++) {
+            const l = linesData[i];
+            await tx.erpPurchaseOrderItem.update({
+              where: { id: existingItems[i].id },
+              data: {
+                materialId: l.materialId,
+                itemName: l.itemName,
+                brand: l.brand,
+                unitCode: l.unitCode,
+                size: l.size,
+                orderedQty: l.qty,
+                rate: l.rate,
+                amount: l.amount,
+                sortOrder: i,
+              },
+            });
+          }
+          for (let i = minLen; i < linesData.length; i++) {
+            const l = linesData[i];
+            await tx.erpPurchaseOrderItem.create({
+              data: {
+                id: randomUUID(),
+                purchaseOrderId: po.id,
+                materialId: l.materialId,
+                itemName: l.itemName,
+                brand: l.brand,
+                unitCode: l.unitCode,
+                size: l.size,
+                orderedQty: l.qty,
+                rate: l.rate,
+                amount: l.amount,
+                sortOrder: i,
+              },
+            });
+          }
+        }
+      }
+
+      return updatedQuote;
     });
     return serializeQuote(row);
   },

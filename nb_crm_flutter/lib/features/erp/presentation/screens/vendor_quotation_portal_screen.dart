@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/network/app_config.dart';
 
-/// Public vendor portal: email OTP → view PR items/qty → submit quotation.
+/// Public vendor portal: email → view PR items/qty/sizes → submit quotation.
 class VendorQuotationPortalScreen extends StatefulWidget {
   const VendorQuotationPortalScreen({super.key, required this.token});
 
@@ -25,13 +25,12 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     ),
   );
 
-  int _step = 0; // 0 email, 1 otp, 2 form, 3 done
+  int _step = 0; // 0 email, 2 form, 3 done
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _summary;
 
   final _emailCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
   String? _sessionToken;
   Map<String, dynamic>? _session;
 
@@ -69,7 +68,6 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
   @override
   void dispose() {
     _emailCtrl.dispose();
-    _otpCtrl.dispose();
     _nameCtrl.dispose();
     _addressCtrl.dispose();
     _gstNoCtrl.dispose();
@@ -129,37 +127,27 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     return e.toString().replaceFirst('Exception: ', '');
   }
 
-  Future<void> _sendOtp() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await _dio.post('$_api/otp/send', data: {'email': _emailCtrl.text.trim()});
-      setState(() {
-        _busy = false;
-        _step = 1;
-      });
-    } catch (e) {
-      setState(() {
-        _busy = false;
-        _error = _err(e);
-      });
+  Future<void> _continueWithEmail() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Please enter a valid email address');
+      return;
     }
-  }
-
-  Future<void> _verifyOtp() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       final res = await _dio.post(
-        '$_api/otp/verify',
-        data: {'email': _emailCtrl.text.trim(), 'otp': _otpCtrl.text.trim()},
+        '$_api/access',
+        data: {'email': email},
       );
       final data = _unwrap(res.data);
       final lines = (data['lines'] as List? ?? const []);
+      for (final c in _rateCtrls.values) {
+        c.dispose();
+      }
+      _rateCtrls.clear();
       for (final l in lines) {
         final m = Map<String, dynamic>.from(l as Map);
         final id = m['id']?.toString() ?? '';
@@ -288,6 +276,30 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     }
   }
 
+  Widget _responsivePair(Widget left, Widget right) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 460) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              left,
+              const SizedBox(height: 10),
+              right,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: left),
+            const SizedBox(width: 10),
+            Expanded(child: right),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final money = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
@@ -324,13 +336,42 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                 const Text('Required items', style: TextStyle(fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 6),
                                 for (final l in (_summary!['lines'] as List? ?? const []))
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 4),
-                                    child: Text(
-                                      '• ${l['itemName']} — qty ${l['qty']}${l['unitCode'] != null ? ' ${l['unitCode']}' : ''}'
-                                      '${(l['remark']?.toString().trim().isNotEmpty ?? false) ? '\n   Remark: ${l['remark']}' : ''}',
-                                    ),
-                                  ),
+                                  Builder(builder: (_) {
+                                    final line = Map<String, dynamic>.from(l as Map);
+                                    final sizeVal =
+                                        (line['size'] ?? line['sizeCode'])?.toString().trim();
+                                    final brandVal = line['brand']?.toString().trim();
+                                    final remarkVal = line['remark']?.toString().trim();
+                                    final details = <String>[
+                                      if (sizeVal != null && sizeVal.isNotEmpty) 'Size: $sizeVal',
+                                      if (brandVal != null && brandVal.isNotEmpty)
+                                        'Brand: $brandVal',
+                                      'Qty: ${line['qty']}${line['unitCode'] != null ? ' ${line['unitCode']}' : ''}',
+                                    ];
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '• ${line['itemName']} — ${details.join(' · ')}',
+                                            style: const TextStyle(fontWeight: FontWeight.w500),
+                                          ),
+                                          if (remarkVal != null && remarkVal.isNotEmpty)
+                                            Padding(
+                                              padding: const EdgeInsets.only(left: 12, top: 2),
+                                              child: Text(
+                                                'Remark: $remarkVal',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: Colors.teal.shade800,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
                               ],
                             ),
                           ),
@@ -348,7 +389,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const Text('Verify your email to continue',
+                                  const Text('Enter your email to continue',
                                       style: TextStyle(fontWeight: FontWeight.w700)),
                                   const SizedBox(height: 12),
                                   TextField(
@@ -358,10 +399,12 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                       border: OutlineInputBorder(),
                                     ),
                                     keyboardType: TextInputType.emailAddress,
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: (_) => _busy ? null : _continueWithEmail(),
                                   ),
                                   const SizedBox(height: 12),
                                   FilledButton(
-                                    onPressed: _busy ? null : _sendOtp,
+                                    onPressed: _busy ? null : _continueWithEmail,
                                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1e3a5f)),
                                     child: _busy
                                         ? const SizedBox(
@@ -369,41 +412,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                             height: 18,
                                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                           )
-                                        : const Text('Send OTP'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (_step == 1) ...[
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text('OTP sent to ${_emailCtrl.text.trim()}',
-                                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                                  const SizedBox(height: 12),
-                                  TextField(
-                                    controller: _otpCtrl,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Enter OTP *',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  FilledButton(
-                                    onPressed: _busy ? null : _verifyOtp,
-                                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1e3a5f)),
-                                    child: const Text('Verify & continue'),
-                                  ),
-                                  TextButton(
-                                    onPressed: _busy ? null : _sendOtp,
-                                    child: const Text('Resend OTP'),
+                                        : const Text('Continue'),
                                   ),
                                 ],
                               ),
@@ -436,42 +445,79 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                     maxLines: 2,
                                   ),
                                   const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _gstNoCtrl,
-                                          decoration: const InputDecoration(
-                                            labelText: 'GST No.',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                        ),
+                                  _responsivePair(
+                                    TextField(
+                                      controller: _gstNoCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'GST No.',
+                                        border: OutlineInputBorder(),
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _panCtrl,
-                                          decoration: const InputDecoration(
-                                            labelText: 'PAN',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                        ),
+                                    ),
+                                    TextField(
+                                      controller: _panCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'PAN',
+                                        border: OutlineInputBorder(),
                                       ),
-                                    ],
+                                    ),
                                   ),
                                   const SizedBox(height: 16),
                                   for (final l in (_session!['lines'] as List)) ...[
                                     Builder(builder: (_) {
                                       final m = Map<String, dynamic>.from(l as Map);
                                       final id = m['id']?.toString() ?? '';
+                                      final sizeVal =
+                                          (m['size'] ?? m['sizeCode'])?.toString().trim();
+                                      final brandVal = m['brand']?.toString().trim();
+                                      final qty = double.tryParse('${m['qty']}') ?? 0;
+                                      final rate = _d(_rateCtrls[id] ?? TextEditingController());
+                                      final lineAmt = qty * rate;
+                                      final helperParts = <String>[
+                                        if (sizeVal != null && sizeVal.isNotEmpty)
+                                          'Size: $sizeVal',
+                                        if (brandVal != null && brandVal.isNotEmpty)
+                                          'Brand: $brandVal',
+                                        'Qty ${m['qty']}${m['unitCode'] != null ? ' ${m['unitCode']}' : ''}',
+                                        if (rate > 0) 'Amount: ${money.format(lineAmt)}',
+                                      ];
                                       return Padding(
-                                        padding: const EdgeInsets.only(bottom: 10),
+                                        padding: const EdgeInsets.only(bottom: 12),
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.stretch,
                                           children: [
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  m['itemName']?.toString() ?? '',
+                                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                                ),
+                                                if (sizeVal != null && sizeVal.isNotEmpty)
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF1e3a5f).withValues(alpha: 0.1),
+                                                      borderRadius: BorderRadius.circular(4),
+                                                    ),
+                                                    child: Text(
+                                                      'Size: $sizeVal',
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Color(0xFF1e3a5f),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
                                             if ((m['remark']?.toString().trim().isNotEmpty ?? false))
                                               Padding(
-                                                padding: const EdgeInsets.only(bottom: 6),
+                                                padding: const EdgeInsets.only(top: 4, bottom: 4),
                                                 child: Text(
                                                   'Remark: ${m['remark']}',
                                                   style: TextStyle(
@@ -480,12 +526,12 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                                   ),
                                                 ),
                                               ),
+                                            const SizedBox(height: 6),
                                             TextField(
                                               controller: _rateCtrls[id],
                                               decoration: InputDecoration(
                                                 labelText: 'Rate for ${m['itemName']} *',
-                                                helperText:
-                                                    'Qty ${m['qty']}${m['unitCode'] != null ? ' ${m['unitCode']}' : ''}',
+                                                helperText: helperParts.join(' · '),
                                                 border: const OutlineInputBorder(),
                                               ),
                                               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -652,30 +698,23 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                     ],
                                   ),
                                   const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _deliveryCtrl,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Delivery Day(s) / Work Period',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                          keyboardType: TextInputType.number,
-                                        ),
+                                  _responsivePair(
+                                    TextField(
+                                      controller: _deliveryCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Delivery Day(s) / Work Period',
+                                        border: OutlineInputBorder(),
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _warrantyCtrl,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Warranty (months)',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                          keyboardType: TextInputType.number,
-                                        ),
+                                      keyboardType: TextInputType.number,
+                                    ),
+                                    TextField(
+                                      controller: _warrantyCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Warranty (months)',
+                                        border: OutlineInputBorder(),
                                       ),
-                                    ],
+                                      keyboardType: TextInputType.number,
+                                    ),
                                   ),
                                   const SizedBox(height: 10),
                                   TextField(

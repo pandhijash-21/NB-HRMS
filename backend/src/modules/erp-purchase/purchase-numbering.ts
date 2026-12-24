@@ -125,7 +125,7 @@ export function prNumberToPoNumber(prNumber: string): string {
 
 /**
  * Comparison Sheet ranking from final amounts.
- * Lowest distinct amount → L1, next → L2, next → L3 (top 3 tiers only).
+ * Lowest distinct amount → L1, next → L2, L3, L4, ... (all tiers from lowest to highest).
  * Ties within a tier → L2-A, L2-B (stable by createdAt then id).
  */
 export function computeComparisonRanks(
@@ -160,8 +160,7 @@ export function computeComparisonRanks(
     }
   }
 
-  const top = groups.slice(0, 3);
-  top.forEach((group, tierIdx) => {
+  groups.forEach((group, tierIdx) => {
     const base = `L${tierIdx + 1}`;
     if (group.items.length === 1) {
       ranks.set(group.items[0].id, base);

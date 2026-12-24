@@ -553,7 +553,7 @@ class ErpPurchaseQuotation {
   final int? deliveryDays;
   final int? warrantyMonths;
   final double? rating;
-  /// Auto CS rank from final amount (L1 / L2-A …). Null when outside top 3 tiers.
+  /// Auto CS rank from final amount (L1, L2, L3, L4… or L2-A for ties).
   final String? comparisonRank;
   final String status;
   final double totalAmount;

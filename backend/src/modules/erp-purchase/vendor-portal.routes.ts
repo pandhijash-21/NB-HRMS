@@ -26,6 +26,15 @@ vendorPortalPublicRouter.get('/:token', async (req: Request, res: Response) => {
   }
 });
 
+vendorPortalPublicRouter.post('/:token/access', async (req: Request, res: Response) => {
+  try {
+    const email = String((req.body ?? {}).email ?? '');
+    return res.json(ok(await vendorPortalService.accessWithEmail(p(req.params.token), email)));
+  } catch (e: unknown) {
+    return res.status(statusOf(e)).json(fail(e instanceof Error ? e.message : 'Failed'));
+  }
+});
+
 vendorPortalPublicRouter.post('/:token/otp/send', async (req: Request, res: Response) => {
   try {
     const email = String((req.body ?? {}).email ?? '');

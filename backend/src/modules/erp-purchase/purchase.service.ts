@@ -724,7 +724,10 @@ export const purchaseService = {
   },
 
   async updatePurchaseOrder(id: string, body: Record<string, unknown>) {
-    const existing = await prisma.erpPurchaseOrder.findUnique({ where: { id } });
+    const existing = await prisma.erpPurchaseOrder.findUnique({
+      where: { id },
+      include: { items: { orderBy: { sortOrder: 'asc' } } },
+    });
     if (!existing) throw new Error('Purchase order not found');
 
     const data: Prisma.ErpPurchaseOrderUpdateInput = {};
@@ -745,7 +748,33 @@ export const purchaseService = {
     if ('shippingAddress' in body) data.shippingAddress = str(body.shippingAddress);
     if ('billingAddress' in body) data.billingAddress = str(body.billingAddress);
 
-    await prisma.erpPurchaseOrder.update({ where: { id }, data });
+    await prisma.$transaction(async (tx) => {
+      if (Array.isArray(body.items) && body.items.length > 0) {
+        let subtotal = 0;
+        for (const rawItem of body.items) {
+          const it = (rawItem ?? {}) as Record<string, unknown>;
+          const itemId = str(it.id);
+          if (!itemId) continue;
+          const existingItem = existing.items.find((x) => x.id === itemId);
+          if (!existingItem) continue;
+          const qty = it.orderedQty !== undefined ? num(it.orderedQty) : Number(existingItem.orderedQty);
+          const rate = it.rate !== undefined ? num(it.rate) : Number(existingItem.rate ?? 0);
+          if (qty == null || qty <= 0) throw new Error('Ordered qty must be > 0');
+          if (rate == null || rate < 0) throw new Error('Rate cannot be negative');
+          const amount = Math.round(qty * rate * 100) / 100;
+          subtotal += amount;
+          await tx.erpPurchaseOrderItem.update({
+            where: { id: itemId },
+            data: { orderedQty: qty, rate, amount },
+          });
+        }
+        const cgst = Number(data.cgstRate ?? existing.cgstRate ?? 0);
+        const sgst = Number(data.sgstRate ?? existing.sgstRate ?? 0);
+        const tax = Math.round(((subtotal * (cgst + sgst)) / 100) * 100) / 100;
+        data.totalAmount = Math.round((subtotal + tax) * 100) / 100;
+      }
+      await tx.erpPurchaseOrder.update({ where: { id }, data });
+    });
     return this.getPurchaseOrder(id);
   },
 

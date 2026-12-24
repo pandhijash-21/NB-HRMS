@@ -110,13 +110,13 @@ async function loadInviteByToken(token: string) {
 
 async function requireSession(inviteId: string, sessionToken: string | null) {
   const token = str(sessionToken);
-  if (!token) throw httpError('Session required. Verify email OTP first.', 401);
+  if (!token) throw httpError('Session required. Enter your email first.', 401);
   const session = await prisma.erpPurchaseVendorSession.findUnique({ where: { token } });
   if (!session || session.inviteId !== inviteId) {
-    throw httpError('Invalid session. Please verify OTP again.', 401);
+    throw httpError('Invalid session. Please enter your email again.', 401);
   }
   if (session.expiresAt.getTime() < Date.now()) {
-    throw httpError('Session expired. Please verify OTP again.', 401);
+    throw httpError('Session expired. Please enter your email again.', 401);
   }
   return session;
 }
@@ -290,12 +290,87 @@ export const vendorPortalService = {
       lines: pr.lines.map((l) => ({
         id: l.id,
         itemName: l.itemName,
+        brand: str(l.brand),
         unitCode: l.unitCode,
-        size: l.size,
+        size: str(l.size) ?? str(l.sizeCode),
+        sizeCode: str(l.sizeCode),
         qty: Number(l.qty),
         // PR-creation remark + optional post-approval agency remark
         remark: combinedLineRemark(l.remark, l.vendorRemark),
       })),
+    };
+  },
+
+  /** Direct email access without OTP verification. */
+  async accessWithEmail(token: string, emailRaw: string) {
+    await assertPortalEnabled();
+    const invite = await loadInviteByToken(token);
+    const email = normalizeEmail(emailRaw);
+    if (!email || !email.includes('@')) throw httpError('Valid email is required');
+
+    const sessionToken = randomBytes(32).toString('hex');
+    await prisma.erpPurchaseVendorSession.create({
+      data: {
+        id: randomUUID(),
+        inviteId: invite.id,
+        email,
+        token: sessionToken,
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+      },
+    });
+
+    // Prefill from agency master if email matches
+    const contractor = await prisma.erpContractor.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' }, isActive: true },
+      include: {
+        locations: { orderBy: { sortOrder: 'asc' }, take: 1 },
+      },
+    });
+
+    const paymentTerms = await prisma.systemLookup.findMany({
+      where: { category: 'PAYMENT_TERMS', isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      select: { code: true, label: true },
+    });
+
+    return {
+      sessionToken,
+      email,
+      expiresInSeconds: Math.floor(SESSION_TTL_MS / 1000),
+      vendor: contractor
+        ? {
+            id: contractor.id,
+            name: contractor.name,
+            address: [
+              contractor.locations[0]?.address1,
+              contractor.locations[0]?.address2,
+              contractor.locations[0]?.cityCode,
+              contractor.locations[0]?.stateCode,
+            ]
+              .filter(Boolean)
+              .join(', '),
+            gstNo: contractor.locations[0]?.gstNo ?? null,
+            panNo: contractor.locations[0]?.panNo ?? null,
+            stateCode: contractor.locations[0]?.stateCode ?? null,
+            paymentTerms: contractor.paymentTerms ?? null,
+          }
+        : null,
+      paymentTermsOptions: paymentTerms,
+      lines: invite.purchaseRequest.lines.map((l) => ({
+        id: l.id,
+        materialId: l.materialId,
+        itemCode: l.itemCode,
+        brand: str(l.brand),
+        itemName: l.itemName,
+        unitCode: l.unitCode,
+        size: str(l.size) ?? str(l.sizeCode),
+        sizeCode: str(l.sizeCode),
+        qty: Number(l.qty),
+        // PR-creation remark + optional post-approval agency remark
+        remark: combinedLineRemark(l.remark, l.vendorRemark),
+      })),
+      prNumber: invite.purchaseRequest.prNumber,
+      projectName: invite.purchaseRequest.project?.name ?? null,
     };
   },
 

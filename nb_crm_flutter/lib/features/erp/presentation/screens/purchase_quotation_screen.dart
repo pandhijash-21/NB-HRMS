@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -77,6 +79,91 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
       ),
     );
     if (saved == true) await _load();
+  }
+
+  Future<void> _editLineRate(
+    ErpPurchaseQuotation quote,
+    ErpPurchaseQuotationLine targetLine,
+  ) async {
+    final rateCtrl = TextEditingController(
+      text: targetLine.rate == 0 ? '' : targetLine.rate.toString(),
+    );
+    final newRate = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Edit Rate · ${quote.vendorName}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              targetLine.itemName,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              [
+                if (targetLine.size != null && targetLine.size!.trim().isNotEmpty)
+                  'Size: ${targetLine.size}',
+                'Qty: ${targetLine.qty}${targetLine.unitCode != null ? ' ${targetLine.unitCode}' : ''}',
+              ].join(' · '),
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: rateCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Rate *',
+                border: OutlineInputBorder(),
+              ),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+              ],
+              onSubmitted: (v) {
+                final parsed = double.tryParse(v.trim());
+                if (parsed != null && parsed >= 0) {
+                  Navigator.pop(ctx, parsed);
+                }
+              },
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = double.tryParse(rateCtrl.text.trim());
+              if (parsed == null || parsed < 0) return;
+              Navigator.pop(ctx, parsed);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    rateCtrl.dispose();
+    if (newRate == null || !mounted) return;
+    try {
+      final updatedLines = quote.lines.map((l) {
+        final isTarget = (l.id != null && l.id == targetLine.id) ||
+            (l.purchaseRequestLineId != null &&
+                l.purchaseRequestLineId == targetLine.purchaseRequestLineId) ||
+            l.itemName == targetLine.itemName;
+        return (isTarget ? l.copyWith(rate: newRate) : l).toJson();
+      }).toList();
+      await context.read<PurchaseRepository>().updateQuotation(quote.id, {
+        'lines': updatedLines,
+      });
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   Future<void> _submit(ErpPurchaseQuotation q) async {
@@ -546,6 +633,8 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
                       sheet: _sheet!,
                       selecting: _selecting,
                       onSelect: hasSelected || _selecting ? null : _selectWinner,
+                      onEditQuotation: (q) => _addOrEditQuotation(existing: q),
+                      onEditLineRate: _editLineRate,
                       onPrintCs: _printCs,
                       onPrintPo: selected?.purchaseOrderId == null
                           ? null
@@ -995,7 +1084,8 @@ class _QuotationsTab extends StatelessWidget {
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (context, i) {
         final q = quotes[i];
-        final editable = q.status == 'DRAFT';
+        final isDraft = q.status == 'DRAFT';
+        final canDelete = q.status != 'SELECTED';
         final hasPo = q.purchaseOrderId != null;
         return Card(
           child: ListTile(
@@ -1021,19 +1111,19 @@ class _QuotationsTab extends StatelessWidget {
             trailing: Wrap(
               spacing: 4,
               children: [
-                if (editable) ...[
-                  IconButton(
-                    tooltip: 'Edit',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => onEdit(q),
-                  ),
+                IconButton(
+                  tooltip: 'Edit quotation & rates',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => onEdit(q),
+                ),
+                if (isDraft)
                   TextButton(onPressed: () => onSubmit(q), child: const Text('Submit')),
+                if (canDelete)
                   IconButton(
                     tooltip: 'Delete',
                     icon: const Icon(Icons.delete_outline, color: Colors.red),
                     onPressed: () => onDelete(q),
                   ),
-                ],
                 if (hasPo) ...[
                   IconButton(
                     tooltip: 'Edit TnC',
@@ -1065,6 +1155,8 @@ class _ComparisonTab extends StatelessWidget {
     required this.sheet,
     required this.selecting,
     required this.onSelect,
+    this.onEditQuotation,
+    this.onEditLineRate,
     this.onPrintCs,
     this.onPrintPo,
     this.onEditTerms,
@@ -1073,6 +1165,8 @@ class _ComparisonTab extends StatelessWidget {
   final ErpPurchaseComparisonSheet sheet;
   final bool selecting;
   final ValueChanged<ErpPurchaseQuotation>? onSelect;
+  final ValueChanged<ErpPurchaseQuotation>? onEditQuotation;
+  final void Function(ErpPurchaseQuotation quote, ErpPurchaseQuotationLine line)? onEditLineRate;
   final VoidCallback? onPrintCs;
   final VoidCallback? onPrintPo;
   final VoidCallback? onEditTerms;
@@ -1116,11 +1210,16 @@ class _ComparisonTab extends StatelessWidget {
     }
 
     final lineKeys = <String>[];
-    final lineMeta = <String, ({String name, String qty, String? remark})>{};
+    final lineMeta = <String, ({String name, String qty, String? size, String? remark})>{};
     final prRemarkById = {
       for (final l in sheet.purchaseRequest.lines)
         if (l.id != null && (l.displayRemark?.isNotEmpty ?? false))
           l.id!: l.displayRemark!,
+    };
+    final prSizeById = {
+      for (final l in sheet.purchaseRequest.lines)
+        if (l.id != null && ((l.size ?? l.sizeCode)?.trim().isNotEmpty ?? false))
+          l.id!: (l.size ?? l.sizeCode)!.trim(),
     };
     for (final q in quotes) {
       for (final l in q.lines) {
@@ -1130,32 +1229,108 @@ class _ComparisonTab extends StatelessWidget {
           final remark = l.purchaseRequestLineId != null
               ? prRemarkById[l.purchaseRequestLineId]
               : null;
+          final size = (l.size?.trim().isNotEmpty ?? false)
+              ? l.size!.trim()
+              : (l.purchaseRequestLineId != null ? prSizeById[l.purchaseRequestLineId] : null);
           lineMeta[key] = (
             name: l.itemName,
             qty: 'Qty ${l.qty}${l.unitCode != null ? ' ${l.unitCode}' : ''}',
+            size: size,
             remark: remark,
           );
         }
       }
     }
 
-    final colW = 200.0;
-    final itemW = 240.0;
+    int rankTierOf(String? rank) {
+      if (rank == null || rank.isEmpty) return 0;
+      final m = RegExp(r'^L(\d+)').firstMatch(rank);
+      return m != null ? (int.tryParse(m.group(1)!) ?? 0) : 0;
+    }
 
-    Widget moneyCell(String top, {String? bottom, bool bold = false}) {
+    var maxTier = 0;
+    for (final q in quotes) {
+      final t = rankTierOf(q.comparisonRank);
+      if (t > maxTier) maxTier = t;
+    }
+
+    String formatRankLabel(String? rank) {
+      if (rank == null || rank.isEmpty) return '—';
+      final t = rankTierOf(rank);
+      if (t == 1 && maxTier >= 2) return '$rank (Lowest)';
+      if (t == maxTier && maxTier >= 2) return '$rank (Highest)';
+      return rank;
+    }
+
+    Color rankColor(String? rank) {
+      final t = rankTierOf(rank);
+      if (t == 1) return const Color(0xFF15803D);
+      if (t == maxTier && maxTier >= 2) return const Color(0xFFC2410C);
+      return const Color(0xFF1E3A5F);
+    }
+
+    Widget rankBadge(String? rank) {
+      if (rank == null || rank.isEmpty) return const SizedBox.shrink();
+      final c = rankColor(rank);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: c.withValues(alpha: 0.35)),
+        ),
+        child: Text(
+          formatRankLabel(rank),
+          style: TextStyle(
+            color: c,
+            fontWeight: FontWeight.w800,
+            fontSize: 11,
+          ),
+        ),
+      );
+    }
+
+    const colW = 208.0;
+    const itemW = 240.0;
+
+    Widget moneyCell(
+      String top, {
+      String? bottom,
+      bool bold = false,
+      Color? topColor,
+      bool editable = false,
+    }) {
       return SizedBox(
         width: colW,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              top,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-                fontSize: bold ? 14 : 13,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (editable)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Icon(
+                      Icons.edit_outlined,
+                      size: 13,
+                      color: theme.colorScheme.primary.withValues(alpha: 0.75),
+                    ),
+                  ),
+                Flexible(
+                  child: Text(
+                    top,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                      fontSize: bold ? 14 : 13,
+                      color: topColor,
+                    ),
+                  ),
+                ),
+              ],
             ),
             if (bottom != null && bottom.isNotEmpty)
               Padding(
@@ -1209,9 +1384,9 @@ class _ComparisonTab extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             child: SingleChildScrollView(
               child: DataTable(
-                headingRowHeight: onSelect != null ? 148 : 108,
+                headingRowHeight: onSelect != null ? 164 : 124,
                 dataRowMinHeight: 56,
-                dataRowMaxHeight: 88,
+                dataRowMaxHeight: 96,
                 columnSpacing: 20,
                 horizontalMargin: 12,
                 headingRowColor: WidgetStatePropertyAll(
@@ -1222,7 +1397,7 @@ class _ComparisonTab extends StatelessWidget {
                     label: SizedBox(
                       width: itemW,
                       child: Text(
-                        'Item / Qty',
+                        'Item / Size / Qty',
                         style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -1235,16 +1410,35 @@ class _ComparisonTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              q.vendorName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    q.vendorName,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                  ),
+                                ),
+                                if (onEditQuotation != null)
+                                  IconButton(
+                                    tooltip: 'Edit quotation & rates',
+                                    icon: const Icon(Icons.edit_outlined, size: 17),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    onPressed: () => onEditQuotation!(q),
+                                  ),
+                              ],
                             ),
-                            const SizedBox(height: 6),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: _statusChip(q.status),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                _statusChip(q.status),
+                                rankBadge(q.comparisonRank),
+                              ],
                             ),
                             const SizedBox(height: 6),
                             Text(
@@ -1282,81 +1476,126 @@ class _ComparisonTab extends StatelessWidget {
                 ],
                 rows: [
                   for (final key in lineKeys)
-                    DataRow(
-                      cells: [
-                        DataCell(
-                          SizedBox(
-                            width: itemW,
-                            child: Builder(
-                              builder: (_) {
-                                final meta = lineMeta[key];
-                                if (meta == null) return Text(key);
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      meta.name,
-                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      meta.qty,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                    (() {
+                      final ratesForKey = <double>[];
+                      for (final q in quotes) {
+                        for (final l in q.lines) {
+                          final k = l.purchaseRequestLineId ??
+                              '${l.itemName}|${l.materialId ?? ''}';
+                          if (k == key && l.rate > 0) {
+                            ratesForKey.add(l.rate);
+                            break;
+                          }
+                        }
+                      }
+                      final minRate = ratesForKey.isEmpty
+                          ? null
+                          : ratesForKey.reduce(math.min);
+                      final maxRate = ratesForKey.isEmpty
+                          ? null
+                          : ratesForKey.reduce(math.max);
+                      final hasSpread =
+                          minRate != null && maxRate != null && minRate != maxRate;
+
+                      return DataRow(
+                        cells: [
+                          DataCell(
+                            SizedBox(
+                              width: itemW,
+                              child: Builder(
+                                builder: (_) {
+                                  final meta = lineMeta[key];
+                                  if (meta == null) return Text(key);
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        meta.name,
+                                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                                       ),
-                                    ),
-                                    if (meta.remark != null) ...[
                                       const SizedBox(height: 2),
                                       Text(
-                                        'Remark: ${meta.remark}',
+                                        [
+                                          if (meta.size != null && meta.size!.isNotEmpty)
+                                            'Size: ${meta.size}',
+                                          meta.qty,
+                                        ].join(' · '),
                                         style: TextStyle(
-                                          fontSize: 11,
-                                          fontStyle: FontStyle.italic,
-                                          color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                                          fontSize: 12,
+                                          color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                                         ),
                                       ),
+                                      if (meta.remark != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Remark: ${meta.remark}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontStyle: FontStyle.italic,
+                                            color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                                          ),
+                                        ),
+                                      ],
                                     ],
-                                  ],
-                                );
-                              },
+                                  );
+                                },
+                              ),
                             ),
                           ),
-                        ),
-                        for (final q in quotes)
-                          DataCell(() {
-                            ErpPurchaseQuotationLine? line;
-                            for (final l in q.lines) {
-                              final k = l.purchaseRequestLineId ??
-                                  '${l.itemName}|${l.materialId ?? ''}';
-                              if (k == key) {
-                                line = l;
-                                break;
+                          for (final q in quotes)
+                            DataCell(() {
+                              ErpPurchaseQuotationLine? line;
+                              for (final l in q.lines) {
+                                final k = l.purchaseRequestLineId ??
+                                    '${l.itemName}|${l.materialId ?? ''}';
+                                if (k == key) {
+                                  line = l;
+                                  break;
+                                }
                               }
-                            }
-                            if (line == null) {
-                              return SizedBox(
-                                width: colW,
-                                child: const Text('—', textAlign: TextAlign.right),
+                              if (line == null) {
+                                return const SizedBox(
+                                  width: colW,
+                                  child: Text('—', textAlign: TextAlign.right),
+                                );
+                              }
+                              Color? rateColor;
+                              if (hasSpread && line.rate > 0) {
+                                if (line.rate == minRate) {
+                                  rateColor = const Color(0xFF15803D);
+                                } else if (line.rate == maxRate) {
+                                  rateColor = const Color(0xFFC2410C);
+                                }
+                              }
+                              final cell = moneyCell(
+                                money.format(line.rate),
+                                bottom: 'Amt ${money.format(line.amount)}',
+                                topColor: rateColor,
+                                editable: onEditLineRate != null,
                               );
-                            }
-                            return moneyCell(
-                              money.format(line.rate),
-                              bottom: 'Amt ${money.format(line.amount)}',
-                            );
-                          }()),
-                      ],
-                    ),
+                              if (onEditLineRate == null) return cell;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: () => onEditLineRate!(q, line!),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  child: cell,
+                                ),
+                              );
+                            }()),
+                        ],
+                      );
+                    })(),
                   DataRow(
                     color: WidgetStatePropertyAll(
                       theme.colorScheme.primaryContainer.withValues(alpha: 0.18),
                     ),
                     cells: [
-                      DataCell(
+                      const DataCell(
                         SizedBox(
                           width: itemW,
-                          child: const Text('Subtotal', style: TextStyle(fontWeight: FontWeight.w700)),
+                          child: Text('Subtotal', style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ),
                       for (final q in quotes)
@@ -1365,7 +1604,7 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('GST'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('GST'))),
                       for (final q in quotes)
                         DataCell(() {
                           if (q.gstMode != 'EXCLUSIVE') {
@@ -1387,7 +1626,7 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Freight'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Freight'))),
                       for (final q in quotes)
                         DataCell(
                           q.freightMode == 'EXCLUSIVE'
@@ -1404,10 +1643,10 @@ class _ComparisonTab extends StatelessWidget {
                       theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
                     ),
                     cells: [
-                      DataCell(
+                      const DataCell(
                         SizedBox(
                           width: itemW,
-                          child: const Text(
+                          child: Text(
                             'Final amount',
                             style: TextStyle(fontWeight: FontWeight.w800),
                           ),
@@ -1419,7 +1658,7 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Payment terms'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Payment terms'))),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1431,10 +1670,10 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(
+                      const DataCell(
                         SizedBox(
                           width: itemW,
-                          child: const Text('Delivery Day(s) / Work Period'),
+                          child: Text('Delivery Day(s) / Work Period'),
                         ),
                       ),
                       for (final q in quotes)
@@ -1451,7 +1690,7 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Warranty (months)'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Warranty (months)'))),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1466,7 +1705,7 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('Vendor remarks'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Vendor remarks'))),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1483,17 +1722,24 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      DataCell(SizedBox(width: itemW, child: const Text('CS Rank'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('CS Rank'))),
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
                             width: colW,
-                            child: Text(
-                              (q.comparisonRank != null && q.comparisonRank!.isNotEmpty)
-                                  ? q.comparisonRank!
-                                  : '—',
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                formatRankLabel(q.comparisonRank),
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: (q.comparisonRank != null &&
+                                          q.comparisonRank!.isNotEmpty)
+                                      ? rankColor(q.comparisonRank)
+                                      : null,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1798,7 +2044,7 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
     return AlertDialog(
       title: Text(widget.existing == null ? 'Add quotation' : 'Edit quotation'),
       content: SizedBox(
-        width: 680,
+        width: math.min(680.0, MediaQuery.of(context).size.width - 32),
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
@@ -1886,8 +2132,12 @@ class _QuotationEditorDialogState extends State<_QuotationEditorDialog> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            'Qty ${_lines[i].qty}${_lines[i].unitCode != null ? ' ${_lines[i].unitCode}' : ''}'
-                            '${_lines[i].brand != null ? ' · ${_lines[i].brand}' : ''}',
+                            [
+                              if (_lines[i].size != null && _lines[i].size!.trim().isNotEmpty)
+                                'Size: ${_lines[i].size}',
+                              'Qty ${_lines[i].qty}${_lines[i].unitCode != null ? ' ${_lines[i].unitCode}' : ''}',
+                              if (_lines[i].brand != null) _lines[i].brand!,
+                            ].join(' · '),
                             style: const TextStyle(fontSize: 12),
                           ),
                           Builder(builder: (_) {

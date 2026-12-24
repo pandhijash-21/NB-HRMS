@@ -392,7 +392,12 @@ purchaseRouter.get(
   purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
-      const { buffer, fileName } = await purchaseService.exportComparisonSheet(p(req.params.id));
+      const companyName =
+        typeof req.query.companyName === 'string' ? req.query.companyName : undefined;
+      const { buffer, fileName } = await purchaseService.exportComparisonSheet(
+        p(req.params.id),
+        companyName,
+      );
       res.setHeader(
         'Content-Type',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -411,7 +416,12 @@ purchaseRouter.get(
   purchaseFeature('PURCHASE_QUOTATION', 'READ'),
   async (req: Request, res: Response) => {
     try {
-      const { buffer, fileName } = await purchaseService.exportComparisonSheetPdf(p(req.params.id));
+      const companyName =
+        typeof req.query.companyName === 'string' ? req.query.companyName : undefined;
+      const { buffer, fileName } = await purchaseService.exportComparisonSheetPdf(
+        p(req.params.id),
+        companyName,
+      );
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
       return res.send(buffer);

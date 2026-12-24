@@ -365,10 +365,17 @@ class PurchaseRepository {
     return _dio.deleteEnvelope('erp/purchase/quotations/$id', parse: (_) => true);
   }
 
-  Future<Uint8List> exportComparisonExcel(String purchaseRequestId) async {
+  Future<Uint8List> exportComparisonExcel(
+    String purchaseRequestId, {
+    String? companyName,
+  }) async {
     try {
       final response = await _dio.dio.get<List<int>>(
         'erp/purchase/requests/$purchaseRequestId/comparison/export.xlsx',
+        queryParameters: {
+          if (companyName != null && companyName.trim().isNotEmpty)
+            'companyName': companyName.trim(),
+        },
         options: Options(responseType: ResponseType.bytes),
       );
       return Uint8List.fromList(response.data ?? const []);
@@ -377,10 +384,17 @@ class PurchaseRepository {
     }
   }
 
-  Future<Uint8List> exportComparisonPdf(String purchaseRequestId) async {
+  Future<Uint8List> exportComparisonPdf(
+    String purchaseRequestId, {
+    String? companyName,
+  }) async {
     try {
       final response = await _dio.dio.get<List<int>>(
         'erp/purchase/requests/$purchaseRequestId/comparison/export.pdf',
+        queryParameters: {
+          if (companyName != null && companyName.trim().isNotEmpty)
+            'companyName': companyName.trim(),
+        },
         options: Options(responseType: ResponseType.bytes),
       );
       return Uint8List.fromList(response.data ?? const []);

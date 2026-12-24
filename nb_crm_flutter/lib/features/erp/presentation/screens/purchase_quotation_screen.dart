@@ -31,6 +31,7 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
   bool _loading = true;
   String? _error;
   bool _selecting = false;
+  String _exportCompanyName = 'NB Developer LLP';
 
   @override
   void initState() {
@@ -265,11 +266,56 @@ class _PurchaseQuotationScreenState extends State<PurchaseQuotationScreen>
       ),
     );
     if (format == null || !mounted) return;
+
+    final companyCtrl = TextEditingController(text: _exportCompanyName);
+    final chosenCompany = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Company Name for Export'),
+        content: TextField(
+          controller: companyCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Company Name *',
+            hintText: 'Enter company name shown on header',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) {
+            final name = v.trim();
+            if (name.isNotEmpty) Navigator.pop(ctx, name);
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = companyCtrl.text.trim();
+              if (name.isEmpty) return;
+              Navigator.pop(ctx, name);
+            },
+            child: Text(format == 'pdf' ? 'Export PDF' : 'Export Excel'),
+          ),
+        ],
+      ),
+    );
+    companyCtrl.dispose();
+    if (chosenCompany == null || !mounted) return;
+    _exportCompanyName = chosenCompany;
+
     try {
       final repo = context.read<PurchaseRepository>();
       final bytes = format == 'pdf'
-          ? await repo.exportComparisonPdf(widget.purchaseRequestId)
-          : await repo.exportComparisonExcel(widget.purchaseRequestId);
+          ? await repo.exportComparisonPdf(
+              widget.purchaseRequestId,
+              companyName: chosenCompany,
+            )
+          : await repo.exportComparisonExcel(
+              widget.purchaseRequestId,
+              companyName: chosenCompany,
+            );
       final prNo = _sheet?.purchaseRequest.prNumber ?? 'PR';
       final safe = prNo.replaceAll(RegExp(r'[^\w.-]+'), '_');
       await downloadBytes(
@@ -1210,7 +1256,14 @@ class _ComparisonTab extends StatelessWidget {
     }
 
     final lineKeys = <String>[];
-    final lineMeta = <String, ({String name, String qty, String? size, String? remark})>{};
+    final lineMeta = <String, ({
+      String name,
+      String make,
+      String uom,
+      String qty,
+      String? size,
+      String? remark,
+    })>{};
     final prRemarkById = {
       for (final l in sheet.purchaseRequest.lines)
         if (l.id != null && (l.displayRemark?.isNotEmpty ?? false))
@@ -1221,20 +1274,38 @@ class _ComparisonTab extends StatelessWidget {
         if (l.id != null && ((l.size ?? l.sizeCode)?.trim().isNotEmpty ?? false))
           l.id!: (l.size ?? l.sizeCode)!.trim(),
     };
+    final prMakeById = {
+      for (final l in sheet.purchaseRequest.lines)
+        if (l.id != null && (l.brand?.trim().isNotEmpty ?? false))
+          l.id!: l.brand!.trim(),
+    };
+    final prUomById = {
+      for (final l in sheet.purchaseRequest.lines)
+        if (l.id != null && (l.unitCode?.trim().isNotEmpty ?? false))
+          l.id!: l.unitCode!.trim(),
+    };
+    String fmtQty(double q) => q == q.truncateToDouble() ? q.toInt().toString() : q.toString();
     for (final q in quotes) {
       for (final l in q.lines) {
         final key = l.purchaseRequestLineId ?? '${l.itemName}|${l.materialId ?? ''}';
         if (!lineKeys.contains(key)) {
           lineKeys.add(key);
-          final remark = l.purchaseRequestLineId != null
-              ? prRemarkById[l.purchaseRequestLineId]
-              : null;
+          final prId = l.purchaseRequestLineId;
+          final remark = prId != null ? prRemarkById[prId] : null;
           final size = (l.size?.trim().isNotEmpty ?? false)
               ? l.size!.trim()
-              : (l.purchaseRequestLineId != null ? prSizeById[l.purchaseRequestLineId] : null);
+              : (prId != null ? prSizeById[prId] : null);
+          final make = (l.brand?.trim().isNotEmpty ?? false)
+              ? l.brand!.trim()
+              : (prId != null ? prMakeById[prId] : null);
+          final uom = (l.unitCode?.trim().isNotEmpty ?? false)
+              ? l.unitCode!.trim()
+              : (prId != null ? prUomById[prId] : null);
           lineMeta[key] = (
             name: l.itemName,
-            qty: 'Qty ${l.qty}${l.unitCode != null ? ' ${l.unitCode}' : ''}',
+            make: make ?? '—',
+            uom: uom ?? '—',
+            qty: fmtQty(l.qty),
             size: size,
             remark: remark,
           );
@@ -1291,7 +1362,10 @@ class _ComparisonTab extends StatelessWidget {
     }
 
     const colW = 208.0;
-    const itemW = 240.0;
+    const itemW = 200.0;
+    const makeW = 100.0;
+    const uomW = 64.0;
+    const qtyW = 68.0;
 
     Widget moneyCell(
       String top, {
@@ -1349,6 +1423,19 @@ class _ComparisonTab extends StatelessWidget {
       );
     }
 
+    const navyColor = Color(0xFF212F3D);
+    const goldColor = Color(0xFFC5A059);
+    const softBandColor = Color(0xFFF8F1E3);
+    const finalGreenColor = Color(0xFFE8F5E9);
+
+    final pr = sheet.purchaseRequest;
+    final prMeta = [
+      'PR No.: ${pr.prNumber}',
+      'Status: ${pr.status}',
+      if (pr.projectName != null && pr.projectName!.trim().isNotEmpty)
+        'Project: ${pr.projectName}',
+    ].join('   |   ');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1361,7 +1448,7 @@ class _ComparisonTab extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: onPrintCs,
                 icon: const Icon(Icons.print_outlined, size: 18),
-                label: const Text('Print CS'),
+                label: const Text('Print / Export CS'),
               ),
               if (onPrintPo != null)
                 FilledButton.icon(
@@ -1378,27 +1465,101 @@ class _ComparisonTab extends StatelessWidget {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: navyColor,
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                child: const Text(
+                  'COMPARISON SHEET',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              Container(
+                color: goldColor,
+                padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
+                child: Text(
+                  prMeta,
+                  style: const TextStyle(
+                    color: Color(0xFF1E293B),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             scrollDirection: Axis.horizontal,
             child: SingleChildScrollView(
               child: DataTable(
-                headingRowHeight: onSelect != null ? 164 : 124,
-                dataRowMinHeight: 56,
+                headingRowHeight: onSelect != null ? 176 : 136,
+                dataRowMinHeight: 52,
                 dataRowMaxHeight: 96,
-                columnSpacing: 20,
+                columnSpacing: 16,
                 horizontalMargin: 12,
-                headingRowColor: WidgetStatePropertyAll(
-                  theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                ),
+                border: TableBorder.all(color: const Color(0xFFE0E0E0)),
+                headingRowColor: const WidgetStatePropertyAll(navyColor),
                 columns: [
-                  DataColumn(
+                  const DataColumn(
                     label: SizedBox(
                       width: itemW,
                       child: Text(
-                        'Item / Size / Qty',
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                        'Item',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const DataColumn(
+                    label: SizedBox(
+                      width: makeW,
+                      child: Text(
+                        'Make',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const DataColumn(
+                    label: SizedBox(
+                      width: uomW,
+                      child: Text(
+                        'UOM',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const DataColumn(
+                    numeric: true,
+                    label: SizedBox(
+                      width: qtyW,
+                      child: Text(
+                        'Qty',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),
@@ -1414,21 +1575,49 @@ class _ComparisonTab extends StatelessWidget {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    q.vendorName,
+                                    [
+                                      q.vendorName,
+                                      if (q.contactPerson != null &&
+                                          q.contactPerson!.trim().isNotEmpty &&
+                                          !q.vendorName
+                                              .toLowerCase()
+                                              .contains(q.contactPerson!.toLowerCase()))
+                                        q.contactPerson!,
+                                      if (q.contactNumber != null &&
+                                          q.contactNumber!.trim().isNotEmpty)
+                                        q.contactNumber!,
+                                    ].join(' - '),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                                 if (onEditQuotation != null)
                                   IconButton(
                                     tooltip: 'Edit quotation & rates',
-                                    icon: const Icon(Icons.edit_outlined, size: 17),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 17,
+                                      color: Colors.white,
+                                    ),
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                                     onPressed: () => onEditQuotation!(q),
                                   ),
                               ],
+                            ),
+                            Text(
+                              '(${q.quotationNo})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.white70,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Wrap(
@@ -1436,35 +1625,52 @@ class _ComparisonTab extends StatelessWidget {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                _statusChip(q.status),
-                                rankBadge(q.comparisonRank),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: _statusChip(q.status),
+                                ),
+                                if (q.comparisonRank != null &&
+                                    q.comparisonRank!.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: rankBadge(q.comparisonRank),
+                                  ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 4),
                             Text(
                               money.format(q.displayFinal),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                                color: Color(0xFF1E3A5F),
+                                fontSize: 13.5,
+                                color: goldColor,
                               ),
                             ),
                             if (onSelect != null &&
                                 (q.status == 'DRAFT' || q.status == 'SUBMITTED')) ...[
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 6),
                               SizedBox(
                                 width: double.infinity,
                                 child: FilledButton(
                                   onPressed: selecting ? null : () => onSelect!(q),
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xFF1E3A5F),
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                    minimumSize: const Size(0, 34),
+                                    backgroundColor: goldColor,
+                                    foregroundColor: const Color(0xFF1E293B),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                    minimumSize: const Size(0, 30),
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   child: Text(
                                     selecting ? 'Selecting…' : 'Select as winner',
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                                   ),
                                 ),
                               ),
@@ -1514,18 +1720,16 @@ class _ComparisonTab extends StatelessWidget {
                                         meta.name,
                                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        [
-                                          if (meta.size != null && meta.size!.isNotEmpty)
-                                            'Size: ${meta.size}',
-                                          meta.qty,
-                                        ].join(' · '),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                                      if (meta.size != null && meta.size!.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Size: ${meta.size}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                       if (meta.remark != null) ...[
                                         const SizedBox(height: 2),
                                         Text(
@@ -1540,6 +1744,34 @@ class _ComparisonTab extends StatelessWidget {
                                     ],
                                   );
                                 },
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            SizedBox(
+                              width: makeW,
+                              child: Text(
+                                lineMeta[key]?.make ?? '—',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            SizedBox(
+                              width: uomW,
+                              child: Text(
+                                lineMeta[key]?.uom ?? '—',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            SizedBox(
+                              width: qtyW,
+                              child: Text(
+                                lineMeta[key]?.qty ?? '—',
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
                               ),
                             ),
                           ),
@@ -1588,9 +1820,7 @@ class _ComparisonTab extends StatelessWidget {
                       );
                     })(),
                   DataRow(
-                    color: WidgetStatePropertyAll(
-                      theme.colorScheme.primaryContainer.withValues(alpha: 0.18),
-                    ),
+                    color: const WidgetStatePropertyAll(softBandColor),
                     cells: [
                       const DataCell(
                         SizedBox(
@@ -1598,13 +1828,20 @@ class _ComparisonTab extends StatelessWidget {
                           child: Text('Subtotal', style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(moneyCell(money.format(q.totalAmount), bold: true)),
                     ],
                   ),
                   DataRow(
+                    color: const WidgetStatePropertyAll(softBandColor),
                     cells: [
-                      const DataCell(SizedBox(width: itemW, child: Text('GST'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('GST', style: TextStyle(fontWeight: FontWeight.w700)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(() {
                           if (q.gstMode != 'EXCLUSIVE') {
@@ -1625,8 +1862,12 @@ class _ComparisonTab extends StatelessWidget {
                     ],
                   ),
                   DataRow(
+                    color: const WidgetStatePropertyAll(softBandColor),
                     cells: [
-                      const DataCell(SizedBox(width: itemW, child: Text('Freight'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Freight', style: TextStyle(fontWeight: FontWeight.w700)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(
                           q.freightMode == 'EXCLUSIVE'
@@ -1639,9 +1880,7 @@ class _ComparisonTab extends StatelessWidget {
                     ],
                   ),
                   DataRow(
-                    color: WidgetStatePropertyAll(
-                      theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
-                    ),
+                    color: const WidgetStatePropertyAll(finalGreenColor),
                     cells: [
                       const DataCell(
                         SizedBox(
@@ -1652,13 +1891,86 @@ class _ComparisonTab extends StatelessWidget {
                           ),
                         ),
                       ),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(moneyCell(money.format(q.displayFinal), bold: true)),
                     ],
                   ),
                   DataRow(
                     cells: [
-                      const DataCell(SizedBox(width: itemW, child: Text('Payment terms'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Email', style: TextStyle(fontWeight: FontWeight.w600)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(q.contactEmail ?? '—', textAlign: TextAlign.right),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      const DataCell(SizedBox(width: itemW, child: Text('Address', style: TextStyle(fontWeight: FontWeight.w600)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(
+                              (q.resolvedAddress ?? q.address ?? '').trim().isNotEmpty
+                                  ? (q.resolvedAddress ?? q.address)!
+                                  : '—',
+                              textAlign: TextAlign.right,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      const DataCell(SizedBox(width: itemW, child: Text('GST No.', style: TextStyle(fontWeight: FontWeight.w600)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(q.gstNo ?? '—', textAlign: TextAlign.right),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      const DataCell(SizedBox(width: itemW, child: Text('PAN', style: TextStyle(fontWeight: FontWeight.w600)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(q.panNo ?? '—', textAlign: TextAlign.right),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    cells: [
+                      const DataCell(SizedBox(width: itemW, child: Text('Payment terms', style: TextStyle(fontWeight: FontWeight.w600)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1676,6 +1988,9 @@ class _ComparisonTab extends StatelessWidget {
                           child: Text('Delivery Day(s) / Work Period'),
                         ),
                       ),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1691,6 +2006,9 @@ class _ComparisonTab extends StatelessWidget {
                   DataRow(
                     cells: [
                       const DataCell(SizedBox(width: itemW, child: Text('Warranty (months)'))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1706,6 +2024,9 @@ class _ComparisonTab extends StatelessWidget {
                   DataRow(
                     cells: [
                       const DataCell(SizedBox(width: itemW, child: Text('Vendor remarks'))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(
                           SizedBox(
@@ -1722,7 +2043,26 @@ class _ComparisonTab extends StatelessWidget {
                   ),
                   DataRow(
                     cells: [
-                      const DataCell(SizedBox(width: itemW, child: Text('CS Rank'))),
+                      const DataCell(SizedBox(width: itemW, child: Text('Status', style: TextStyle(fontWeight: FontWeight.w600)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
+                      for (final q in quotes)
+                        DataCell(
+                          SizedBox(
+                            width: colW,
+                            child: Text(q.status, textAlign: TextAlign.right),
+                          ),
+                        ),
+                    ],
+                  ),
+                  DataRow(
+                    color: const WidgetStatePropertyAll(softBandColor),
+                    cells: [
+                      const DataCell(SizedBox(width: itemW, child: Text('CS Rank', style: TextStyle(fontWeight: FontWeight.w800)))),
+                      DataCell.empty,
+                      DataCell.empty,
+                      DataCell.empty,
                       for (final q in quotes)
                         DataCell(
                           SizedBox(

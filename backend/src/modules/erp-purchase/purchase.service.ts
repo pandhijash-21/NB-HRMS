@@ -778,14 +778,19 @@ export const purchaseService = {
     return this.getPurchaseOrder(id);
   },
 
-  async buildCsExportInput(purchaseRequestId: string) {
+  async buildCsExportInput(purchaseRequestId: string, companyName?: string) {
     const sheet = await quotationService.getComparisonSheet(purchaseRequestId);
+    const customCompany = str(companyName);
     return {
+      companyName: customCompany ?? 'NB Developer LLP',
       purchaseRequest: {
         prNumber: sheet.purchaseRequest.prNumber,
         status: sheet.purchaseRequest.status,
         projectName: sheet.purchaseRequest.projectName,
-        lines: sheet.purchaseRequest.lines,
+        lines: sheet.purchaseRequest.lines.map((l) => ({
+          ...l,
+          size: str(l.size) ?? str(l.sizeCode),
+        })),
       },
       quotations: sheet.quotations.map((q) => {
         const qx = q as typeof q & {
@@ -832,18 +837,20 @@ export const purchaseService = {
             rate: Number(l.rate),
             amount: Number(l.amount),
             unitCode: l.unitCode,
+            brand: l.brand ?? null,
+            size: l.size ?? null,
           })),
         };
       }),
     };
   },
 
-  async exportComparisonSheet(purchaseRequestId: string) {
-    return buildComparisonSheetXlsx(await this.buildCsExportInput(purchaseRequestId));
+  async exportComparisonSheet(purchaseRequestId: string, companyName?: string) {
+    return buildComparisonSheetXlsx(await this.buildCsExportInput(purchaseRequestId, companyName));
   },
 
-  async exportComparisonSheetPdf(purchaseRequestId: string) {
-    return buildComparisonSheetPdf(await this.buildCsExportInput(purchaseRequestId));
+  async exportComparisonSheetPdf(purchaseRequestId: string, companyName?: string) {
+    return buildComparisonSheetPdf(await this.buildCsExportInput(purchaseRequestId, companyName));
   },
 
   async buildPoExportInput(id: string): Promise<PoExportInput> {

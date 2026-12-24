@@ -525,6 +525,10 @@ class ErpPurchaseQuotation {
     this.selectedByName,
     this.purchaseOrderId,
     this.purchaseOrderNo,
+    this.contactPerson,
+    this.contactNumber,
+    this.contactEmail,
+    this.resolvedAddress,
     this.lines = const [],
   });
 
@@ -562,6 +566,10 @@ class ErpPurchaseQuotation {
   final String? selectedByName;
   final String? purchaseOrderId;
   final String? purchaseOrderNo;
+  final String? contactPerson;
+  final String? contactNumber;
+  final String? contactEmail;
+  final String? resolvedAddress;
   final List<ErpPurchaseQuotationLine> lines;
 
   double get displayFinal => finalAmount > 0 ? finalAmount : totalAmount;
@@ -610,6 +618,10 @@ class ErpPurchaseQuotation {
       selectedByName: selectedBy is Map ? selectedBy['name']?.toString() : null,
       purchaseOrderId: po is Map ? po['id']?.toString() : null,
       purchaseOrderNo: po is Map ? po['poNumber']?.toString() : null,
+      contactPerson: json['contactPerson']?.toString(),
+      contactNumber: json['contactNumber']?.toString(),
+      contactEmail: json['contactEmail']?.toString(),
+      resolvedAddress: json['resolvedAddress']?.toString(),
       lines: json['lines'] is List
           ? (json['lines'] as List)
               .map((e) => ErpPurchaseQuotationLine.fromJson(Map<String, dynamic>.from(e as Map)))

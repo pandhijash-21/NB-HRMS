@@ -215,6 +215,7 @@ export const contractorService = {
       where: includeInactive ? undefined : { isActive: true },
       orderBy: { name: 'asc' },
       include: {
+        locations: { orderBy: { sortOrder: 'asc' } },
         _count: { select: { locations: true, contacts: true, documents: true } },
       },
     });

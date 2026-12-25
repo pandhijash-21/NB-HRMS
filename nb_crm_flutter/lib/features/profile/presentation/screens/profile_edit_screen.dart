@@ -10,6 +10,7 @@ import '../../../../core/utils/calendar_date.dart';
 import '../../../../core/utils/platform_file_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/mobile_input_formatter.dart';
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../../../core/widgets/zoomable_photo.dart';
 import '../../../../core/utils/name_utils.dart';
 import '../../../admin/presentation/admin_notifier.dart';
@@ -4978,13 +4979,14 @@ class _MediaUploadBox extends StatelessWidget {
     final has = url != null && url!.isNotEmpty;
     final isUploading = uploading;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return KbTap(
+      enabled: !isUploading,
       onTap: isUploading
           ? null
           : has
               ? () => showZoomablePhotoOverlay(context, url: url!, label: label)
               : onTap,
+      borderRadius: BorderRadius.circular(10),
       child: Material(
         color: Theme.of(context).brightness == Brightness.dark
             ? Theme.of(context).colorScheme.surfaceContainerHighest
@@ -5013,8 +5015,9 @@ class _MediaUploadBox extends StatelessWidget {
                     Positioned(
                       right: 6,
                       bottom: 6,
-                      child: GestureDetector(
+                      child: KbTap(
                         onTap: onTap,
+                        borderRadius: BorderRadius.circular(6),
                         child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,

@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nb_crm_flutter/core/keyboard/kb_tap.dart';
 import 'package:nb_crm_flutter/core/realtime/app_event_bus.dart';
 import 'package:nb_crm_flutter/core/utils/open_url.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
@@ -1438,8 +1439,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
           child: Row(
             children: [
               Expanded(
-                child: GestureDetector(
+                child: KbTap(
                   onTap: () => setState(() => _mobileTab = 0),
+                  borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
@@ -1459,8 +1461,9 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 ),
               ),
               Expanded(
-                child: GestureDetector(
+                child: KbTap(
                   onTap: () => setState(() => _mobileTab = 1),
+                  borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../../../core/network/api_envelope.dart';
 import '../../../auth/presentation/auth_providers.dart';
 
@@ -405,7 +406,7 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
                             width: 60,
                             height: 60,
                             alignment: Alignment.topCenter,
-                            child: GestureDetector(
+                            child: KbTap(
                               onTap: () => _onLocationSelected(loc['id'], loc['latitude'], loc['longitude'], index),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 300),

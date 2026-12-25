@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../data/collab_socket.dart';
 
 enum FlutterBoardTool { pen, highlighter, eraser, rectangle, circle, line, text, note }
@@ -501,8 +502,9 @@ class _MeetCollaborationBoardState extends State<MeetCollaborationBoard> {
                                     ),
                                   ),
                                   const Spacer(),
-                                  GestureDetector(
+                                  KbTap(
                                     onTap: () => setState(() => _textInputPos = null),
+                                    borderRadius: BorderRadius.circular(8),
                                     child: const Icon(Icons.close, size: 14, color: Colors.white60),
                                   ),
                                 ],
@@ -592,8 +594,9 @@ class _MeetCollaborationBoardState extends State<MeetCollaborationBoard> {
                               children: [
                                 // Palette Colors
                                 for (final c in _palette)
-                                  GestureDetector(
+                                  KbTap(
                                     onTap: () => setState(() => _selectedColor = c),
+                                    customBorder: const CircleBorder(),
                                     child: Container(
                                       margin: const EdgeInsets.symmetric(horizontal: 3),
                                       width: 20,
@@ -619,8 +622,9 @@ class _MeetCollaborationBoardState extends State<MeetCollaborationBoard> {
                                 ),
                                 // Stroke sizes
                                 for (final s in _strokeSizes)
-                                  GestureDetector(
+                                  KbTap(
                                     onTap: () => setState(() => _selectedSize = s['size'] as double),
+                                    borderRadius: BorderRadius.circular(6),
                                     child: Container(
                                       margin: const EdgeInsets.symmetric(horizontal: 2),
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

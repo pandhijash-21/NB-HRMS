@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../../../core/network/app_config.dart';
 import '../../../../core/utils/open_url.dart';
 import '../../domain/crm_models.dart';
@@ -634,8 +635,9 @@ class _CrmAudioPlayerDialogState extends ConsumerState<CrmAudioPlayerDialog>
                   const SizedBox(width: 14),
 
                   // Main Play/Pause Button
-                  GestureDetector(
+                  KbTap(
                     onTap: _togglePlayPause,
+                    customBorder: const CircleBorder(),
                     child: Container(
                       width: 58,
                       height: 58,

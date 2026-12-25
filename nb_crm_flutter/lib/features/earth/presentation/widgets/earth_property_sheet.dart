@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/keyboard/kb_tap.dart';
 import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -428,8 +429,10 @@ class _EarthPropertySheetState extends State<_EarthPropertySheet> {
   }
 
   Widget _imageBlock(bool viewOnly) {
-    return GestureDetector(
+    return KbTap(
       onTap: viewOnly || !widget.canWrite ? null : _pickImage,
+      enabled: !(viewOnly || !widget.canWrite),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
         height: 150,
         decoration: BoxDecoration(

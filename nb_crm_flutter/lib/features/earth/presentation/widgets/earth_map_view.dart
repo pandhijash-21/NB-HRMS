@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../domain/earth_kinds.dart';
 import '../../domain/earth_models.dart';
 import 'earth_format.dart';
@@ -115,7 +116,7 @@ class _EarthMapViewState extends State<EarthMapView> {
             width: 52,
             height: 64,
             alignment: Alignment.topCenter,
-            child: GestureDetector(
+            child: KbTap(
               onTap: () => widget.onTapProperty(p),
               child: EarthPropertyPin(
                 kind: p.kind,

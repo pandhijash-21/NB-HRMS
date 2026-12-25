@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,6 +27,7 @@ import 'core/theme/icon_font_bootstrap.dart';
 import 'core/theme/material_icon_keep_alive.dart';
 import 'core/theme/theme_cubit.dart';
 import 'core/tracking/app_activity_tracker.dart';
+import 'core/keyboard/keyboard_nav_host.dart';
 import 'core/widgets/app_version_gate.dart';
 import 'core/widgets/maintenance_gate.dart';
 import 'core/widgets/splash_video_audio.dart';
@@ -179,6 +181,22 @@ class NbCrmApp extends StatelessWidget {
           darkTheme: AppTheme.dark(),
           themeMode: themeMode,
           scrollBehavior: AppScrollBehavior(),
+          shortcuts: <ShortcutActivator, Intent>{
+            ...WidgetsApp.defaultShortcuts,
+            // Web defaults map arrows to scrolling; use them for focus/list travel.
+            const SingleActivator(LogicalKeyboardKey.arrowUp):
+                const DirectionalFocusIntent(TraversalDirection.up),
+            const SingleActivator(LogicalKeyboardKey.arrowDown):
+                const DirectionalFocusIntent(TraversalDirection.down),
+            const SingleActivator(LogicalKeyboardKey.arrowLeft):
+                const DirectionalFocusIntent(TraversalDirection.left),
+            const SingleActivator(LogicalKeyboardKey.arrowRight):
+                const DirectionalFocusIntent(TraversalDirection.right),
+            const SingleActivator(LogicalKeyboardKey.arrowUp, control: true):
+                const ScrollIntent(direction: AxisDirection.up),
+            const SingleActivator(LogicalKeyboardKey.arrowDown, control: true):
+                const ScrollIntent(direction: AxisDirection.down),
+          },
           routerConfig: router,
           builder: (context, child) {
             final mq = MediaQuery.of(context);
@@ -222,22 +240,24 @@ class NbCrmApp extends StatelessWidget {
                                 MrNbTourService.instance.unlock();
                                 AppActivityTracker.instance.trackPointerDown(event);
                               },
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Positioned.fill(
-                                    child: PermissionGuard(
-                                      child: AuthRiverpodBridge(
-                                        child: child ?? const SizedBox.shrink(),
+                              child: KeyboardNavHost(
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Positioned.fill(
+                                      child: PermissionGuard(
+                                        child: AuthRiverpodBridge(
+                                          child: child ?? const SizedBox.shrink(),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const IncomingCallHost(),
-                                  const InAppNotificationHost(),
-                                  const TourOverlayHost(),
-                                  const FirstVisitHost(),
-                                  const TourDebugInspector(),
-                                ],
+                                    const IncomingCallHost(),
+                                    const InAppNotificationHost(),
+                                    const TourOverlayHost(),
+                                    const FirstVisitHost(),
+                                    const TourDebugInspector(),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

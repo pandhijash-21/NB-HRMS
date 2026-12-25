@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../domain/earth_models.dart';
 import 'earth_pin.dart';
 
@@ -328,7 +329,7 @@ class _EarthGlobeViewState extends State<EarthGlobeView>
         Positioned(
           left: pos.dx - 18,
           top: pos.dy - 18,
-          child: GestureDetector(
+          child: KbTap(
             onTap: () => widget.onTapProperty(p),
             child: EarthPropertyPin(
               kind: p.kind,

@@ -14,6 +14,7 @@ import '../../../tracking_hub/presentation/providers.dart';
 import '../../../tracking_hub/presentation/widgets/location_availability_widgets.dart';
 import '../widgets/tracking_avatar_marker.dart';
 import 'admin_live_tracking_shared.dart';
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../../../core/tour/models/tour_models.dart';
 import '../../../../core/tour/widgets/tour_target.dart';
 
@@ -430,7 +431,7 @@ class _AdminLiveTrackingScreenState
               height: stopBubble != null ? 168 : 148,
               duration: const Duration(milliseconds: 2200),
               curve: Curves.linear,
-              builder: (context, animation) => GestureDetector(
+              builder: (context, animation) => KbTap(
                 onTap: () => _openEmployeeLive(employeeId),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

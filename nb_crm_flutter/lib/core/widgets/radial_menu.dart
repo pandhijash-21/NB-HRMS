@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/keyboard/kb_tap.dart';
 import 'package:nb_crm_flutter/core/theme/nb_icon.dart';
 import 'package:nb_crm_flutter/core/tour/engine/tour_engine.dart';
 import 'package:nb_crm_flutter/core/tour/widgets/tour_target.dart';
@@ -298,13 +299,17 @@ class _RadialMenuState extends State<RadialMenu> with SingleTickerProviderStateM
           curve: Curves.easeOutCubic,
           right: _isStickyHidden ? 0 : -60,
           bottom: 100,
-          child: GestureDetector(
+          child: KbTap(
             onTap: () {
               setState(() {
                 _isStickyHidden = false;
               });
               _startHideTimer();
             },
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(12),
+              bottomLeft: Radius.circular(12),
+            ),
             child: Container(
               width: 28,
               height: 48,

@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../../auth/presentation/auth_notifier.dart';
 import '../../../auth/presentation/auth_providers.dart';
+import '../../../../core/keyboard/kb_tap.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/zoomable_photo.dart';
 import '../../domain/collab_models.dart';
@@ -3216,8 +3217,9 @@ class _MeetRoomScreenState extends ConsumerState<MeetRoomScreen> {
               itemBuilder: (context, i) {
                 final row = shares[i];
                 final selected = identical(row.screen, screen) || row.presenter.identity == presenter.identity;
-                return GestureDetector(
+                return KbTap(
                   onTap: () => setState(() => _presenterIndex = i),
+                  borderRadius: BorderRadius.circular(10),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 160),
                     width: 112,
@@ -4267,8 +4269,9 @@ class _WhisperStatusChip extends StatelessWidget {
             ? 'Whisper on'
             : 'Whisper off';
 
-    return GestureDetector(
+    return KbTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: Container(

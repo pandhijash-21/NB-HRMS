@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nb_crm_flutter/core/keyboard/kb_tap.dart';
 import 'package:nb_crm_flutter/core/theme/nb_icon.dart';
 
 bool hasPhotoUrl(String? url) => url != null && url.trim().isNotEmpty;
@@ -36,8 +37,9 @@ class ZoomablePhoto extends StatelessWidget {
     if (!hasPhotoUrl(url)) return child;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: KbTap(
         onTap: () => showZoomablePhotoOverlay(context, url: url!, label: label),
+        borderRadius: BorderRadius.circular(999),
         child: child,
       ),
     );

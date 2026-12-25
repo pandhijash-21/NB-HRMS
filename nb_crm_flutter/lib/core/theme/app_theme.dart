@@ -69,10 +69,6 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: backgroundColor,
       colorScheme: colorScheme,
       textTheme: textTheme,
-      focusColor: primaryColor.withValues(alpha: isDark ? 0.28 : 0.18),
-      hoverColor: primaryColor.withValues(alpha: 0.08),
-      highlightColor: primaryColor.withValues(alpha: 0.14),
-      splashColor: primaryColor.withValues(alpha: 0.16),
       iconTheme: IconThemeData(color: textColor, size: 24),
       primaryIconTheme: IconThemeData(color: textColor),
       elevatedButtonTheme: ElevatedButtonThemeData(

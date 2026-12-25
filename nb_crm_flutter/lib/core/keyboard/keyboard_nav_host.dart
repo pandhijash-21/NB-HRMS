@@ -1,9 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// App-wide keyboard navigation: Tab/arrows move focus, focused control gets a
-/// shadow ring, and lists can be traversed with arrow keys.
+/// App-wide keyboard navigation: Tab/arrows move focus and lists can be
+/// traversed with arrow keys.
 class KeyboardNavHost extends StatefulWidget {
   const KeyboardNavHost({super.key, required this.child});
 
@@ -22,23 +21,14 @@ class _FocusItem {
 
 class _KeyboardNavHostState extends State<KeyboardNavHost> {
   final GlobalKey _hostKey = GlobalKey();
-  Rect? _highlightRect;
-  bool _keyboardMode = false;
+  Rect? _tabHighlightRect;
+  bool _tabNavigation = false;
 
   @override
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_onFocusChanged);
-    if (kIsWeb ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux ||
-        defaultTargetPlatform == TargetPlatform.macOS) {
-      // Keep rings visible while using a keyboard/mouse desktop session.
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.alwaysTraditional;
-      _keyboardMode = true;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncHighlight());
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
   }
 
   @override
@@ -51,8 +41,61 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _ensureFocusedVisible();
-      _syncHighlight();
+      _syncTabHighlight();
     });
+  }
+
+  RenderBox? _boxForFocus(FocusNode focus) {
+    final ctx = focus.context;
+    if (ctx == null) return null;
+    RenderBox? decorator;
+    RenderBox? ink;
+    ctx.visitAncestorElements((el) {
+      final ro = el.renderObject;
+      if (ro is! RenderBox || !ro.hasSize || !ro.attached) return true;
+      if (el.widget is InputDecorator) {
+        decorator = ro;
+        return false;
+      }
+      if (ink == null && (el.widget is InkWell || el.widget is InkResponse)) {
+        ink = ro;
+      }
+      return true;
+    });
+    if (decorator != null) return decorator;
+    if (ink != null) return ink;
+    final self = ctx.findRenderObject();
+    return self is RenderBox ? self : null;
+  }
+
+  void _syncTabHighlight() {
+    if (!_tabNavigation) {
+      if (_tabHighlightRect != null) setState(() => _tabHighlightRect = null);
+      return;
+    }
+    final hostBox = _hostKey.currentContext?.findRenderObject() as RenderBox?;
+    final focus = FocusManager.instance.primaryFocus;
+    final focusBox = focus == null ? null : _boxForFocus(focus);
+    if (hostBox == null ||
+        !hostBox.hasSize ||
+        focus == null ||
+        focus is FocusScopeNode ||
+        focusBox is! RenderBox ||
+        !focusBox.hasSize ||
+        !focusBox.attached) {
+      if (_tabHighlightRect != null) setState(() => _tabHighlightRect = null);
+      return;
+    }
+    final global = focusBox.localToGlobal(Offset.zero) & focusBox.size;
+    final rect = hostBox.globalToLocal(global.topLeft) & global.size;
+    final hostSize = hostBox.size;
+    if (rect.width >= hostSize.width * 0.96 &&
+        rect.height >= hostSize.height * 0.88) {
+      if (_tabHighlightRect != null) setState(() => _tabHighlightRect = null);
+      return;
+    }
+    final next = rect.inflate(2);
+    if (_tabHighlightRect != next) setState(() => _tabHighlightRect = next);
   }
 
   bool _isTextInputFocused() {
@@ -60,6 +103,57 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
     if (ctx == null) return false;
     if (ctx.widget is EditableText) return true;
     return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _widgetNameLooksLike(String name, List<String> needles) {
+    for (final needle in needles) {
+      if (name.contains(needle)) return true;
+    }
+    return false;
+  }
+
+  bool _focusTreeContains(List<String> needles) {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    if (_widgetNameLooksLike(ctx.widget.runtimeType.toString(), needles)) {
+      return true;
+    }
+    var found = false;
+    ctx.visitAncestorElements((el) {
+      if (_widgetNameLooksLike(el.widget.runtimeType.toString(), needles)) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  bool _isDropdownMenuFocused() {
+    return _focusTreeContains(const [
+      '_DropdownMenu',
+      '_DropdownMenuItemButton',
+      '_DropdownRoute',
+    ]);
+  }
+
+  bool _isDropdownLikeFocused() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    if (ctx.findAncestorWidgetOfExactType<DropdownButton>() != null) {
+      return true;
+    }
+    if (ctx.widget is DropdownButton) return true;
+    if (ctx.findAncestorWidgetOfExactType<NbKeyboardDropdownMarker>() != null) {
+      return true;
+    }
+    return _focusTreeContains(const ['DropdownButton', 'PopupMenuButton']);
+  }
+
+  void _activateFocused() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return;
+    Actions.maybeInvoke(ctx, const ActivateIntent());
   }
 
   void _ensureFocusedVisible() {
@@ -73,62 +167,43 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
     );
   }
 
-  void _syncHighlight() {
-    if (!_keyboardMode) {
-      if (_highlightRect != null) setState(() => _highlightRect = null);
-      return;
-    }
-    final hostBox = _hostKey.currentContext?.findRenderObject() as RenderBox?;
-    final focus = FocusManager.instance.primaryFocus;
-    final focusCtx = focus?.context;
-    final focusBox = focusCtx?.findRenderObject();
-    if (hostBox == null ||
-        !hostBox.hasSize ||
-        focus == null ||
-        focus is FocusScopeNode ||
-        focusBox is! RenderBox ||
-        !focusBox.hasSize ||
-        !focusBox.attached) {
-      if (_highlightRect != null) setState(() => _highlightRect = null);
-      return;
-    }
-
-    final global = focusBox.localToGlobal(Offset.zero) & focusBox.size;
-    final localOrigin = hostBox.globalToLocal(global.topLeft);
-    final rect = localOrigin & global.size;
-    final hostSize = hostBox.size;
-    // Skip huge root scopes / full-screen shells.
-    if (rect.width >= hostSize.width * 0.96 &&
-        rect.height >= hostSize.height * 0.88) {
-      if (_highlightRect != null) setState(() => _highlightRect = null);
-      return;
-    }
-    if (_highlightRect != rect) {
-      setState(() => _highlightRect = rect.inflate(3));
-    }
-  }
-
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    final isArrow = key == LogicalKeyboardKey.arrowUp ||
+    if (key == LogicalKeyboardKey.tab) {
+      _tabNavigation = true;
+      return KeyEventResult.ignored;
+    }
+
+    final isArrow =
+        key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowRight;
     if (!isArrow) return KeyEventResult.ignored;
 
-    _keyboardMode = true;
-    FocusManager.instance.highlightStrategy =
-        FocusHighlightStrategy.alwaysTraditional;
-
-    // Leave caret / text selection alone.
+    // Leave caret / text selection alone. Suggestion lists use arrows
+    // while the text field stays focused.
     if (_isTextInputFocused()) return KeyEventResult.ignored;
+    // Open native dropdown menus move between items with arrows.
+    if (_isDropdownMenuFocused()) return KeyEventResult.ignored;
+    // Closed dropdowns open with Up/Down so the list can be traversed.
+    if (_isDropdownLikeFocused()) {
+      if (event is KeyDownEvent &&
+          (key == LogicalKeyboardKey.arrowDown ||
+              key == LogicalKeyboardKey.arrowUp)) {
+        _activateFocused();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
 
     // Ctrl/Cmd + arrows keep native page scrolling.
     final mods = HardwareKeyboard.instance.logicalKeysPressed;
-    final ctrl = mods.contains(LogicalKeyboardKey.controlLeft) ||
+    final ctrl =
+        mods.contains(LogicalKeyboardKey.controlLeft) ||
         mods.contains(LogicalKeyboardKey.controlRight) ||
         mods.contains(LogicalKeyboardKey.metaLeft) ||
         mods.contains(LogicalKeyboardKey.metaRight);
@@ -142,7 +217,6 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
     };
 
     if (_moveFocus(dir)) {
-      _syncHighlight();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -177,7 +251,9 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
 
   void _ensurePrimaryFocus() {
     final primary = FocusManager.instance.primaryFocus;
-    if (primary != null && primary is! FocusScopeNode && primary.context != null) {
+    if (primary != null &&
+        primary is! FocusScopeNode &&
+        primary.context != null) {
       return;
     }
     final hostCtx = _hostKey.currentContext;
@@ -238,7 +314,10 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
             !n.skipTraversal &&
             n.context != null) {
           final ro = n.context!.findRenderObject();
-          if (ro is RenderBox && ro.hasSize && ro.attached && ro.size.height > 0) {
+          if (ro is RenderBox &&
+              ro.hasSize &&
+              ro.attached &&
+              ro.size.height > 0) {
             final rect = ro.localToGlobal(Offset.zero) & ro.size;
             if (rect.width > 2 && rect.height > 2) {
               items.add(_FocusItem(n, rect));
@@ -294,19 +373,23 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
       switch (dir) {
         case TraversalDirection.down:
           if (r.center.dy <= c.center.dy + 4) continue;
-          score = (r.center.dy - c.center.dy) * 3 +
+          score =
+              (r.center.dy - c.center.dy) * 3 +
               (r.center.dx - c.center.dx).abs();
         case TraversalDirection.up:
           if (r.center.dy >= c.center.dy - 4) continue;
-          score = (c.center.dy - r.center.dy) * 3 +
+          score =
+              (c.center.dy - r.center.dy) * 3 +
               (r.center.dx - c.center.dx).abs();
         case TraversalDirection.right:
           if (r.center.dx <= c.center.dx + 4) continue;
-          score = (r.center.dx - c.center.dx) * 3 +
+          score =
+              (r.center.dx - c.center.dx) * 3 +
               (r.center.dy - c.center.dy).abs();
         case TraversalDirection.left:
           if (r.center.dx >= c.center.dx - 4) continue;
-          score = (c.center.dx - r.center.dx) * 3 +
+          score =
+              (c.center.dx - r.center.dx) * 3 +
               (r.center.dy - c.center.dy).abs();
       }
       if (score < bestScore) {
@@ -320,53 +403,156 @@ class _KeyboardNavHostState extends State<KeyboardNavHost> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final ring = isDark ? const Color(0xFFC5A059) : const Color(0xFF0F766E);
-    final glow = ring.withValues(alpha: isDark ? 0.55 : 0.38);
+    final tint = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFF0F172A).withValues(alpha: 0.05);
+    final edge = isDark
+        ? Colors.white.withValues(alpha: 0.22)
+        : const Color(0xFF0F172A).withValues(alpha: 0.16);
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (_) {
-        if (_keyboardMode) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _syncHighlight();
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) {
+        if (_tabNavigation || _tabHighlightRect != null) {
+          setState(() {
+            _tabNavigation = false;
+            _tabHighlightRect = null;
           });
         }
-        return false;
       },
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _onKey,
-        child: Stack(
-          key: _hostKey,
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            if (_highlightRect != null)
-              Positioned.fromRect(
-                rect: _highlightRect!,
-                child: IgnorePointer(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 90),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: ring, width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: glow,
-                          blurRadius: 16,
-                          spreadRadius: 1,
-                        ),
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) {
+          if (_tabNavigation) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _syncTabHighlight();
+            });
+          }
+          return false;
+        },
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onKey,
+          child: Stack(
+            key: _hostKey,
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              if (_tabHighlightRect != null)
+                Positioned.fromRect(
+                  rect: _tabHighlightRect!,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tint,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: edge, width: 1),
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Marks searchable dropdowns so arrow keys open/navigate the picker
+/// instead of moving page focus.
+class NbKeyboardDropdownMarker extends InheritedWidget {
+  const NbKeyboardDropdownMarker({super.key, required super.child});
+
+  static bool exists(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<NbKeyboardDropdownMarker>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(covariant NbKeyboardDropdownMarker oldWidget) =>
+      false;
+}
+
+/// Tab-focusable dropdown trigger that opens with Enter, Space, or arrows.
+class NbKeyboardDropdownTarget extends StatefulWidget {
+  const NbKeyboardDropdownTarget({
+    super.key,
+    required this.child,
+    required this.onOpen,
+    this.focusNode,
+    this.autofocus = false,
+    this.borderRadius,
+  });
+
+  final Widget child;
+  final Future<void> Function()? onOpen;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final BorderRadius? borderRadius;
+
+  @override
+  State<NbKeyboardDropdownTarget> createState() =>
+      _NbKeyboardDropdownTargetState();
+}
+
+class _NbKeyboardDropdownTargetState extends State<NbKeyboardDropdownTarget> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    final open = widget.onOpen;
+    if (open == null || _opening) return;
+    _opening = true;
+    try {
+      await open();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onOpen != null;
+    return NbKeyboardDropdownMarker(
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (intent) {
+              _open();
+              return null;
+            },
+          ),
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (intent) {
+              _open();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          focusNode: widget.focusNode,
+          autofocus: widget.autofocus,
+          canRequestFocus: enabled,
+          skipTraversal: !enabled,
+          onKeyEvent: (node, event) {
+            if (!enabled) return KeyEventResult.ignored;
+            if (event is! KeyDownEvent) return KeyEventResult.ignored;
+            final key = event.logicalKey;
+            final open =
+                key == LogicalKeyboardKey.enter ||
+                key == LogicalKeyboardKey.numpadEnter ||
+                key == LogicalKeyboardKey.space ||
+                key == LogicalKeyboardKey.arrowDown ||
+                key == LogicalKeyboardKey.arrowUp;
+            if (!open) return KeyEventResult.ignored;
+            _open();
+            return KeyEventResult.handled;
+          },
+          child: InkWell(
+            canRequestFocus: false,
+            onTap: enabled ? _open : null,
+            borderRadius: widget.borderRadius ?? BorderRadius.circular(10),
+            child: widget.child,
+          ),
         ),
       ),
     );

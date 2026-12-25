@@ -9205,16 +9205,29 @@ class _FinserveApplicationDialogState extends State<_FinserveApplicationDialog>
                         textEditingController.text = nameCtrl.text;
                       }
                     });
-                    return TextField(
-                      controller: textEditingController,
-                      focusNode: focusNode,
-                      decoration: InputDecoration(
-                        hintText: 'Enter or select bank name',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    return Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onFocusChange: (hasFocus) {
+                        if (!hasFocus) return;
+                        final value = textEditingController.value;
+                        textEditingController.value = value.copyWith(
+                          composing: const TextRange(start: 0, end: 0),
+                        );
+                        textEditingController.value = value;
+                      },
+                      child: TextField(
+                        controller: textEditingController,
+                        focusNode: focusNode,
+                        decoration: InputDecoration(
+                          hintText: 'Enter or select bank name',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onChanged: (val) => nameCtrl.text = val,
+                        onSubmitted: (_) => onFieldSubmitted(),
                       ),
-                      onChanged: (val) => nameCtrl.text = val,
                     );
                   },
                 ),

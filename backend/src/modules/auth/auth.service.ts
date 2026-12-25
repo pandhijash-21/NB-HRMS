@@ -277,33 +277,61 @@ export const authService = {
         }
       }
 
+      if (found?.deletedAt) return null;
       return found;
     };
 
-    let matchedTenant: TenantOrgRecord | null = null;
-    let activeClient = platformPrisma;
-    let user = await runWithTenantPrisma(platformPrisma, resolveUserInActiveDb);
+    type LoginHit = {
+      user: NonNullable<Awaited<ReturnType<typeof resolveUserInActiveDb>>>;
+      tenant: TenantOrgRecord | null;
+      client: typeof platformPrisma;
+    };
 
-    if (!user && input.portal !== 'superadmin') {
+    const hits: LoginHit[] = [];
+    const platformUser = await runWithTenantPrisma(platformPrisma, resolveUserInActiveDb);
+    if (platformUser) {
+      hits.push({ user: platformUser, tenant: null, client: platformPrisma });
+    }
+
+    if (input.portal !== 'superadmin') {
       const tenants = await listIsolatedTenantOrgs().catch(() => [] as TenantOrgRecord[]);
       for (const tenant of tenants) {
         if (!tenant.databaseUrl) continue;
         const tClient = getTenantPrismaByUrl(tenant.databaseUrl);
         const foundInTenant = await runWithTenantPrisma(tClient, resolveUserInActiveDb).catch(() => null);
         if (foundInTenant) {
-          if (!tenant.isActive) {
-            return {
-              error: `Organization "${tenant.name}" is currently suspended. Please contact platform support.`,
-              status: 403,
-            } as const;
-          }
-          user = foundInTenant;
-          matchedTenant = tenant;
-          activeClient = tClient;
-          break;
+          hits.push({ user: foundInTenant, tenant, client: tClient });
         }
       }
     }
+
+    const passwordHits: LoginHit[] = [];
+    for (const hit of hits) {
+      const hash = hit.user.passwordHash;
+      if (hash && (await bcrypt.compare(input.password, hash))) {
+        passwordHits.push(hit);
+      }
+    }
+
+    if (passwordHits.length > 1) {
+      return {
+        error:
+          'This employee ID or username exists in more than one company. Sign in with a unique username or contact your administrator.',
+        status: 409,
+      } as const;
+    }
+
+    const chosen = passwordHits[0] ?? hits[0] ?? null;
+    if (chosen?.tenant && !chosen.tenant.isActive) {
+      return {
+        error: `Organization "${chosen.tenant.name}" is currently suspended. Please contact platform support.`,
+        status: 403,
+      } as const;
+    }
+
+    let matchedTenant: TenantOrgRecord | null = chosen?.tenant ?? null;
+    let activeClient = chosen?.client ?? platformPrisma;
+    let user = chosen?.user ?? null;
 
     return runWithTenantPrisma(activeClient, async () => {
 
@@ -636,6 +664,9 @@ export const authService = {
       const tenantMatch = !isSuperToken && tenantHint
         ? await getTenantPrismaForOrg(tenantHint).catch(() => null)
         : null;
+      if (!isSuperToken && decoded.tenantOrgId && !tenantMatch) {
+        return { error: 'Your organization is unavailable. Please contact platform support.', status: 403 };
+      }
       const activeClient = tenantMatch?.client ?? platformPrisma;
 
       return await runWithTenantPrisma(activeClient, async () => {
@@ -1079,6 +1110,14 @@ export const authService = {
               companyAdminGranted,
               subOrganization,
               organizationId,
+              tenantOrgId: (() => {
+                try {
+                  const current = user.token ? jwt.decode(user.token) as jwt.JwtPayload | null : null;
+                  return (current?.tenantOrgId as string | null | undefined) ?? null;
+                } catch {
+                  return null;
+                }
+              })(),
               employeeViewScope,
               permissions,
               enabledModules,

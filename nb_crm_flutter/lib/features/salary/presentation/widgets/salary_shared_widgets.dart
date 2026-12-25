@@ -1,6 +1,10 @@
-import '../../domain/salary_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/utils/open_url.dart';
+import '../../data/salary_repository.dart';
+import '../../domain/salary_models.dart';
 
 
 class SalaryAsyncBody<T> extends StatelessWidget {
@@ -69,6 +73,34 @@ class SalaryAsyncBody<T> extends StatelessWidget {
         return builder(data);
       },
     );
+  }
+}
+
+Future<void> downloadEmployeeSalarySlipPdf({
+  required BuildContext context,
+  required int employeeId,
+  required String recordId,
+}) async {
+  try {
+    final file = await context.read<SalaryRepository>().downloadEmployeeSlipPdf(
+      employeeId: employeeId,
+      recordId: recordId,
+    );
+    if (file.bytes.isEmpty) {
+      throw Exception('Empty salary slip file');
+    }
+    await downloadBytes(file.bytes, file.fileName, mimeType: 'application/pdf');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Downloaded ${file.fileName}')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not download salary slip: $e')),
+      );
+    }
   }
 }
 

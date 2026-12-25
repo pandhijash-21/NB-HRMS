@@ -32,6 +32,12 @@ export function runWithTenantPrisma<T>(client: PrismaClient, fn: () => T): T {
   return tenantDbStorage.run(client, fn);
 }
 
+/** True when the current request is bound to a company-private database. */
+export function isIsolatedTenantContext(): boolean {
+  const store = tenantDbStorage.getStore();
+  return Boolean(store && store !== platformPrisma);
+}
+
 /**
  * Context-aware PrismaClient Proxy.
  * Every module importing `{ prisma } from '.../config/prisma'` automatically queries

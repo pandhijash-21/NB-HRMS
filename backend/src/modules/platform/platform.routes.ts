@@ -14,9 +14,16 @@ export const platformRouter = Router();
 // Apply Superadmin authentication guard to ALL platform routes
 platformRouter.use(requireAuth, requireSuperAdmin());
 
-// Route /companies/:id/* requests into that company's isolated DB when applicable
+// Route /companies/:id/* requests into that company's isolated DB when applicable.
+// Registry lifecycle (trash / restore / purge) must stay on the platform DB.
 platformRouter.param('id', async (req, _res, next, id) => {
-  if (req.path.startsWith('/companies/')) {
+  const path = req.path || '';
+  const isCompanyPath = path.startsWith('/companies/');
+  const isRegistryLifecycle =
+    req.method === 'DELETE' ||
+    path.endsWith('/restore') ||
+    path.includes('/permanent');
+  if (isCompanyPath && !isRegistryLifecycle) {
     try {
       const match = await getTenantPrismaForOrg(String(id));
       if (match) {

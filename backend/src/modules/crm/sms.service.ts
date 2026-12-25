@@ -1,4 +1,4 @@
-import { prisma } from '../../config/prisma';
+import { prisma, isIsolatedTenantContext } from '../../config/prisma';
 import { env } from '../../config/env';
 import nodemailer from 'nodemailer';
 
@@ -144,7 +144,8 @@ export class SmsService {
       `${p}sms_last_alerted_tier`,
     ];
     const map = await this.getSettingsMap(keys).catch(() => ({} as Record<string, string>));
-    const authKey = (map[`${p}msg91_auth_key`] || env.MSG91_AUTH_KEY || '').trim();
+    const isolated = isIsolatedTenantContext();
+    const authKey = (map[`${p}msg91_auth_key`] || (isolated ? '' : env.MSG91_AUTH_KEY) || '').trim();
     const enabledRaw = map[`${p}sms_enabled`];
     const enabled =
       enabledRaw !== undefined ? enabledRaw === 'true' : Boolean(authKey);
@@ -164,16 +165,16 @@ export class SmsService {
     return {
       enabled,
       authKey,
-      senderId: (map[`${p}msg91_sender_id`] || env.MSG91_SENDER_ID || 'NBCRIS').trim(),
-      route: (map[`${p}msg91_route`] || env.MSG91_ROUTE || '4').trim(),
+      senderId: (map[`${p}msg91_sender_id`] || (isolated ? '' : env.MSG91_SENDER_ID) || (isolated ? '' : 'NBCRIS')).trim(),
+      route: (map[`${p}msg91_route`] || (isolated ? '' : env.MSG91_ROUTE) || '4').trim(),
       defaultTemplateId: (
         map[`${p}msg91_default_template_id`] ||
-        env.MSG91_DEFAULT_TEMPLATE_ID ||
+        (isolated ? '' : env.MSG91_DEFAULT_TEMPLATE_ID) ||
         ''
       ).trim(),
       entryCodeTemplateId: (
         map[`${p}msg91_entry_code_template_id`] ||
-        env.MSG91_ENTRY_CODE_TEMPLATE_ID ||
+        (isolated ? '' : env.MSG91_ENTRY_CODE_TEMPLATE_ID) ||
         ''
       ).trim(),
       eventTemplates,

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../salary/data/salary_repository.dart';
+import '../../../salary/domain/salary_models.dart';
 import '../../../salary/presentation/widgets/salary_shared_widgets.dart';
 
 const _monthLabels = [
@@ -27,6 +28,7 @@ class _EmployeeSalaryMonthlySectionState extends State<EmployeeSalaryMonthlySect
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _overview;
+  List<SalaryRecord> _paidRecords = const [];
 
   @override
   void initState() {
@@ -40,14 +42,22 @@ class _EmployeeSalaryMonthlySectionState extends State<EmployeeSalaryMonthlySect
       _error = null;
     });
     try {
-      final res = await context.read<SalaryRepository>().getEmployeeMonthlyOverview(
+      final repo = context.read<SalaryRepository>();
+      final res = await repo.getEmployeeMonthlyOverview(
         employeeId: widget.employeeId,
         year: _year,
         month: _month,
       );
+      List<SalaryRecord> paid = const [];
+      try {
+        paid = (await repo.listEmployeeRecords(widget.employeeId))
+            .where((r) => r.status == SalaryRecordStatus.paid)
+            .toList();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _overview = res;
+          _paidRecords = paid;
           _loading = false;
         });
       }
@@ -96,6 +106,13 @@ class _EmployeeSalaryMonthlySectionState extends State<EmployeeSalaryMonthlySect
             overview: _overview!,
             onRefresh: _loadOverview,
           ),
+        if (!_loading && _error == null) ...[
+          const SizedBox(height: 16),
+          _PaidSlipsHistory(
+            employeeId: widget.employeeId,
+            records: _paidRecords,
+          ),
+        ],
       ],
     );
   }
@@ -134,6 +151,9 @@ class _MonthlyOverviewCardState extends State<_MonthlyOverviewCard> {
     final canWrite = Permissions.canWriteSalary(auth.permissions);
     final computed = _preview?['computed'] as Map<String, dynamic>?;
     final breakdown = _preview?['breakdown'] as Map<String, dynamic>?;
+    final awaitingPayment = widget.overview['salaryAwaitingPayment'] == true;
+    final canDownloadSlip = salaryRecord?['canDownloadSlip'] == true ||
+        salaryRecord?['status']?.toString().toUpperCase() == 'PAID';
 
     final trueAbsent = attendance?['absentDays'] ?? 0;
     final unpaidLeave = attendance?['unpaidLeaveDays'] ?? 0;
@@ -294,9 +314,18 @@ class _MonthlyOverviewCardState extends State<_MonthlyOverviewCard> {
                 (computed['columns'] as List?) ?? const [],
               ),
               const SizedBox(height: 12),
+              if (canDownloadSlip)
+                _SlipActions(
+                  employeeId: widget.employeeId,
+                  recordId: salaryRecord?['id']?.toString(),
+                ),
             ] else if (salaryRecord == null)
               Text(
-                'No salary record for this month yet (Not calculated).',
+                canWrite
+                    ? 'No salary record for this month yet (Not calculated).'
+                    : (awaitingPayment
+                        ? 'Salary slip will be available after HR confirms this month as paid.'
+                        : 'No paid salary slip for this month yet.'),
                 style: TextStyle(
                   fontSize: 13,
                   color: Theme.of(context).textTheme.bodySmall?.color,
@@ -310,18 +339,20 @@ class _MonthlyOverviewCardState extends State<_MonthlyOverviewCard> {
                 context,
                 (salaryRecord['columns'] as List?) ?? const [],
               ),
-              if (salaryRecord['canDownloadSlip'] == true) ...[
+              if (canDownloadSlip) ...[
                 const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () {
-                    final recordId = salaryRecord['id']?.toString();
-                    if (recordId == null) return;
-                    context.push(
-                      '/profile/salary-slip/$recordId?employeeId=${widget.employeeId}',
-                    );
-                  },
-                  icon: const Icon(Icons.download_outlined, size: 18),
-                  label: const Text('Download salary slip'),
+                _SlipActions(
+                  employeeId: widget.employeeId,
+                  recordId: salaryRecord['id']?.toString(),
+                ),
+              ] else if (!canWrite) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Salary slip will be available after HR confirms this month as paid.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).textTheme.bodySmall?.color,
+                  ),
                 ),
               ],
             ],
@@ -552,6 +583,130 @@ class _MonthlyOverviewCardState extends State<_MonthlyOverviewCard> {
     if (dt == null) return iso;
     final d = dt.toUtc().add(const Duration(hours: 5, minutes: 30));
     return '${d.day.toString().padLeft(2, '0')} ${_monthLabels[d.month - 1]} ${d.year}';
+  }
+}
+
+class _SlipActions extends StatefulWidget {
+  const _SlipActions({required this.employeeId, required this.recordId});
+
+  final int employeeId;
+  final String? recordId;
+
+  @override
+  State<_SlipActions> createState() => _SlipActionsState();
+}
+
+class _SlipActionsState extends State<_SlipActions> {
+  bool _downloading = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final recordId = widget.recordId;
+    if (recordId == null || recordId.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        OutlinedButton.icon(
+          onPressed: () {
+            context.push('/profile/salary-slip/$recordId?employeeId=${widget.employeeId}');
+          },
+          icon: const Icon(Icons.receipt_long_outlined, size: 18),
+          label: const Text('View salary slip'),
+        ),
+        FilledButton.icon(
+          onPressed: _downloading
+              ? null
+              : () async {
+                  setState(() => _downloading = true);
+                  await downloadEmployeeSalarySlipPdf(
+                    context: context,
+                    employeeId: widget.employeeId,
+                    recordId: recordId,
+                  );
+                  if (mounted) setState(() => _downloading = false);
+                },
+          icon: _downloading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Icon(Icons.download_outlined, size: 18),
+          label: const Text('Download salary slip'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaidSlipsHistory extends StatelessWidget {
+  const _PaidSlipsHistory({required this.employeeId, required this.records});
+
+  final int employeeId;
+  final List<SalaryRecord> records;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Paid salary slips',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            if (records.isEmpty)
+              Text(
+                'Paid slips will appear here after HR confirms salary for the month.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).textTheme.bodySmall?.color,
+                ),
+              )
+            else
+              ...records.map((record) {
+                final month = record.salaryMonth >= 1 && record.salaryMonth <= 12
+                    ? _monthLabels[record.salaryMonth - 1]
+                    : '${record.salaryMonth}';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('$month ${record.salaryYear}'),
+                  subtitle: Text('Net pay ${formatInr(record.netPay)}'),
+                  trailing: Wrap(
+                    spacing: 4,
+                    children: [
+                      IconButton(
+                        tooltip: 'View slip',
+                        onPressed: () {
+                          context.push(
+                            '/profile/salary-slip/${record.id}?employeeId=$employeeId',
+                          );
+                        },
+                        icon: const Icon(Icons.visibility_outlined),
+                      ),
+                      IconButton(
+                        tooltip: 'Download slip',
+                        onPressed: () {
+                          downloadEmployeeSalarySlipPdf(
+                            context: context,
+                            employeeId: employeeId,
+                            recordId: record.id,
+                          );
+                        },
+                        icon: const Icon(Icons.download_outlined),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -7,7 +7,7 @@ import '../../domain/salary_models.dart';
 import '../salary_providers.dart';
 import '../widgets/salary_shared_widgets.dart';
 
-class EmployeeSalarySlipScreen extends ConsumerWidget {
+class EmployeeSalarySlipScreen extends ConsumerStatefulWidget {
   const EmployeeSalarySlipScreen({
     super.key,
     required this.recordId,
@@ -18,83 +18,126 @@ class EmployeeSalarySlipScreen extends ConsumerWidget {
   final int employeeId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<EmployeeSalarySlipScreen> createState() => _EmployeeSalarySlipScreenState();
+}
+
+class _EmployeeSalarySlipScreenState extends ConsumerState<EmployeeSalarySlipScreen> {
+  bool _downloading = false;
+
+  Future<void> _download() async {
+    setState(() => _downloading = true);
+    await downloadEmployeeSalarySlipPdf(
+      context: context,
+      employeeId: widget.employeeId,
+      recordId: widget.recordId,
+    );
+    if (mounted) setState(() => _downloading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final slipAsync = ref.watch(
-      employeeSalarySlipProvider((employeeId: employeeId, recordId: recordId)),
+      employeeSalarySlipProvider((employeeId: widget.employeeId, recordId: widget.recordId)),
     );
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Salary Slip'),
         leading: const AppBackButton(),
+        actions: [
+          IconButton(
+            tooltip: 'Download salary slip',
+            onPressed: _downloading ? null : _download,
+            icon: _downloading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download_outlined),
+          ),
+        ],
       ),
       body: SalaryAsyncBody<SalarySlip>(
         value: slipAsync,
         emptyMessage: 'Slip not found.',
         onRetry: () => ref.invalidate(
-          employeeSalarySlipProvider((employeeId: employeeId, recordId: recordId)),
+          employeeSalarySlipProvider((employeeId: widget.employeeId, recordId: widget.recordId)),
         ),
         builder: (slip) => SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        slip.institutionName,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        'Salary Slip — ${slip.monthYear}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Theme.of(context).textTheme.bodySmall?.color),
-                      ),
-                      const Divider(height: 32),
-                      _InfoRow(label: 'Employee', value: slip.employee.name),
-                      _InfoRow(label: 'Employee ID', value: '${slip.employee.id}'),
-                      _InfoRow(label: 'Designation', value: slip.employee.designation),
-                      _InfoRow(label: 'Department', value: slip.employee.department),
-                      const SizedBox(height: 20),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: _downloading ? null : _download,
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      label: const Text('Download salary slip'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            child: _SlipColumn(
-                              title: 'Earnings',
-                              lines: slip.earnings,
-                              color: AppColors.success,
+                          Text(
+                            slip.institutionName,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: _SlipColumn(
-                              title: 'Deductions',
-                              lines: slip.deductions,
-                              color: AppColors.error,
-                            ),
+                          Text(
+                            'Salary Slip — ${slip.monthYear}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Theme.of(context).textTheme.bodySmall?.color),
+                          ),
+                          const Divider(height: 32),
+                          _InfoRow(label: 'Employee', value: slip.employee.name),
+                          _InfoRow(label: 'Employee ID', value: '${slip.employee.id}'),
+                          _InfoRow(label: 'Designation', value: slip.employee.designation),
+                          _InfoRow(label: 'Department', value: slip.employee.department),
+                          const SizedBox(height: 20),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _SlipColumn(
+                                  title: 'Earnings',
+                                  lines: slip.earnings,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: _SlipColumn(
+                                  title: 'Deductions',
+                                  lines: slip.deductions,
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 32),
+                          _SummaryRow(label: 'Gross Pay', value: formatInr(slip.grossPay)),
+                          _SummaryRow(label: 'Total Deductions', value: formatInr(slip.totalDeductions)),
+                          _SummaryRow(
+                            label: 'Net Pay',
+                            value: formatInr(slip.netPay),
+                            bold: true,
                           ),
                         ],
                       ),
-                      const Divider(height: 32),
-                      _SummaryRow(label: 'Gross Pay', value: formatInr(slip.grossPay)),
-                      _SummaryRow(label: 'Total Deductions', value: formatInr(slip.totalDeductions)),
-                      _SummaryRow(
-                        label: 'Net Pay',
-                        value: formatInr(slip.netPay),
-                        bold: true,
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),

@@ -224,6 +224,29 @@ export function requireSelfEmployeeOrPermission(
 }
 
 /**
+ * Employees may read their own profile salary/slip without SALARY permission.
+ * Viewing another employee's record still requires the module permission.
+ */
+export function requireOwnEmployeeOrPermission(
+  paramName: string,
+  moduleKey: string,
+  action: PermissionAction,
+) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) return res.status(401).json(fail('Unauthenticated'));
+
+    const raw = req.params[paramName];
+    const targetId = Number(Array.isArray(raw) ? raw[0] : raw);
+    const selfId = req.user.employeeId;
+    if (Number.isFinite(targetId) && selfId != null && selfId === targetId) {
+      return next();
+    }
+
+    return requireSelfEmployeeOrPermission(paramName, moduleKey, action)(req, res, next);
+  };
+}
+
+/**
  * Backward-compatible role guard — still used by existing personal-education routes.
  * Checks req.user.roleName (or req.user.role alias).
  */

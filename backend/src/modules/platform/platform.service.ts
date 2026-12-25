@@ -4,7 +4,9 @@ import { prisma, platformPrisma, runWithTenantPrisma } from '../../config/prisma
 import {
   provisionTenantDatabase,
   dropTenantDatabase,
+  disconnectTenantClient,
   getTenantPrismaByUrl,
+  getPlatformOrganization,
   listIsolatedTenantOrgs,
   invalidateTenantRegistryCache,
 } from '../../config/tenantDb';
@@ -207,25 +209,8 @@ export const platformService = {
       throw new Error(`A company with name "${trimmedName}" or code "${cleanCode}" already exists.`);
     }
 
-    const existingUser = await platformPrisma.user.findUnique({
-      where: { username: cleanUsername },
-    });
-    if (existingUser) {
-      throw new Error(`Username "${cleanUsername}" is already in use.`);
-    }
-
-    // Also ensure admin username isn't already taken in another tenant's isolated DB
-    const existingTenants = await listIsolatedTenantOrgs(true);
-    for (const t of existingTenants) {
-      if (!t.databaseUrl) continue;
-      const tClient = getTenantPrismaByUrl(t.databaseUrl);
-      const dup = await tClient.user.findFirst({
-        where: { username: { equals: cleanUsername, mode: 'insensitive' }, deletedAt: null },
-        select: { id: true },
-      }).catch(() => null);
-      if (dup) {
-        throw new Error(`Username "${cleanUsername}" is already in use in company "${t.name}".`);
-      }
+    if (cleanUsername === 'superadmin') {
+      throw new Error('Username "superadmin" is reserved.');
     }
 
     const modules = input.enabledModules && input.enabledModules.length > 0
@@ -686,40 +671,42 @@ export const platformService = {
   async trashCompany(id: string, superadminPassword?: string, superadminUserId?: string) {
     await verifySuperAdminPassword(superadminUserId, superadminPassword);
 
-    const org = await prisma.organization.findUnique({ where: { id } });
+    const org = await platformPrisma.organization.findUnique({ where: { id } });
     if (!org) throw new Error('Company not found');
     if (org.deletedAt) throw new Error('Company is already in Trash');
 
-    await prisma.organization.update({
+    const trashedAt = new Date();
+    await platformPrisma.organization.update({
       where: { id },
       data: {
-        deletedAt: new Date(),
+        deletedAt: trashedAt,
         isActive: false,
       },
     });
 
-    // Also mark associated company users as deleted/inactive
-    await prisma.user.updateMany({
-      where: {
-        subOrganization: org.name,
-        role: { name: { not: 'SUPERADMIN' } },
-      },
-      data: {
-        deletedAt: new Date(),
-        isActive: false,
-      },
+    const tenantDb = org.databaseUrl ? getTenantPrismaByUrl(org.databaseUrl) : platformPrisma;
+    await runWithTenantPrisma(tenantDb, async () => {
+      await tenantDb.organization.updateMany({
+        where: { id },
+        data: { deletedAt: trashedAt, isActive: false },
+      }).catch(() => {});
+      await tenantDb.user.updateMany({
+        where: { role: { name: { not: 'SUPERADMIN' } } },
+        data: { deletedAt: trashedAt, isActive: false },
+      });
     });
 
+    invalidateTenantRegistryCache();
     return { success: true, message: `Company "${org.name}" moved to Trash for 30 days.` };
   },
 
   /** Restore a client company from Trash */
   async restoreCompany(id: string) {
-    const org = await prisma.organization.findUnique({ where: { id } });
+    const org = await platformPrisma.organization.findUnique({ where: { id } });
     if (!org) throw new Error('Company not found');
     if (!org.deletedAt) throw new Error('Company is not in Trash');
 
-    await prisma.organization.update({
+    await platformPrisma.organization.update({
       where: { id },
       data: {
         deletedAt: null,
@@ -727,15 +714,19 @@ export const platformService = {
       },
     });
 
-    // Also restore associated users
-    await prisma.user.updateMany({
-      where: { subOrganization: org.name, deletedAt: { not: null } },
-      data: {
-        deletedAt: null,
-        isActive: true,
-      },
+    const tenantDb = org.databaseUrl ? getTenantPrismaByUrl(org.databaseUrl) : platformPrisma;
+    await runWithTenantPrisma(tenantDb, async () => {
+      await tenantDb.organization.updateMany({
+        where: { id },
+        data: { deletedAt: null, isActive: true },
+      }).catch(() => {});
+      await tenantDb.user.updateMany({
+        where: { deletedAt: { not: null }, role: { name: { not: 'SUPERADMIN' } } },
+        data: { deletedAt: null, isActive: true },
+      });
     });
 
+    invalidateTenantRegistryCache();
     return { success: true, message: `Company "${org.name}" restored successfully.` };
   },
 
@@ -743,10 +734,13 @@ export const platformService = {
   async purgeCompany(id: string, superadminPassword?: string, superadminUserId?: string) {
     await verifySuperAdminPassword(superadminUserId, superadminPassword);
 
-    const org = await prisma.organization.findUnique({ where: { id } });
+    const org = await getPlatformOrganization(id);
     if (!org) throw new Error('Company not found');
+    if (!org.deletedAt) {
+      throw new Error('Move the company to Trash before permanently deleting it.');
+    }
 
-    await safelyDeleteOrg(org.id, org.name);
+    await permanentlyDeleteCompany(org);
 
     return { success: true, message: `Company "${org.name}" permanently deleted.` };
   },
@@ -823,8 +817,8 @@ export const platformService = {
   async autoPurgeExpiredTrash() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    // 1. Expired users
-    const expiredUsers = await prisma.user.findMany({
+    // 1. Expired users on the platform DB
+    const expiredUsers = await platformPrisma.user.findMany({
       where: {
         deletedAt: { lte: thirtyDaysAgo },
         role: { name: { not: 'SUPERADMIN' } },
@@ -832,16 +826,17 @@ export const platformService = {
       select: { id: true },
     });
     if (expiredUsers.length > 0) {
-      await safelyDeleteUserIds(expiredUsers.map((u) => u.id));
+      await runWithTenantPrisma(platformPrisma, async () => {
+        await safelyDeleteUserIds(expiredUsers.map((u) => u.id));
+      });
     }
 
     // 2. Expired organizations
-    const expiredOrgs = await prisma.organization.findMany({
+    const expiredOrgs = await platformPrisma.organization.findMany({
       where: { deletedAt: { lte: thirtyDaysAgo } },
-      select: { id: true, name: true },
     });
     for (const org of expiredOrgs) {
-      await safelyDeleteOrg(org.id, org.name);
+      await permanentlyDeleteCompany(org);
     }
   },
 
@@ -850,11 +845,11 @@ export const platformService = {
     await this.autoPurgeExpiredTrash();
 
     const [trashedOrgs, trashedUsers] = await Promise.all([
-      prisma.organization.findMany({
+      platformPrisma.organization.findMany({
         where: { deletedAt: { not: null } },
         orderBy: [{ deletedAt: 'desc' }],
       }),
-      prisma.user.findMany({
+      platformPrisma.user.findMany({
         where: {
           deletedAt: { not: null },
           role: { name: { not: 'SUPERADMIN' } },
@@ -911,15 +906,14 @@ export const platformService = {
   async emptyTrash(superadminPassword?: string, superadminUserId?: string) {
     await verifySuperAdminPassword(superadminUserId, superadminPassword);
 
-    const trashedOrgs = await prisma.organization.findMany({
+    const trashedOrgs = await platformPrisma.organization.findMany({
       where: { deletedAt: { not: null } },
-      select: { id: true, name: true },
     });
     for (const org of trashedOrgs) {
-      await safelyDeleteOrg(org.id, org.name);
+      await permanentlyDeleteCompany(org);
     }
 
-    const trashedUsers = await prisma.user.findMany({
+    const trashedUsers = await platformPrisma.user.findMany({
       where: {
         deletedAt: { not: null },
         role: { name: { not: 'SUPERADMIN' } },
@@ -927,7 +921,9 @@ export const platformService = {
       select: { id: true },
     });
     if (trashedUsers.length > 0) {
-      await safelyDeleteUserIds(trashedUsers.map((u) => u.id));
+      await runWithTenantPrisma(platformPrisma, async () => {
+        await safelyDeleteUserIds(trashedUsers.map((u) => u.id));
+      });
     }
 
     return { success: true, message: 'Trash bin emptied successfully.' };
@@ -1125,13 +1121,13 @@ export async function verifySuperAdminPassword(superAdminUserId?: string, passwo
   }
   let superadmin: { passwordHash: string } | null = null;
   if (superAdminUserId) {
-    superadmin = await prisma.user.findUnique({
+    superadmin = await platformPrisma.user.findUnique({
       where: { id: superAdminUserId },
       select: { passwordHash: true },
     });
   }
   if (!superadmin) {
-    superadmin = await prisma.user.findFirst({
+    superadmin = await platformPrisma.user.findFirst({
       where: {
         OR: [
           { username: 'superadmin' },
@@ -1299,6 +1295,27 @@ export async function safelyDeleteUserIds(userIds: string[]) {
       role: { name: { not: 'SUPERADMIN' } },
     },
   });
+}
+
+/** Permanently remove a trashed company, including its isolated database. */
+export async function permanentlyDeleteCompany(org: {
+  id: string;
+  name: string;
+  databaseUrl?: string | null;
+  databaseName?: string | null;
+}) {
+  if (org.databaseUrl && org.databaseName) {
+    await disconnectTenantClient(org.databaseUrl);
+    await dropTenantDatabase(org.databaseName);
+  } else {
+    await runWithTenantPrisma(platformPrisma, async () => {
+      await safelyDeleteOrg(org.id, org.name);
+    });
+    return;
+  }
+
+  await platformPrisma.organization.delete({ where: { id: org.id } }).catch(() => {});
+  invalidateTenantRegistryCache();
 }
 
 /** Safe Cascade Deletion Helper for Organizations */

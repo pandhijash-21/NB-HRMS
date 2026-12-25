@@ -420,7 +420,7 @@ export const salaryService = {
           title: 'Salary / Payslip published',
           body: 'Your latest salary payslip has been published and is now available',
           kind: 'salary_paid',
-          path: '/salary',
+          path: `/profile/salary-slip/${record.id}?employeeId=${record.employeeId}`,
           id: `salary-paid:${record.id}`,
           catalogKey: 'hr_salary',
           skipPermissionFilter: true,
@@ -708,29 +708,46 @@ export const salaryService = {
         c.columnIdentifier !== 'total_deductions',
     );
 
+    const columnDefs = await prisma.salaryColumnDefinition.findMany({
+      where: { payCommissionId: record.template.payCommissionId },
+      select: { columnIdentifier: true, displayName: true },
+    });
+    const displayById = new Map(columnDefs.map((d) => [d.columnIdentifier, d.displayName]));
+    const withDisplay = <T extends { columnIdentifier: string }>(rows: T[]) =>
+      rows.map((row) => ({
+        ...row,
+        displayName: displayById.get(row.columnIdentifier) ?? row.columnIdentifier,
+      }));
+
     return {
       record,
       institutionName: record.employee.generalInfo?.organization ?? 'Institution',
       monthYear: `${record.salaryMonth}/${record.salaryYear}`,
+      salaryMonth: record.salaryMonth,
+      salaryYear: record.salaryYear,
       employee: {
         id: record.employeeId,
         name: record.employee.generalInfo?.fullName ?? '',
         designation: record.template.designation.name,
         department: record.employee.generalInfo?.department ?? '',
       },
-      earnings,
-      deductions,
+      earnings: withDisplay(earnings),
+      deductions: withDisplay(deductions),
       grossPay: Number(record.grossPay),
       totalDeductions: Number(record.totalDeductions),
       netPay: Number(record.netPay),
     };
   },
 
-  async listEmployeeRecords(employeeId: number, filters?: { salaryYear?: number; salaryMonth?: number }) {
+  async listEmployeeRecords(
+    employeeId: number,
+    filters?: { salaryYear?: number; salaryMonth?: number; paidOnly?: boolean },
+  ) {
     return this.listRecords({
       employeeId,
       salaryYear: filters?.salaryYear,
       salaryMonth: filters?.salaryMonth,
+      status: filters?.paidOnly ? SalaryRecordStatus.PAID : undefined,
     });
   },
 

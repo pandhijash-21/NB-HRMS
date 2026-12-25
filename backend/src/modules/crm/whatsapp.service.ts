@@ -1,4 +1,4 @@
-import { prisma } from '../../config/prisma';
+import { prisma, isIsolatedTenantContext } from '../../config/prisma';
 import { smsService } from './sms.service';
 import {
   BotBizApiClient,
@@ -570,16 +570,19 @@ export class WhatsappService {
 
     const map = isFinserve ? { ...defaultMap, ...finserveMap } : defaultMap;
 
-    // Merge DB values with Environment Variables (with fallback to main credentials)
-    const envApiBase = process.env.BOTBIZ_API_BASE;
-    const envApiToken =
-      (isFinserve ? process.env.FINSERVE_BOTBIZ_API_TOKEN : undefined) ||
-      process.env.BOTBIZ_API_TOKEN ||
-      '';
-    const envPhoneId =
-      (isFinserve ? process.env.FINSERVE_BOTBIZ_PHONE_NUMBER_ID : undefined) ||
-      process.env.BOTBIZ_PHONE_NUMBER_ID ||
-      '';
+    // Isolated companies must configure BotBiz themselves — never inherit NB env credentials.
+    const isolated = isIsolatedTenantContext();
+    const envApiBase = isolated ? undefined : process.env.BOTBIZ_API_BASE;
+    const envApiToken = isolated
+      ? ''
+      : (isFinserve ? process.env.FINSERVE_BOTBIZ_API_TOKEN : undefined) ||
+        process.env.BOTBIZ_API_TOKEN ||
+        '';
+    const envPhoneId = isolated
+      ? ''
+      : (isFinserve ? process.env.FINSERVE_BOTBIZ_PHONE_NUMBER_ID : undefined) ||
+        process.env.BOTBIZ_PHONE_NUMBER_ID ||
+        '';
 
     const apiBase =
       map.whatsapp_api_base ||
@@ -649,15 +652,16 @@ export class WhatsappService {
         '',
       defaultBrochureUrl:
         map.whatsapp_default_brochure_url ||
-        (isFinserve ? CLOUDINARY_NB_FINSERVE_PDF : BOTBIZ_LEGACY_TOWER_PDF),
+        (isolated ? '' : isFinserve ? CLOUDINARY_NB_FINSERVE_PDF : BOTBIZ_LEGACY_TOWER_PDF),
       defaultBrochureName:
         map.whatsapp_default_brochure_name ||
-        (isFinserve ? 'NB_Finserve_Loan_Guide.pdf' : 'Legacy_Tower_Brochure.pdf'),
+        (isolated ? '' : isFinserve ? 'NB_Finserve_Loan_Guide.pdf' : 'Legacy_Tower_Brochure.pdf'),
       defaultLocationUrl:
         map.whatsapp_default_location_url ||
-        (isFinserve ? '' : 'https://maps.google.com/?q=Legacy+Tower'),
+        (isolated || isFinserve ? '' : 'https://maps.google.com/?q=Legacy+Tower'),
       defaultProjectName:
-        map.whatsapp_default_project_name || (isFinserve ? 'NB Capital' : 'Legacy Tower'),
+        map.whatsapp_default_project_name ||
+        (isolated ? '' : isFinserve ? 'NB Capital' : 'Legacy Tower'),
       lastVerifiedAt: map.whatsapp_last_verified_at,
       lastVerificationResult: map.whatsapp_last_verification_result,
       triggers,

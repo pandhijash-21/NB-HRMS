@@ -134,7 +134,27 @@ export const crmController = {
     try {
       const token = String(req.params.token);
       const payload = { ...req.body, ...req.query };
-      const result = await crmService.handleCampaignWebhook(token, payload);
+      const { runWithTenantPrisma } = await import('../../config/prisma');
+      const { findIsolatedTenantByProbe } = await import('../../config/tenantDb');
+      const { prisma } = await import('../../config/prisma');
+      const existsHere = await prisma.crmCampaign.findFirst({
+        where: { OR: [{ webhookToken: token }, { id: token }] },
+        select: { id: true },
+      }).catch(() => null);
+      const run = () => crmService.handleCampaignWebhook(token, payload);
+      let result;
+      if (existsHere) {
+        result = await run();
+      } else {
+        const match = await findIsolatedTenantByProbe(async (client) => {
+          const row = await client.crmCampaign.findFirst({
+            where: { OR: [{ webhookToken: token }, { id: token }] },
+            select: { id: true },
+          });
+          return Boolean(row);
+        });
+        result = match ? await runWithTenantPrisma(match.client, run) : await run();
+      }
       res.json(result);
     } catch (err: any) {
       res.status(400).json({ status: 'error', message: err.message || 'Failed to process campaign webhook' });
@@ -996,7 +1016,35 @@ export const crmController = {
     try {
       console.log('[9ANCE WEBHOOK RECEIVED]:', JSON.stringify({ body: req.body, query: req.query }, null, 2));
       const payload = { ...req.body, ...req.query };
-      const result = await crmService.handleTelephonyWebhook(payload);
+      const { runWithTenantPrisma, isIsolatedTenantContext } = await import('../../config/prisma');
+      const { findIsolatedTenantByProbe } = await import('../../config/tenantDb');
+      const token = String(payload.webhook_token || payload.token || req.query.token || '').trim();
+      const did = String(payload.did_number || payload.did || payload.DID || payload.virtual_number || '').trim();
+      let result;
+      if (!isIsolatedTenantContext() && (token || did)) {
+        const match = await findIsolatedTenantByProbe(async (client) => {
+          if (token) {
+            const byToken = await client.crmSetting.findFirst({
+              where: { value: token },
+              select: { key: true },
+            });
+            if (byToken) return true;
+          }
+          if (did) {
+            const byDid = await client.crmSetting.findFirst({
+              where: { value: { contains: did } },
+              select: { key: true },
+            });
+            if (byDid) return true;
+          }
+          return false;
+        });
+        result = match
+          ? await runWithTenantPrisma(match.client, () => crmService.handleTelephonyWebhook(payload))
+          : await crmService.handleTelephonyWebhook(payload);
+      } else {
+        result = await crmService.handleTelephonyWebhook(payload);
+      }
       console.log('[9ANCE WEBHOOK RESULT]:', result);
       res.json(result);
     } catch (err: any) {

@@ -228,7 +228,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   Permissions.canReadEducation(authState.permissions, authState.user?.role);
               final canReadExperience = Permissions.isAdmin(authState.user?.role) ||
                   Permissions.canReadExperience(authState.permissions, authState.user?.role);
-              final canReadSalary = Permissions.isAdmin(authState.user?.role) ||
+              final canReadSalary = isOwnProfile ||
+                  Permissions.isAdmin(authState.user?.role) ||
                   Permissions.canReadSalary(authState.permissions);
               final canReadDocs = Permissions.isAdmin(authState.user?.role) ||
                   Permissions.canReadDocuments(authState.permissions);

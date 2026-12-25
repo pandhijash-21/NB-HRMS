@@ -4,7 +4,7 @@
  */
 
 import { Request, Response as ExpressResponse } from 'express';
-import { prisma } from '../../config/prisma';
+import { prisma, isIsolatedTenantContext } from '../../config/prisma';
 import {
   DEFAULT_NINEANCE_BASE,
   NineanceApiError,
@@ -245,16 +245,17 @@ class TelephonyService {
       this.readSetting(p('nineance_connected')),
     ]);
 
+    const isolated = isIsolatedTenantContext();
     const permanent_token = (
       db_permanent_token ||
-      process.env.NINEANCE_PERMANENT_TOKEN ||
-      process.env.NINEANCE_ACCESS_TOKEN ||
-      DEFAULT_NINEANCE_PERMANENT_TOKEN
+      (isolated ? '' : process.env.NINEANCE_PERMANENT_TOKEN) ||
+      (isolated ? '' : process.env.NINEANCE_ACCESS_TOKEN) ||
+      (isolated ? '' : DEFAULT_NINEANCE_PERMANENT_TOKEN)
     ).trim();
     const service_token = (
       db_service_token ||
-      process.env.NINEANCE_SERVICE_TOKEN ||
-      DEFAULT_NINEANCE_SERVICE_TOKEN
+      (isolated ? '' : process.env.NINEANCE_SERVICE_TOKEN) ||
+      (isolated ? '' : DEFAULT_NINEANCE_SERVICE_TOKEN)
     ).trim();
 
     // Prefer an explicitly configured permanent token over any stale 1h access_token in DB.
@@ -271,7 +272,7 @@ class TelephonyService {
       api_key,
       api_secret,
       provider_key: (provider_key || 'indiavoice').toLowerCase(),
-      display_name: display_name || (scope === 'NB_FINSERVE' ? 'NB Capital Dialer' : 'NB Infra Projects LTD. Dialer'),
+      display_name: display_name || (isolated ? '' : scope === 'NB_FINSERVE' ? 'NB Capital Dialer' : 'NB Infra Projects LTD. Dialer'),
       access_token,
       refresh_token,
       permanent_token,

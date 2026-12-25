@@ -118,6 +118,39 @@ export async function getTenantPrismaForOrg(orgIdOrName?: string | null): Promis
   return { org: match, client: getTenantPrismaByUrl(match.databaseUrl) };
 }
 
+/** Load a platform registry row even after it has been moved to Trash. */
+export async function getPlatformOrganization(id: string) {
+  return platformPrisma.organization.findUnique({ where: { id } });
+}
+
+export async function disconnectTenantClient(databaseUrl: string): Promise<void> {
+  const key = databaseUrl.trim();
+  const existing = tenantClientCache.get(key);
+  if (!existing) return;
+  tenantClientCache.delete(key);
+  await existing.$disconnect().catch(() => {});
+}
+
+/**
+ * Probe isolated tenant databases until `probe` returns true.
+ * Used by public webhooks that have no JWT tenant context.
+ */
+export async function findIsolatedTenantByProbe(
+  probe: (client: PrismaClient) => Promise<boolean>,
+): Promise<{ org: TenantOrgRecord; client: PrismaClient } | null> {
+  const tenants = await listIsolatedTenantOrgs();
+  for (const org of tenants) {
+    if (!org.databaseUrl || !org.isActive) continue;
+    const client = getTenantPrismaByUrl(org.databaseUrl);
+    try {
+      if (await probe(client)) return { org, client };
+    } catch {
+      // Tenant DB may be unreachable; keep looking.
+    }
+  }
+  return null;
+}
+
 /**
  * Create a brand-new PostgreSQL database and apply all Prisma migrations from scratch.
  */
@@ -131,7 +164,7 @@ export async function provisionTenantDatabase(companyCode: string): Promise<{
   }
 
   const databaseName = buildTenantDbName(companyCode);
-  if (!/^[a-z][a-z0-9_]{2,60}$/.test(databaseName)) {
+  if (!isIsolatedTenantDatabaseName(databaseName)) {
     throw new Error(`Invalid generated tenant database name: ${databaseName}`);
   }
 
@@ -192,11 +225,17 @@ export async function provisionTenantDatabase(companyCode: string): Promise<{
   return { databaseName, databaseUrl };
 }
 
+/** Isolated company databases are always named `nb_tenant_*`. NB stays on DATABASE_URL. */
+export function isIsolatedTenantDatabaseName(databaseName: string): boolean {
+  return /^nb_tenant_[a-z0-9_]{2,50}$/.test(databaseName);
+}
+
 /**
  * Drop a tenant database (used on rollback if onboarding fails after DB creation).
+ * Never drops the platform / NB database.
  */
 export async function dropTenantDatabase(databaseName: string): Promise<void> {
-  if (!/^[a-z][a-z0-9_]{2,60}$/.test(databaseName)) return;
+  if (!isIsolatedTenantDatabaseName(databaseName)) return;
   const baseUrl = (process.env.DATABASE_URL || '').trim();
   if (!baseUrl) return;
   const adminUrl = buildTenantDatabaseUrl(baseUrl, 'postgres');

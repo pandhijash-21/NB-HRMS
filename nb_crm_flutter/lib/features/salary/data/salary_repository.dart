@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../domain/salary_models.dart';
 
@@ -361,6 +365,62 @@ class SalaryRepository {
     return _dio.getEnvelope<SalarySlip>(
       'salary/employees/$employeeId/slip/$recordId',
       parse: (raw) => SalarySlip.fromJson(Map<String, dynamic>.from(raw as Map)),
+    );
+  }
+
+  Future<List<SalaryRecord>> listEmployeeRecords(int employeeId) async {
+    return _dio.getEnvelope<List<SalaryRecord>>(
+      'salary/employees/$employeeId/records',
+      parse: (raw) {
+        if (raw is! List) return [];
+        return raw
+            .map((e) => SalaryRecord.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      },
+    );
+  }
+
+  Future<({Uint8List bytes, String fileName})> downloadEmployeeSlipPdf({
+    required int employeeId,
+    required String recordId,
+  }) {
+    return _downloadPdf(
+      'salary/employees/$employeeId/slip/$recordId/pdf',
+      fallbackName: 'Salary_Slip_$recordId.pdf',
+    );
+  }
+
+  Future<({Uint8List bytes, String fileName})> downloadAdminSlipPdf(String recordId) {
+    return _downloadPdf(
+      'salary/records/$recordId/slip/pdf',
+      fallbackName: 'Salary_Slip_$recordId.pdf',
+    );
+  }
+
+  Future<({Uint8List bytes, String fileName})> _downloadPdf(
+    String path, {
+    required String fallbackName,
+  }) async {
+    final response = await _dio.dio.get<List<int>>(
+      path,
+      options: Options(responseType: ResponseType.bytes),
+    );
+    var fileName = fallbackName;
+    final headerName = response.headers.value('x-filename');
+    if (headerName != null && headerName.trim().isNotEmpty) {
+      fileName = Uri.decodeComponent(headerName.trim());
+    } else {
+      final cd = response.headers.value('content-disposition');
+      if (cd != null) {
+        final match = RegExp(r'filename="?([^";]+)"?').firstMatch(cd);
+        if (match?.group(1) != null) {
+          fileName = Uri.decodeComponent(match!.group(1)!.trim());
+        }
+      }
+    }
+    return (
+      bytes: Uint8List.fromList(response.data ?? const []),
+      fileName: fileName,
     );
   }
 

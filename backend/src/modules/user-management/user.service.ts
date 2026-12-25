@@ -36,6 +36,7 @@ export const userService = {
     if (filters.isActive !== undefined) {
       whereConditions.push({ isActive: filters.isActive });
     }
+    whereConditions.push({ deletedAt: null });
 
     if (!isSuperAdmin) {
       // Strictly exclude superadmin role & username
@@ -405,7 +406,7 @@ export const userService = {
 
   async softDelete(id: string, requesterId: string) {
     if (id === requesterId) {
-      return { error: 'Cannot deactivate your own account', status: 400 } as const;
+      return { error: 'Cannot delete your own account', status: 400 } as const;
     }
 
     const user = await prisma.user.findUnique({
@@ -422,20 +423,23 @@ export const userService = {
 
     // HIERARCHY ENFORCEMENT:
     if (isSuperAdminRole(user.role?.name)) {
-      return { error: 'Forbidden: Cannot deactivate a Superadmin account', status: 403 } as const;
+      return { error: 'Forbidden: Cannot delete a Superadmin account', status: 403 } as const;
     }
     if (isSystemAdminRole(user.role?.name) && !isRequesterSuperAdmin) {
-      return { error: 'Forbidden: Only Superadmin can deactivate Admin accounts', status: 403 } as const;
+      return { error: 'Forbidden: Only Superadmin can delete Admin accounts', status: 403 } as const;
+    }
+    if (user.deletedAt) {
+      return { error: 'User is already deleted', status: 400 } as const;
     }
 
     await prisma.user.update({
       where: { id },
-      data:  { isActive: false, updatedBy: requesterId },
+      data:  { isActive: false, deletedAt: new Date(), updatedBy: requesterId },
     });
 
     await invalidateSession(id, user.roleId);
 
-    return { message: 'User deactivated' };
+    return { message: 'User deleted' };
   },
 
   async unblockLogin(id: string, requesterId: string) {

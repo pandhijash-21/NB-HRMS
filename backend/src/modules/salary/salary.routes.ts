@@ -1,10 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { SalaryColumnCategory, SalaryRecordStatus } from '@prisma/client';
 import { requireAuth } from '../../middleware/auth';
-import { requirePermission, requireSelfEmployeeOrPermission } from '../../middleware/rbac';
+import { requireOwnEmployeeOrPermission, requirePermission } from '../../middleware/rbac';
+import { isSuperAdminRole } from '../auth/permissions-map';
 import { ok, fail } from '../../utils/response';
 import { salaryService } from './salary.service';
 import { payCommissionService } from './payCommission.service';
+import { buildSalarySlipPdf } from './salarySlip.export';
 import {
   createColumnSchema,
   createPayCommissionSchema,
@@ -17,6 +19,23 @@ export const salaryRouter = Router();
 
 function p(value: string | string[]): string {
   return Array.isArray(value) ? value[0] : value;
+}
+
+function canWriteSalary(req: Request): boolean {
+  if (isSuperAdminRole(req.user?.roleName ?? req.user?.role)) return true;
+  return (req.user?.permissions?.SALARY ?? []).includes('WRITE');
+}
+
+function employeeSelfPayrollView(req: Request, employeeId: number): boolean {
+  return req.user?.employeeId != null && req.user.employeeId === employeeId && !canWriteSalary(req);
+}
+
+function sendPdf(res: Response, buffer: Buffer, fileName: string) {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.setHeader('x-filename', fileName);
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, x-filename');
+  return res.send(buffer);
 }
 
 salaryRouter.get(
@@ -337,7 +356,7 @@ salaryRouter.patch(
 salaryRouter.get(
   '/employees/:employeeId/profile',
   requireAuth,
-  requireSelfEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
+  requireOwnEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const profile = await salaryService.getEmployeePayProfile(Number(req.params.employeeId));
@@ -352,7 +371,7 @@ salaryRouter.get(
 salaryRouter.get(
   '/employees/:employeeId/salary-preview',
   requireAuth,
-  requireSelfEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
+  requireOwnEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const data = await salaryService.getEmployeeSalaryPreview(Number(req.params.employeeId));
@@ -421,13 +440,19 @@ salaryRouter.get(
 salaryRouter.get(
   '/employees/:employeeId/monthly-overview',
   requireAuth,
-  requireSelfEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
+  requireOwnEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const employeeId = Number(req.params.employeeId);
       const year = Number(req.query.year ?? new Date().getFullYear());
       const month = Number(req.query.month ?? new Date().getMonth() + 1);
       const data = await salaryService.getEmployeeMonthlyOverview(employeeId, year, month);
+      if (employeeSelfPayrollView(req, employeeId)) {
+        const record = data.salaryRecord;
+        if (record && record.status !== 'PAID') {
+          return res.json(ok({ ...data, salaryRecord: null, salaryAwaitingPayment: true }));
+        }
+      }
       return res.json(ok(data));
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
@@ -484,13 +509,17 @@ salaryRouter.post(
 salaryRouter.get(
   '/employees/:employeeId/records',
   requireAuth,
-  requireSelfEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
+  requireOwnEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const employeeId = Number(req.params.employeeId);
       const salaryYear = req.query.salaryYear ? Number(req.query.salaryYear) : undefined;
       const salaryMonth = req.query.salaryMonth ? Number(req.query.salaryMonth) : undefined;
-      const data = await salaryService.listEmployeeRecords(employeeId, { salaryYear, salaryMonth });
+      const data = await salaryService.listEmployeeRecords(employeeId, {
+        salaryYear,
+        salaryMonth,
+        paidOnly: employeeSelfPayrollView(req, employeeId),
+      });
       return res.json(ok(data));
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
@@ -499,9 +528,9 @@ salaryRouter.get(
 );
 
 salaryRouter.get(
-  '/employees/:employeeId/slip/:recordId',
+  '/employees/:employeeId/slip/:recordId/pdf',
   requireAuth,
-  requireSelfEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
+  requireOwnEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
   async (req: Request, res: Response) => {
     try {
       const employeeId = Number(req.params.employeeId);
@@ -511,10 +540,49 @@ salaryRouter.get(
         return res.status(403).json(fail('Record does not belong to this employee'));
       }
       if (record.status !== 'PAID') {
-        return res.status(400).json(fail('Salary slip is available only for paid records'));
+        return res.status(400).json(fail('Salary slip is available only after salary is marked paid'));
+      }
+      const slip = await salaryService.getSlipData(recordId);
+      const { buffer, fileName } = await buildSalarySlipPdf(slip);
+      return sendPdf(res, buffer, fileName);
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
+salaryRouter.get(
+  '/employees/:employeeId/slip/:recordId',
+  requireAuth,
+  requireOwnEmployeeOrPermission('employeeId', 'SALARY', 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const employeeId = Number(req.params.employeeId);
+      const recordId = p(req.params.recordId);
+      const record = await salaryService.getRecord(recordId);
+      if (record.employeeId !== employeeId) {
+        return res.status(403).json(fail('Record does not belong to this employee'));
+      }
+      if (record.status !== 'PAID') {
+        return res.status(400).json(fail('Salary slip is available only after salary is marked paid'));
       }
       const data = await salaryService.getSlipData(recordId);
       return res.json(ok(data));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
+    }
+  },
+);
+
+salaryRouter.get(
+  '/records/:id/slip/pdf',
+  requireAuth,
+  requirePermission('SALARY', 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const slip = await salaryService.getSlipData(p(req.params.id));
+      const { buffer, fileName } = await buildSalarySlipPdf(slip);
+      return sendPdf(res, buffer, fileName);
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed'));
     }

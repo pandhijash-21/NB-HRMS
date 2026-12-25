@@ -12,7 +12,9 @@ import {
   getMeetingWhisperEnabled,
   setMeetingWhisperEnabled,
 } from './whisperRoomState';
-import { prisma } from '../../config/prisma';
+import { prisma, platformPrisma, runWithTenantPrisma } from '../../config/prisma';
+import { getTenantPrismaByUrl, getTenantPrismaForOrg, listIsolatedTenantOrgs } from '../../config/tenantDb';
+import { isSuperAdminRole } from '../auth/permissions-map';
 
 let ioRef: Server | null = null;
 const meetingBoards = new Map<string, Array<unknown>>();
@@ -420,20 +422,48 @@ async function markOnline(userId: string) {
 
 type SocketUser = UserActor | GuestActor;
 
-async function authenticateSocket(token?: string): Promise<SocketUser | null> {
+async function resolveSocketTenantClient(decoded: jwt.JwtPayload) {
+  if (isSuperAdminRole(String(decoded.roleName ?? ''))) return null;
+  const hint = String(decoded.tenantOrgId || decoded.subOrganization || '').trim();
+  if (!hint) return null;
+  const match = await getTenantPrismaForOrg(hint).catch(() => null);
+  return match?.client ?? null;
+}
+
+async function authenticateSocket(token?: string): Promise<(SocketUser & { tenantClient?: typeof platformPrisma | null }) | null> {
   if (!token) return null;
-  const guest = await meetService.resolveGuest(token);
+
+  const guestOn = async () => meetService.resolveGuest(token);
+  let guest = await runWithTenantPrisma(platformPrisma, guestOn);
+  if (!guest) {
+    const tenants = await listIsolatedTenantOrgs().catch(() => []);
+    for (const tenant of tenants) {
+      if (!tenant.databaseUrl) continue;
+      const client = getTenantPrismaByUrl(tenant.databaseUrl);
+      guest = await runWithTenantPrisma(client, guestOn).catch(() => null);
+      if (guest) {
+        return Object.assign(guest, { tenantClient: client });
+      }
+    }
+  }
   if (guest) return guest;
+
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload;
     const userId = String(decoded.sub ?? '');
     if (!userId) return null;
-    const profile = await getProfile(userId);
+    const tenantClient = await resolveSocketTenantClient(decoded);
+    if (decoded.tenantOrgId && !tenantClient) return null;
+    const loadProfile = async () => getProfile(userId);
+    const profile = tenantClient
+      ? await runWithTenantPrisma(tenantClient, loadProfile)
+      : await loadProfile();
     return {
       kind: 'user',
       userId,
       name: profile?.name || 'Member',
       photoUrl: profile?.photoUrl || null,
+      tenantClient,
     };
   } catch {
     return null;
@@ -465,6 +495,15 @@ export async function setupCollaborationSocket(httpServer: http.Server) {
     }
 
     socket.data.actor = actor;
+    const tenantClient = (actor as { tenantClient?: typeof platformPrisma | null }).tenantClient ?? null;
+    socket.data.tenantClient = tenantClient;
+    const rawOn = socket.on.bind(socket);
+    socket.on = ((event: string, listener: (...args: any[]) => void) => {
+      return rawOn(event, (...args: any[]) => {
+        if (!tenantClient) return listener(...args);
+        return runWithTenantPrisma(tenantClient, () => listener(...args));
+      });
+    }) as typeof socket.on;
     if (actor.kind === 'user') {
       socket.join(`user:${actor.userId}`);
       await markOnline(actor.userId);

@@ -72,11 +72,23 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       );
     }
 
-    const tenantHint = (decoded.tenantOrgId as string | undefined) || (decoded.subOrganization as string | undefined) || null;
+    const tenantOrgId = (decoded.tenantOrgId as string | undefined) || null;
+    const tenantHint = tenantOrgId || (decoded.subOrganization as string | undefined) || null;
     const isSuperToken = isSuperAdminRole(String(decoded.roleName ?? ''));
-    const tenantMatch = !isSuperToken && tenantHint
-      ? await getTenantPrismaForOrg(tenantHint).catch(() => null)
-      : null;
+    let tenantMatch = null as Awaited<ReturnType<typeof getTenantPrismaForOrg>>;
+    if (!isSuperToken && tenantHint) {
+      try {
+        tenantMatch = await getTenantPrismaForOrg(tenantHint);
+      } catch (err) {
+        console.error('Tenant database routing failed:', err);
+        return res.status(503).json(fail('Company database is temporarily unavailable. Please try again shortly.'));
+      }
+    }
+
+    // Isolated companies must never fall back to the NB/platform database.
+    if (!isSuperToken && tenantOrgId && !tenantMatch) {
+      return res.status(403).json(fail('Your organization is unavailable. Please contact platform support.'));
+    }
 
     if (tenantMatch && !tenantMatch.org.isActive) {
       return res.status(403).json(fail('Your organization has been suspended. Please contact platform support.'));

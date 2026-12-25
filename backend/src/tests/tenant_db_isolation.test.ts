@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { prisma, platformPrisma, getActivePrisma, runWithTenantPrisma } from '../config/prisma';
-import { buildTenantDbName, buildTenantDatabaseUrl } from '../config/tenantDb';
+import {
+  buildTenantDbName,
+  buildTenantDatabaseUrl,
+  isIsolatedTenantDatabaseName,
+} from '../config/tenantDb';
 
 async function main() {
   console.log('--- Running tenant database isolation tests ---');
@@ -9,6 +13,10 @@ async function main() {
   const dbName = buildTenantDbName('Acme Infra Pvt. Ltd!');
   assert.match(dbName, /^nb_tenant_acme_infra_pvt_ltd_[a-f0-9]{4}$/);
   console.log('  ✓ buildTenantDbName generates safe PostgreSQL identifier:', dbName);
+  assert.equal(isIsolatedTenantDatabaseName(dbName), true);
+  assert.equal(isIsolatedTenantDatabaseName('nb_hrms'), false);
+  assert.equal(isIsolatedTenantDatabaseName('nb_tenant_'), false);
+  console.log('  ✓ Isolated tenant DB names cannot match the NB/platform database');
 
   // 2. Database URL rewriting
   const tenantUrl = buildTenantDatabaseUrl(

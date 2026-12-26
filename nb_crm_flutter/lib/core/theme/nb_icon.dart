@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 /// other glyphs become missing characters (Noto fallback errors). `CRMIcons`
 /// is the same official Material icon file, registered as a normal asset
 /// font that is not tree-shaken.
+///
+/// Glyphs are painted as text. Constructing a new [IconData] at runtime
+/// blocks release icon tree-shaking.
 class NbIcon extends StatelessWidget {
   const NbIcon(
     this.icon, {
@@ -28,30 +31,75 @@ class NbIcon extends StatelessWidget {
   final List<Shadow>? shadows;
   final bool? applyTextScaling;
 
-  static IconData data(IconData icon) {
+  bool get _usesMaterialFont {
     final family = icon.fontFamily;
-    if (family != null && family != 'MaterialIcons' && family != fontFamily) {
-      return icon;
-    }
-    // ignore: non_const_argument_for_const_parameter
-    return IconData(
-      // ignore: non_const_argument_for_const_parameter
-      icon.codePoint,
-      fontFamily: fontFamily,
-      matchTextDirection: icon.matchTextDirection,
-    );
+    return family == null || family == 'MaterialIcons' || family == fontFamily;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Icon(
-      data(icon),
-      size: size,
-      color: color,
-      semanticLabel: semanticLabel,
-      textDirection: textDirection,
-      shadows: shadows,
-      applyTextScaling: applyTextScaling,
+    if (!_usesMaterialFont) {
+      return Icon(
+        icon,
+        size: size,
+        color: color,
+        semanticLabel: semanticLabel,
+        textDirection: textDirection,
+        shadows: shadows,
+        applyTextScaling: applyTextScaling,
+      );
+    }
+
+    assert(textDirection != null || debugCheckHasDirectionality(context));
+    final resolvedDirection = textDirection ?? Directionality.of(context);
+    final iconTheme = IconTheme.of(context);
+    final scaleText = applyTextScaling ?? iconTheme.applyTextScaling ?? false;
+    final tentativeIconSize = size ?? iconTheme.size ?? kDefaultFontSize;
+    final iconSize = scaleText
+        ? MediaQuery.textScalerOf(context).scale(tentativeIconSize)
+        : tentativeIconSize;
+
+    final iconOpacity = iconTheme.opacity ?? 1.0;
+    var iconColor = color ?? iconTheme.color ?? const Color(0xFF000000);
+    if (iconOpacity != 1.0) {
+      iconColor = iconColor.withValues(alpha: iconColor.a * iconOpacity);
+    }
+
+    Widget glyph = RichText(
+      overflow: TextOverflow.visible,
+      textDirection: resolvedDirection,
+      text: TextSpan(
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(
+          inherit: false,
+          color: iconColor,
+          fontSize: iconSize,
+          fontFamily: fontFamily,
+          shadows: shadows ?? iconTheme.shadows,
+          height: 1.0,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
+      ),
+    );
+
+    if (icon.matchTextDirection && resolvedDirection == TextDirection.rtl) {
+      glyph = Transform(
+        transform: Matrix4.identity()..scaleByDouble(-1.0, 1.0, 1.0, 1),
+        alignment: Alignment.center,
+        transformHitTests: false,
+        child: glyph,
+      );
+    }
+
+    return Semantics(
+      label: semanticLabel,
+      child: ExcludeSemantics(
+        child: SizedBox(
+          width: iconSize,
+          height: iconSize,
+          child: Center(child: glyph),
+        ),
+      ),
     );
   }
 }

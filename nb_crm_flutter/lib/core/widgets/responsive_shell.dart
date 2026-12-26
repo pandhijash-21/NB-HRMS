@@ -878,7 +878,11 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             section: 'Tracking',
             alertBadge: true,
           ),
-        if (canAccessAdmin || canAdminAttendance || Permissions.canReadAttendance(auth.permissions, auth.user?.role))
+        if (Permissions.canViewAttendanceReport(
+          auth.permissions,
+          auth.user?.role,
+          companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+        ))
           const _Destination(
             '/admin/attendance/report',
             Icons.assessment_outlined,

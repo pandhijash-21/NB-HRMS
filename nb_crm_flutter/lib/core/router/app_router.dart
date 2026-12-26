@@ -346,6 +346,8 @@ GoRouter createAppRouter(AuthBloc authBloc) {
                 loc.startsWith('/leave/') ||
                 loc.startsWith('/approvals') ||
                 loc.startsWith('/admin/leaves');
+            final isAttendanceReport = loc == '/admin/attendance/report' ||
+                loc.startsWith('/admin/attendance/report/');
             final isAttendance = loc == '/attendance' ||
                 loc.startsWith('/attendance/') ||
                 loc.startsWith('/admin/attendance');
@@ -377,7 +379,14 @@ GoRouter createAppRouter(AuthBloc authBloc) {
               next = defaultRoute;
             } else if (isLeave && !canLeave) {
               next = defaultRoute;
-            } else if (isAttendance && !canAttendance) {
+            } else if (isAttendanceReport &&
+                !Permissions.canViewAttendanceReport(
+                  perms,
+                  role,
+                  companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+                )) {
+              next = defaultRoute;
+            } else if (isAttendance && !isAttendanceReport && !canAttendance) {
               next = defaultRoute;
             } else if (isWorkforce && !canWorkforce) {
               next = defaultRoute;

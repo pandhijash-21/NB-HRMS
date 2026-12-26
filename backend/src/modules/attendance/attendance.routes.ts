@@ -1,8 +1,47 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../../middleware/auth';
 import { requirePermission, requireSelfEmployeeOrPermission, requireAnyPermission } from '../../middleware/rbac';
+import { hasCompanyAdminPrivileges, isAdminRole, isSuperAdminRole } from '../auth/permissions-map';
+import { canonicalRoleKey } from '../../utils/displayName';
 import { ok, fail } from '../../utils/response';
 import { attendanceService } from './attendance.service';
+
+/** Admin, System Administrator, HR, and HR Manager, including title-cased role names. */
+function canUseAttendanceAdmin(req: Request): boolean {
+  const role = String(req.user?.roleName ?? req.user?.role ?? '');
+  if (isAdminRole(role) || hasCompanyAdminPrivileges(role, req.user?.companyAdminGranted)) {
+    return true;
+  }
+  const key = canonicalRoleKey(role);
+  return key === 'HR' || key === 'HRMANAGER';
+}
+
+function hasAttendanceReportPermission(req: Request): boolean {
+  const perms = req.user?.permissions ?? {};
+  const readable = (key: string) => {
+    const actions = perms[key] ?? [];
+    return actions.includes('READ') || actions.includes('EXPORT');
+  };
+  return readable('ATTENDANCE') || readable('ATTENDANCE_REPORTS') || readable('ATTENDANCE_ADMIN');
+}
+
+/** Report access: attendance permission, or an admin designated by Superadmin. */
+async function requireAttendanceReportAccess(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) return res.status(401).json(fail('Unauthenticated'));
+  const role = String(req.user.roleName ?? req.user.role ?? '');
+  if (
+    isSuperAdminRole(role) ||
+    hasCompanyAdminPrivileges(role, req.user.companyAdminGranted) ||
+    hasAttendanceReportPermission(req)
+  ) {
+    return next();
+  }
+
+  await requirePermission('ATTENDANCE', 'READ')(req, res, () => {
+    if (hasAttendanceReportPermission(req)) return next();
+    return res.status(403).json(fail('You do not have permission to view attendance reports'));
+  });
+}
 
 export const attendanceRouter = Router();
 
@@ -35,8 +74,7 @@ attendanceRouter.get('/my/day', requireAuth, async (req: Request, res: Response)
 // Admin/HR: view all employees punches for a date
 attendanceRouter.get('/admin/day', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
     const date = String(req.query.date ?? '');
@@ -49,8 +87,7 @@ attendanceRouter.get('/admin/day', requireAuth, requirePermission('ATTENDANCE', 
 
 attendanceRouter.get('/admin/employee/:employeeId/history', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
     const employeeId = Number(req.params.employeeId);
@@ -78,8 +115,7 @@ attendanceRouter.get('/admin/employee/:employeeId/history', requireAuth, require
 // Admin/HR: attendance policy (default punch in/out + buffers)
 attendanceRouter.get('/admin/policy', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
     const data = await attendanceService.getAdminPolicy();
@@ -91,8 +127,7 @@ attendanceRouter.get('/admin/policy', requireAuth, requirePermission('ATTENDANCE
 
 attendanceRouter.patch('/admin/policy', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
 
@@ -123,8 +158,7 @@ attendanceRouter.patch('/admin/policy', requireAuth, requirePermission('ATTENDAN
 
 attendanceRouter.get('/admin/policy/day', requireAuth, requirePermission('ATTENDANCE', 'READ'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
     const date = String(req.query.date ?? '');
@@ -137,8 +171,7 @@ attendanceRouter.get('/admin/policy/day', requireAuth, requirePermission('ATTEND
 
 attendanceRouter.put('/admin/policy/day', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
     const updatedBy = String((req.user as any)?.id ?? (req.user as any)?.userId ?? 'unknown');
@@ -161,8 +194,7 @@ attendanceRouter.put('/admin/policy/day', requireAuth, requirePermission('ATTEND
 
 attendanceRouter.delete('/admin/policy/day', requireAuth, requirePermission('ATTENDANCE', 'WRITE'), async (req: Request, res: Response) => {
   try {
-    const role = String((req.user as any)?.role ?? '');
-    if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+    if (!canUseAttendanceAdmin(req)) {
       return res.status(403).json(fail('Forbidden'));
     }
     const date = String(req.query.date ?? req.body?.date ?? '');
@@ -216,10 +248,9 @@ attendanceRouter.patch(
 attendanceRouter.get(
   '/admin/report/meta',
   requireAuth,
-  requirePermission('ATTENDANCE', 'READ'),
+  requireAttendanceReportAccess,
   async (req: Request, res: Response) => {
     try {
-      if (!requireAttendanceAdmin(req, res)) return;
       const data = await attendanceService.getAttendanceReportMeta();
       return res.json(ok(data));
     } catch (e: any) {
@@ -232,10 +263,9 @@ attendanceRouter.get(
 attendanceRouter.post(
   '/admin/report/export',
   requireAuth,
-  requirePermission('ATTENDANCE', 'READ'),
+  requireAttendanceReportAccess,
   async (req: Request, res: Response) => {
     try {
-      if (!requireAttendanceAdmin(req, res)) return;
       const mode = String(req.body?.mode || '').toUpperCase();
       const year = Number(req.body?.year);
       const month = Number(req.body?.month);
@@ -342,8 +372,7 @@ attendanceRouter.get(
 );
 
 function requireAttendanceAdmin(req: Request, res: Response): boolean {
-  const role = String((req.user as { role?: string } | undefined)?.role ?? '');
-  if (!['ADMIN', 'HR', 'HR_MANAGER'].includes(role)) {
+  if (!canUseAttendanceAdmin(req)) {
     res.status(403).json(fail('Forbidden'));
     return false;
   }

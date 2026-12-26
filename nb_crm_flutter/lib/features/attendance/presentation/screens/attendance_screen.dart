@@ -327,9 +327,16 @@ class _AttendanceViewState extends State<_AttendanceView> {
 
     final webGate = state.webGate;
     final webAllowed = !kIsWeb || (webGate?.allowed == true);
-    final canAdmin = Permissions.canAdminAttendance(
+    final canAdmin = Permissions.isAdmin(auth.user?.role) ||
+        auth.user?.companyAdminGranted == true ||
+        Permissions.canAdminAttendance(
+          auth.permissions,
+          auth.user?.role ?? '',
+        );
+    final canReport = Permissions.canViewAttendanceReport(
       auth.permissions,
-      auth.user?.role ?? '',
+      auth.user?.role,
+      companyAdminGranted: auth.user?.companyAdminGranted ?? false,
     );
 
     // Punch In/Out is only for the current calendar day (IST).
@@ -588,7 +595,7 @@ class _AttendanceViewState extends State<_AttendanceView> {
             if (auth.user?.employeeId != null && webAllowed) ...[
               _buildBiometricCard(context, state, auth, isDark),
             ],
-            if (canAdmin) ...[
+            if (canAdmin || canReport) ...[
               Row(
                 children: [
                   Container(
@@ -612,37 +619,43 @@ class _AttendanceViewState extends State<_AttendanceView> {
                 ],
               ),
               const SizedBox(height: 12),
-              _AttendanceWorkspaceTile(
-                icon: Icons.admin_panel_settings_rounded,
-                title: 'Manage Attendance',
-                subtitle: 'Policy, manual punches & all employees',
-                color: const Color(0xFF16a34a),
-                onTap: () => context.go('/admin/attendance'),
-              ),
-              const SizedBox(height: 10),
-              _AttendanceWorkspaceTile(
-                icon: Icons.summarize_rounded,
-                title: 'Attendance Report',
-                subtitle: 'Day-wise monthly or employee-wise Excel export',
-                color: const Color(0xFF0F766E),
-                onTap: () => context.go('/admin/attendance/report'),
-              ),
-              const SizedBox(height: 10),
-              _AttendanceWorkspaceTile(
-                icon: Icons.fingerprint_rounded,
-                title: 'Device Attendance',
-                subtitle: 'Raw biometric data & sync into calendar',
-                color: const Color(0xFF2563eb),
-                onTap: () => context.go('/admin/attendance/device'),
-              ),
-              const SizedBox(height: 10),
-              _AttendanceWorkspaceTile(
-                icon: Icons.map_rounded,
-                title: 'Manage Geofenced Zones',
-                subtitle: 'Set attendance areas on the map',
-                color: const Color(0xFFC5A059),
-                onTap: () => context.go('/admin/attendance/locations'),
-              ),
+              if (canAdmin) ...[
+                _AttendanceWorkspaceTile(
+                  icon: Icons.admin_panel_settings_rounded,
+                  title: 'Manage Attendance',
+                  subtitle: 'Policy, manual punches & all employees',
+                  color: const Color(0xFF16a34a),
+                  onTap: () => context.go('/admin/attendance'),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (canReport) ...[
+                _AttendanceWorkspaceTile(
+                  icon: Icons.summarize_rounded,
+                  title: 'Attendance Report',
+                  subtitle: 'Day-wise monthly or employee-wise Excel export',
+                  color: const Color(0xFF0F766E),
+                  onTap: () => context.go('/admin/attendance/report'),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (canAdmin) ...[
+                _AttendanceWorkspaceTile(
+                  icon: Icons.fingerprint_rounded,
+                  title: 'Device Attendance',
+                  subtitle: 'Raw biometric data & sync into calendar',
+                  color: const Color(0xFF2563eb),
+                  onTap: () => context.go('/admin/attendance/device'),
+                ),
+                const SizedBox(height: 10),
+                _AttendanceWorkspaceTile(
+                  icon: Icons.map_rounded,
+                  title: 'Manage Geofenced Zones',
+                  subtitle: 'Set attendance areas on the map',
+                  color: const Color(0xFFC5A059),
+                  onTap: () => context.go('/admin/attendance/locations'),
+                ),
+              ],
               const SizedBox(height: 28),
               Row(
                 children: [

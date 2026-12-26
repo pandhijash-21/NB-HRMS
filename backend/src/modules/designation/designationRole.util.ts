@@ -3,7 +3,17 @@ import { prisma } from '../../config/prisma';
 import { invalidateRolePermissionCache, invalidateUserRoleCache } from '../auth/permissions-map';
 import { invalidateRoleSessions } from '../user-management/permission.service';
 import { findRoleByName } from '../user-management/roleLookup';
-import { canonicalRoleKey, toTitleCaseLabel } from '../../utils/displayName';
+import { canonicalRoleKey, isReservedAdminRoleName, toTitleCaseLabel } from '../../utils/displayName';
+
+/** Dedicated admin logins must keep their admin role when designation sync runs. */
+function isProtectedAdminAccount(
+  username?: string | null,
+  employeeId?: number | null,
+  roleName?: string | null,
+): boolean {
+  if (String(username ?? '').trim().toLowerCase() === 'admin') return true;
+  return employeeId === 1 && isReservedAdminRoleName(roleName);
+}
 
 export function slugify(name: string): string {
   return name
@@ -257,17 +267,15 @@ export async function syncEmployeeRoleFromDesignation(
     };
   }
 
-  // Preserve dedicated Admin accounts if not intended to be changed
-  if (emp.user.role?.name === 'ADMIN' && role.name !== 'ADMIN') {
-    // Only skip if the employee is the core System Admin
-    if (emp.user.username === 'admin' || emp.id === 1) {
-      return {
-        updated: false,
-        roleId: emp.user.roleId,
-        roleName: emp.user.role.name,
-        designationId: designation.id,
-      };
-    }
+  // Preserve dedicated Admin accounts. Role names are title-cased ("Admin",
+  // "System Administrator"), so this cannot compare against the old "ADMIN" string.
+  if (isProtectedAdminAccount(emp.user.username, emp.id, emp.user.role?.name)) {
+    return {
+      updated: false,
+      roleId: emp.user.roleId,
+      roleName: emp.user.role?.name ?? role.name,
+      designationId: designation.id,
+    };
   }
 
   const oldRoleId = emp.user.roleId;
@@ -312,7 +320,7 @@ export async function syncAllEmployeeRolesWithDesignations(): Promise<{ synced: 
         generalInfo: { isNot: null },
       },
       include: {
-        user: { select: { id: true, roleId: true, role: { select: { name: true } } } },
+        user: { select: { id: true, username: true, roleId: true, role: { select: { name: true } } } },
         generalInfo: { select: { designation: true, designationId: true } },
       },
     });
@@ -322,8 +330,8 @@ export async function syncAllEmployeeRolesWithDesignations(): Promise<{ synced: 
       const desig = emp.generalInfo?.designation?.trim();
       if (!desig) continue;
 
-      // Skip system admin account
-      if (emp.user?.role?.name === 'ADMIN' && emp.id === 1) continue;
+      // Skip the dedicated admin account even after role names were title-cased.
+      if (isProtectedAdminAccount(emp.user?.username, emp.id, emp.user?.role?.name)) continue;
 
       const result = await syncEmployeeRoleFromDesignation(emp.id, desig, 'system-startup');
       if (result?.updated) {

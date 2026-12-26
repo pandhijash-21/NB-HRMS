@@ -542,13 +542,24 @@ class Permissions {
   }
 
   static bool canReadAttendance(PermissionMap? perms, [String? role]) {
-    if (isSuperAdmin(role)) return true;
+    if (isAdmin(role)) return true;
     return hasAnyFeatureOrParent(
       perms,
       const ['ATTENDANCE_PUNCH', 'ATTENDANCE_ADMIN', 'ATTENDANCE_LOCATIONS', 'ATTENDANCE_REPORTS'],
       'ATTENDANCE',
       'READ',
     );
+  }
+
+  /// Attendance Report tab: granted attendance permission, or admin designated by Superadmin.
+  static bool canViewAttendanceReport(
+    PermissionMap? perms,
+    String? role, {
+    bool companyAdminGranted = false,
+  }) {
+    if (companyAdminGranted || isAdmin(role)) return true;
+    return hasFeatureOrParent(perms, 'ATTENDANCE_REPORTS', 'ATTENDANCE', 'READ') ||
+        hasPermission(perms, 'ATTENDANCE_ADMIN', 'READ');
   }
 
   static bool canWriteAttendance(PermissionMap? perms, [String? role]) {

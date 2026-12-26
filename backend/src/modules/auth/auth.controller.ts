@@ -48,7 +48,13 @@ export const authController = {
     try {
       const portal = body.data.portal ?? (req.headers['x-auth-portal'] === 'superadmin' ? 'superadmin' : undefined);
       const platform = detectClientPlatform(req, body.data.platform);
-      const result = await authService.login({ ...body.data, portal, platform });
+      const result = await authService.login(
+        { ...body.data, portal, platform },
+        {
+          ip: req.ip ?? null,
+          userAgent: req.headers['user-agent'] ? String(req.headers['user-agent']) : null,
+        },
+      );
 
       if ('error' in result) {
         return res.status(result.status ?? 400).json(fail(result.error ?? 'Error'));

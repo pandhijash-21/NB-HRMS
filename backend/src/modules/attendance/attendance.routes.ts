@@ -664,6 +664,21 @@ attendanceRouter.post('/my/punch', requireAuth, async (req: Request, res: Respon
       reason: reason ? String(reason) : undefined,
       userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
     });
+    try {
+      const { rememberLoginDevice } = await import('../auth/adminLoginLog.service');
+      const info = deviceInfo && typeof deviceInfo === 'object' ? deviceInfo as Record<string, unknown> : {};
+      await rememberLoginDevice({
+        deviceId: info.deviceId != null ? String(info.deviceId) : null,
+        hardwareDeviceId: info.hardwareDeviceId != null ? String(info.hardwareDeviceId) : null,
+        userId: String(req.user!.id),
+        employeeId,
+        platform: info.platform != null ? String(info.platform) : null,
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+        ip: req.ip ?? null,
+      });
+    } catch (err) {
+      console.error('[admin-login-log] punch device remember failed', err);
+    }
     return res.json(ok(data));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));

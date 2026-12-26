@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../logging/app_logger.dart';
 import '../network/app_config.dart';
+import '../network/dio_client.dart';
 import '../services/widget_sync_service.dart';
 import '../widgets/access_denied_screen.dart';
 import 'app_navigation.dart';
@@ -39,6 +40,8 @@ import '../../features/tracking_hub/presentation/screens/tracking_hub_employee_d
 import '../../features/admin/presentation/screens/admin_trips_screen.dart';
 import '../../features/admin/presentation/screens/admin_trip_replay_screen.dart';
 import '../../features/admin/presentation/screens/admin_audit_stub_screen.dart';
+import '../../features/admin/presentation/screens/admin_login_logs_screen.dart';
+import '../../features/admin/presentation/bloc/admin_login_logs_bloc.dart';
 import '../../features/admin/presentation/screens/admin_notification_settings_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/org/presentation/screens/institutes_screen.dart';
@@ -1377,6 +1380,15 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/admin/audit',
             builder: (context, state) => const AdminAuditStubScreen(),
+          ),
+          GoRoute(
+            path: '/admin/login-logs',
+            builder: (context, state) => BlocProvider(
+              create: (context) => AdminLoginLogsBloc(
+                dio: context.read<DioClient>(),
+              ),
+              child: const AdminLoginLogsScreen(),
+            ),
           ),
           GoRoute(
             path: '/admin/users',

@@ -4904,3 +4904,49 @@ model BusinessDiaryAudit {
   @@index([createdAt])
   @@map("business_diary_audits")
 }
+
+/// Devices seen on successful logins and employee punches. Used to match an admin login to an employee device.
+model KnownLoginDevice {
+  id               String   @id @default(uuid())
+  deviceId         String   @map("device_id")
+  hardwareDeviceId String?  @map("hardware_device_id")
+  userId           String   @map("user_id")
+  employeeId       Int?     @map("employee_id")
+  platform         String?
+  userAgent        String?  @map("user_agent")
+  lastIp           String?  @map("last_ip")
+  lastSeenAt       DateTime @default(now()) @map("last_seen_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([deviceId, userId])
+  @@index([deviceId])
+  @@index([hardwareDeviceId])
+  @@index([employeeId])
+  @@map("known_login_devices")
+}
+
+/// Separate trail of admin / company-admin sign-ins.
+model AdminLoginLog {
+  id                  String   @id @default(uuid())
+  userId              String   @map("user_id")
+  username            String?
+  displayName         String   @map("display_name")
+  roleName            String   @map("role_name")
+  employeeId          Int?     @map("employee_id")
+  ipAddress           String?  @map("ip_address")
+  location            String?
+  deviceId            String?  @map("device_id")
+  hardwareDeviceId    String?  @map("hardware_device_id")
+  platform            String?
+  userAgent           String?  @map("user_agent")
+  matchedEmployeeId   Int?     @map("matched_employee_id")
+  matchedEmployeeName String?  @map("matched_employee_name")
+  matchedEmployeeCode String?  @map("matched_employee_code")
+  matchedEmployees    Json?    @map("matched_employees")
+  loggedAt            DateTime @default(now()) @map("logged_at")
+
+  @@index([loggedAt])
+  @@index([userId])
+  @@index([deviceId])
+  @@map("admin_login_logs")
+}

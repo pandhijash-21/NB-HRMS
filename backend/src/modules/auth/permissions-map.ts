@@ -119,6 +119,13 @@ export function isSystemAdminRole(role?: string | null): boolean {
   return r === 'SYSTEMADMIN' || r === 'SYSTEMADMINISTRATOR' || r === 'ADMIN';
 }
 
+export function isItAdminRole(role?: string | null): boolean {
+  const r = String(role ?? '')
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '');
+  return r === 'ITADMIN';
+}
+
 export function isAdminRole(role?: string | null): boolean {
   return isSuperAdminRole(role) || isSystemAdminRole(role);
 }

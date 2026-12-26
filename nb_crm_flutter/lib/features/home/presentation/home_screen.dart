@@ -389,6 +389,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       auth.user?.employeeViewScope,
       role,
     );
+    final canViewAdminLoginLogs = Permissions.canViewAdminLoginLogs(
+      auth.permissions,
+      auth.user?.employeeViewScope,
+      role,
+      auth.user?.username,
+    );
     final canManageUsers = Permissions.canManageUsers(auth.permissions, role);
     final canManageRoles = Permissions.canManageRoles(auth.permissions, role);
     final canManageInstitutes = Permissions.canManageInstitutes(auth.permissions, role);
@@ -603,6 +609,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           enabled: true,
           category: ModuleCategory.system,
           color: Color(0xFF64748b), // Slate Light
+        ),
+      if (canViewAdminLoginLogs)
+        const _ModuleCardData(
+          title: 'Admin login logs',
+          subtitle: 'Who signed in, IP, location, and device match',
+          icon: Icons.login_rounded,
+          route: '/admin/login-logs',
+          enabled: true,
+          category: ModuleCategory.system,
+          color: Color(0xFF0f766e),
         ),
     ];
 

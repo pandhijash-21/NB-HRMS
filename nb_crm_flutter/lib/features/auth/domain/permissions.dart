@@ -139,8 +139,24 @@ class Permissions {
     return r == 'SYSTEMADMIN' || r == 'SYSTEMADMINISTRATOR' || r == 'ADMIN';
   }
 
+  static bool isItAdmin(String? role, [String? username]) {
+    String compact(String? value) =>
+        (value ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    return compact(role) == 'ITADMIN' || compact(username) == 'ITADMIN';
+  }
+
   static bool isAdmin(String? role) {
     return isSuperAdmin(role) || isSystemAdmin(role);
+  }
+
+  static bool canViewAdminLoginLogs(
+    PermissionMap? perms,
+    String? employeeViewScope, [
+    String? role,
+    String? username,
+  ]) {
+    if (isItAdmin(role, username) || isAdmin(role)) return true;
+    return canAccessAdminPortal(perms, employeeViewScope, role);
   }
 
   static bool isEmployeeRole(String? role) {

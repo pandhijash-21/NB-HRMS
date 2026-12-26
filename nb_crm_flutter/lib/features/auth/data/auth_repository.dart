@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../../core/network/app_config.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/services/device_id_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/logging/app_logger.dart';
 import '../domain/auth_user.dart';
@@ -24,7 +25,8 @@ class AuthRepository {
     required String password,
     String? portal,
     bool rememberMe = false,
-  }) {
+  }) async {
+    final device = await DeviceIdService.loginPayload();
     return _dio.postEnvelope<LoginResult>(
       'auth/login',
       data: {
@@ -33,6 +35,7 @@ class AuthRepository {
         'platform': kIsWeb ? 'browser' : 'app',
         if (portal != null) 'portal': portal,
         'rememberMe': rememberMe,
+        ...device,
       },
       parse: (raw) {
         if (raw is! Map) {

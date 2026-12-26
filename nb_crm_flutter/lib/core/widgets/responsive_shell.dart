@@ -321,6 +321,12 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
     );
     final canAdminAttendance = Permissions.isAdmin(auth.user?.role) ||
         Permissions.canAdminAttendance(auth.permissions, auth.user?.role ?? '');
+    final canViewAdminLoginLogs = Permissions.canViewAdminLoginLogs(
+      auth.permissions,
+      auth.user?.employeeViewScope,
+      auth.user?.role,
+      auth.user?.username,
+    );
 
     // Superadmin has a dedicated full-screen SaaS Platform Console — no sidebar needed.
     if (isSuperAdmin) {
@@ -829,6 +835,14 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             Icons.history_edu_outlined,
             Icons.history_edu,
             'Audit',
+            section: 'Organisation',
+          ),
+        if (canViewAdminLoginLogs)
+          const _Destination(
+            '/admin/login-logs',
+            Icons.login_outlined,
+            Icons.login,
+            'Admin login logs',
             section: 'Organisation',
           ),
         if (isHR)

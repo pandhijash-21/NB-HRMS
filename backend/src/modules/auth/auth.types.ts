@@ -7,6 +7,8 @@ export const LoginSchema = z.object({
   portal: z.enum(['superadmin', 'standard']).optional(),
   platform: z.enum(['app', 'browser', 'mobile', 'web']).optional(),
   rememberMe: z.boolean().optional(),
+  deviceId: z.string().max(128).optional(),
+  hardwareDeviceId: z.string().max(128).optional(),
 });
 
 export const ChangePasswordSchema = z.object({

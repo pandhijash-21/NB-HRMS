@@ -8,6 +8,7 @@ import 'package:local_auth/local_auth.dart';
 
 import '../../../core/network/dio_client.dart';
 import '../../../core/services/background_tracking_service.dart';
+import '../../../core/services/device_id_service.dart';
 import '../../../core/services/web_live_tracking_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import 'web_attendance_gate.dart';
@@ -334,11 +335,13 @@ class GeofencedPunchService {
 
   Future<Map<String, dynamic>> _deviceInfo() async {
     final deviceInfoPlugin = DeviceInfoPlugin();
+    final ids = await DeviceIdService.loginPayload();
     try {
       if (kIsWeb) {
         final web = await deviceInfoPlugin.webBrowserInfo;
         final gate = await WebAttendanceGate.evaluate();
         return {
+          ...ids,
           'platform': 'web',
           'browser': web.browserName.name,
           'userAgent': web.userAgent,
@@ -354,6 +357,7 @@ class GeofencedPunchService {
         final model = androidInfo.model.trim();
         final label = [manufacturer, model].where((s) => s.isNotEmpty).join(' ');
         return {
+          ...ids,
           'platform': 'android',
           'model': model,
           'brand': androidInfo.brand,
@@ -365,6 +369,7 @@ class GeofencedPunchService {
         final iosInfo = await deviceInfoPlugin.iosInfo;
         final name = iosInfo.name.trim().isNotEmpty ? iosInfo.name.trim() : iosInfo.model;
         return {
+          ...ids,
           'platform': 'ios',
           'name': iosInfo.name,
           'systemName': iosInfo.systemName,
@@ -373,7 +378,7 @@ class GeofencedPunchService {
         };
       }
     } catch (_) {}
-    return {'platform': defaultTargetPlatform.name};
+    return {...ids, 'platform': defaultTargetPlatform.name};
   }
 
   Future<String?> _registeredDeviceLabel(int employeeId) async {

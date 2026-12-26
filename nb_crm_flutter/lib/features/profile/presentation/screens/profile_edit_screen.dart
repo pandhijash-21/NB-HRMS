@@ -563,14 +563,14 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
             originalText: _originalPersonalEmail,
             originallyVerified: _originalPersonalVerified,
           ),
-          _buildTextField('Institutional Email', _instituteEmailCtrl),
+          _buildTextField('Official Email', _instituteEmailCtrl),
           _emailStatusRow(
             currentText: _instituteEmailCtrl.text,
             originalText: _originalInstituteEmail,
             originallyVerified: _originalInstituteVerified,
           ),
           _buildHelperChip(
-            'At least one email is required (personal or institutional). Changing an email marks it Unverified — that employee must verify via OTP on next login.',
+            'At least one email is required (personal or official). Changing an email marks it Unverified — that employee must verify via OTP on next login.',
           ),
           _positionDropdown(ref),
           const SizedBox(height: 8),
@@ -1006,7 +1006,7 @@ class _EditGeneralTabState extends ConsumerState<EditGeneralTab> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Provide a personal email or an institutional email'),
+              content: Text('Provide a personal email or an official email'),
             ),
           );
         }
@@ -2103,7 +2103,7 @@ class _EditAddressTabState extends ConsumerState<EditAddressTab> {
             originalText: _originalPersonalEmail,
             originallyVerified: _originalPersonalVerified,
           ),
-          _buildTextField('Institutional Email', _c('l_inst_email')),
+          _buildTextField('Official Email', _c('l_inst_email')),
           _addressEmailStatusRow(
             currentText: _t('l_inst_email'),
             originalText: _originalInstituteEmail,
@@ -2112,7 +2112,7 @@ class _EditAddressTabState extends ConsumerState<EditAddressTab> {
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text(
-              'At least one email is required (personal or institutional). Changing email marks it Unverified. Employee must OTP-verify on next login.',
+              'At least one email is required (personal or official). Changing email marks it Unverified. Employee must OTP-verify on next login.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
           ),
@@ -2170,7 +2170,7 @@ class _EditAddressTabState extends ConsumerState<EditAddressTab> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Provide a personal email or an institutional email'),
+            content: Text('Provide a personal email or an official email'),
           ),
         );
       }

@@ -3,6 +3,7 @@ import type { EmployeeStatus } from '@prisma/client';
 import { resolveInstituteRef } from '../institute/institute.util';
 import { loadPositionMapByRoleId, resolveRoleIdForPosition, resolveRoleIdDirect } from '../designation/position.util';
 import { resolveOrCreateRoleForDesignation } from '../designation/designationRole.util';
+import { toTitleCaseLabel } from '../../utils/displayName';
 import { encryptPasswordForAdmin } from '../../utils/passwordCrypto';
 import { passwordFromBirthDate, parseBirthDateInput } from '../../utils/dobPassword';
 import bcrypt from 'bcryptjs';
@@ -235,7 +236,7 @@ export const employeeService = {
 
     return prisma.$transaction(async (tx) => {
       const { role: matchedRole, designation: designationRef } =
-        await resolveOrCreateRoleForDesignation(tx, input.designation, creatorId);
+        await resolveOrCreateRoleForDesignation(tx, toTitleCaseLabel(input.designation) || input.designation, creatorId);
 
       let assignedRoleId: string;
       if (input.roleId) {
@@ -276,7 +277,7 @@ export const employeeService = {
         data: {
           employeeId: employee.id,
           fullName: input.fullName,
-          designation: input.designation,
+          designation: toTitleCaseLabel(input.designation) || input.designation,
           designationId: designationRef.id,
           department: input.department,
           joiningDate: input.joiningDate,
@@ -341,7 +342,7 @@ export const employeeService = {
           instituteId: instituteRef.instituteId,
           subOrganization: targetSubOrg,
           department: input.department,
-          designation: input.designation,
+          designation: toTitleCaseLabel(input.designation) || input.designation,
           designationId: designationRef.id,
           reason: 'Initial onboarding assignment',
           changeType: 'JOINING',

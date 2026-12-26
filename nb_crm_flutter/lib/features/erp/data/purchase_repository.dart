@@ -8,6 +8,26 @@ import '../../../core/network/dio_client.dart';
 import '../../../core/realtime/app_event_bus.dart';
 import '../domain/purchase_models.dart';
 
+DioMediaType? _poUploadMediaType(String filename) {
+  final lower = filename.toLowerCase();
+  if (lower.endsWith('.pdf')) return DioMediaType('application', 'pdf');
+  if (lower.endsWith('.xlsx')) {
+    return DioMediaType(
+      'application',
+      'vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+  }
+  if (lower.endsWith('.xls')) return DioMediaType('application', 'vnd.ms-excel');
+  return null;
+}
+
+String? _fileNameFromDisposition(String disposition) {
+  final star = RegExp(r"filename\*=UTF-8''([^;]+)", caseSensitive: false).firstMatch(disposition);
+  if (star != null) return Uri.decodeComponent(star.group(1)!.trim());
+  final plain = RegExp(r'filename="?([^";]+)"?', caseSensitive: false).firstMatch(disposition);
+  return plain?.group(1)?.trim();
+}
+
 class PurchaseRepository {
   const PurchaseRepository({required DioClient dioClient}) : _dio = dioClient;
 
@@ -428,7 +448,11 @@ class PurchaseRepository {
     String? remarks,
   }) {
     final formData = FormData.fromMap({
-      'file': MultipartFile.fromBytes(bytes, filename: filename),
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: filename,
+        contentType: _poUploadMediaType(filename),
+      ),
       if (poNumber != null && poNumber.trim().isNotEmpty) 'poNumber': poNumber.trim(),
       if (vendorName != null && vendorName.trim().isNotEmpty) 'vendorName': vendorName.trim(),
       if (orderDate != null && orderDate.trim().isNotEmpty) 'orderDate': orderDate.trim(),
@@ -446,6 +470,35 @@ class PurchaseRepository {
       'erp/purchase/orders/uploaded/$id',
       parse: (_) {},
     );
+  }
+
+  Future<({Uint8List bytes, String fileName, String mimeType})> downloadUploadedPurchaseOrder(
+    String id, {
+    String? fallbackFileName,
+    String? fallbackMimeType,
+  }) async {
+    try {
+      final response = await _dio.dio.get<List<int>>(
+        'erp/purchase/orders/uploaded/$id/file',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(response.data ?? const []);
+      if (bytes.isEmpty) {
+        throw Exception('Downloaded file is empty');
+      }
+      final headerName = response.headers.value('x-filename');
+      final disposition = response.headers.value('content-disposition') ?? '';
+      final parsedName = _fileNameFromDisposition(disposition);
+      final fileName = (headerName != null && headerName.trim().isNotEmpty)
+          ? Uri.decodeComponent(headerName)
+          : (parsedName ?? fallbackFileName ?? 'purchase-order');
+      final mimeType = response.headers.value('content-type')?.split(';').first.trim() ??
+          fallbackMimeType ??
+          'application/octet-stream';
+      return (bytes: bytes, fileName: fileName, mimeType: mimeType);
+    } catch (e) {
+      _throwExportError(e, 'Failed to download uploaded purchase order');
+    }
   }
 
   Future<ErpPurchaseOrderDetail> getPurchaseOrder(String id) {

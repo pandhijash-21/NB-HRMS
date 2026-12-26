@@ -28,14 +28,13 @@ export const CreateRoleSchema = z.object({
   name: z
     .string()
     .min(2)
-    .max(50)
-    .regex(/^[A-Z][A-Z0-9_]*$/, 'Role name must be uppercase with underscores only'),
+    .max(50),
   description: z.string().optional(),
   cloneRoleId: z.string().uuid().optional(),
 });
 
 export const UpdateRoleSchema = z.object({
-  name:        z.string().min(2).max(50).regex(/^[A-Z][A-Z0-9_]*$/).optional(),
+  name:        z.string().min(2).max(50).optional(),
   description: z.string().optional(),
 }).refine((d) => d.name !== undefined || d.description !== undefined, {
   message: 'At least one field must be provided',

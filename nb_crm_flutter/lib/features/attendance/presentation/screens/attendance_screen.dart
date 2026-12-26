@@ -15,6 +15,7 @@ import '../../../../core/tour/models/tour_models.dart';
 import '../../../../core/tour/widgets/tour_target.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
+import '../../../profile/data/profile_repository.dart';
 import '../../data/attendance_repository.dart';
 import '../../domain/attendance_models.dart';
 import '../../../leave/presentation/widgets/leave_shared_widgets.dart';
@@ -292,9 +293,16 @@ class _AttendanceViewState extends State<_AttendanceView> {
       if (mounted) {
         context.read<AttendanceBloc>().add(AttendanceRefreshRequested(employeeId: empId));
         final authUser = context.read<AuthBloc>().state.user;
+        var employeeCode = authUser?.employeeCode?.trim();
+        if ((employeeCode == null || employeeCode.isEmpty) && authUser?.employeeId != null) {
+          try {
+            final profile = await context.read<ProfileRepository>().getProfile(authUser!.employeeId!);
+            employeeCode = profile.generalInfo?.employeeCode?.trim();
+          } catch (_) {}
+        }
         unawaited(WidgetSyncService.syncAttendance(
           employeeName: authUser?.name ?? 'Employee',
-          employeeCode: authUser?.employeeId?.toString(),
+          employeeCode: (employeeCode != null && employeeCode.isNotEmpty) ? employeeCode : null,
         ));
       }
     } finally {

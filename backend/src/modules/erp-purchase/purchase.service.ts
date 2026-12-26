@@ -40,6 +40,30 @@ const dateOnly = (v: unknown) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
+function mimeFromPoFileName(fileName: string, fallback?: string | null) {
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.xlsx')) {
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+  const fb = String(fallback ?? '').trim();
+  return fb || 'application/octet-stream';
+}
+
+function looksLikeStoredPoFile(buffer: Buffer, fileName: string) {
+  if (!buffer || buffer.length < 4) return false;
+  const start = buffer.subarray(0, 64).toString('utf8').trim().toLowerCase();
+  if (start.startsWith('<!doctype') || start.startsWith('<html') || start.startsWith('{')) {
+    return false;
+  }
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return buffer.subarray(0, 4).toString() === '%PDF';
+  if (lower.endsWith('.xlsx')) return buffer[0] === 0x50 && buffer[1] === 0x4b;
+  if (lower.endsWith('.xls')) return buffer[0] === 0xd0 && buffer[1] === 0xcf;
+  return true;
+}
+
 const SETTINGS_KEY = 'DEFAULT';
 
 function settingsFyMeta(
@@ -1464,7 +1488,11 @@ export const purchaseService = {
     if (!allowed) {
       throw new Error('Upload an Excel (.xls, .xlsx) or PDF purchase order');
     }
-    const fileUrl = await uploadService.uploadToCloudinary(file, 'erp/purchase/uploaded-pos');
+    const mimeType = mimeFromPoFileName(original, file.mimetype);
+    const fileUrl = await uploadService.uploadToCloudinary(
+      { ...file, mimetype: mimeType },
+      'erp/purchase/uploaded-pos',
+    );
     const orderDateRaw = str(body.orderDate);
     let orderDate: Date | null = null;
     if (orderDateRaw) {
@@ -1480,7 +1508,7 @@ export const purchaseService = {
         orderDate,
         fileName: original,
         fileUrl,
-        mimeType: file.mimetype ?? null,
+        mimeType,
         remarks: str(body.remarks),
         uploadedBy: uploadedBy ?? null,
       },
@@ -1499,6 +1527,36 @@ export const purchaseService = {
       remarks: row.remarks,
       createdAt: row.createdAt,
     };
+  },
+
+  async downloadUploadedPurchaseOrder(id: string) {
+    await this.ensureUploadedPurchaseOrderTable();
+    const row = await prisma.erpUploadedPurchaseOrder.findUnique({ where: { id } });
+    if (!row) throw new Error('Uploaded purchase order not found');
+    let fetched = await uploadService.fetchDocumentBytes(row.fileUrl);
+    if (!looksLikeStoredPoFile(fetched.buffer, row.fileName)) {
+      try {
+        const upstream = await fetch(row.fileUrl);
+        if (upstream.ok) {
+          fetched = {
+            buffer: Buffer.from(await upstream.arrayBuffer()),
+            contentType: upstream.headers.get('content-type'),
+          };
+        }
+      } catch {
+        // keep original fetch result for the error below
+      }
+    }
+    if (!looksLikeStoredPoFile(fetched.buffer, row.fileName)) {
+      throw new Error('Stored purchase order file could not be downloaded in its original format');
+    }
+    const fileName = row.fileName || 'purchase-order';
+    const mimeType =
+      mimeFromPoFileName(fileName, row.mimeType) ||
+      uploadService.guessMimeFromUrl(fileName) ||
+      fetched.contentType ||
+      'application/octet-stream';
+    return { buffer: fetched.buffer, fileName, mimeType };
   },
 
   async deleteUploadedPurchaseOrder(id: string) {

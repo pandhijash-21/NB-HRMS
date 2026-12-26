@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/realtime/app_event_bus.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/widgets/header_action_button.dart';
 import '../../../auth/domain/permissions.dart';
@@ -21,11 +24,23 @@ class _InstitutesScreenState extends State<InstitutesScreen> {
   bool _loading = false;
   String? _error;
   List<Institute> _institutes = [];
+  StreamSubscription<ErpRealtimeEvent>? _sub;
 
   @override
   void initState() {
     super.initState();
     _loadInstitutes();
+    _sub = AppEventBus.instance.on<ErpRealtimeEvent>().listen((event) {
+      if (event.module == 'institutes' || event.module == 'organizations') {
+        _loadInstitutes();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadInstitutes() async {

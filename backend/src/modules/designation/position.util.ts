@@ -32,8 +32,9 @@ export async function loadPositionMapByRoleId(): Promise<Map<string, PositionSum
 
 export async function resolveRoleIdForPosition(positionDesignationId: string | null | undefined): Promise<string> {
   if (!positionDesignationId) {
-    const employeeRole = await prisma.role.findUnique({ where: { name: 'EMPLOYEE' } });
-    if (!employeeRole) throw new Error('EMPLOYEE role not found. Please seed the database.');
+    const { findRoleByName } = await import('../user-management/roleLookup');
+    const employeeRole = await findRoleByName('EMPLOYEE');
+    if (!employeeRole) throw new Error('Employee role not found. Please seed the database.');
     return employeeRole.id;
   }
 

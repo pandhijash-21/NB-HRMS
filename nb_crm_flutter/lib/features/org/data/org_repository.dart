@@ -1,5 +1,14 @@
 import '../../../core/network/dio_client.dart';
+import '../../../core/realtime/app_event_bus.dart';
 import '../domain/org_models.dart';
+
+void _fireOrgMutated(String module, {String? entityId, String? action}) {
+  AppEventBus.instance.fireErpMutated(
+    module: module,
+    entityId: entityId,
+    action: action,
+  );
+}
 
 class OrgRepository {
   const OrgRepository({required DioClient dioClient}) : _dio = dioClient;
@@ -35,7 +44,7 @@ class OrgRepository {
   }
 
   Future<Organization> createOrganization(Map<String, dynamic> body) async {
-    return _dio.postEnvelope<Organization>(
+    final created = await _dio.postEnvelope<Organization>(
       'admin/organizations',
       data: body,
       parse: (raw) {
@@ -45,10 +54,12 @@ class OrgRepository {
         return Organization.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('organizations', entityId: created.id, action: 'created');
+    return created;
   }
 
   Future<Organization> updateOrganization(String id, Map<String, dynamic> body) async {
-    return _dio.patchEnvelope<Organization>(
+    final updated = await _dio.patchEnvelope<Organization>(
       'admin/organizations/$id',
       data: body,
       parse: (raw) {
@@ -58,6 +69,8 @@ class OrgRepository {
         return Organization.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('organizations', entityId: id, action: 'updated');
+    return updated;
   }
 
   Future<void> deleteOrganization(String id) async {
@@ -65,6 +78,7 @@ class OrgRepository {
       'admin/organizations/$id',
       parse: (_) {},
     );
+    _fireOrgMutated('organizations', entityId: id, action: 'deleted');
   }
 
   Future<List<Institute>> listInstitutes({bool includeInactive = true}) async {
@@ -116,7 +130,7 @@ class OrgRepository {
   }
 
   Future<Institute> createInstitute(Map<String, dynamic> body) async {
-    return _dio.postEnvelope<Institute>(
+    final created = await _dio.postEnvelope<Institute>(
       'admin/institutes',
       data: body,
       parse: (raw) {
@@ -126,10 +140,12 @@ class OrgRepository {
         return Institute.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('institutes', entityId: created.id, action: 'created');
+    return created;
   }
 
   Future<Institute> updateInstitute(String id, Map<String, dynamic> body) async {
-    return _dio.patchEnvelope<Institute>(
+    final updated = await _dio.patchEnvelope<Institute>(
       'admin/institutes/$id',
       data: body,
       parse: (raw) {
@@ -139,6 +155,8 @@ class OrgRepository {
         return Institute.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('institutes', entityId: id, action: 'updated');
+    return updated;
   }
 
   Future<InstituteMembersPayload> getInstituteMembers(String id) async {
@@ -160,6 +178,7 @@ class OrgRepository {
       'admin/institutes/$id',
       parse: (_) {},
     );
+    _fireOrgMutated('institutes', entityId: id, action: 'deleted');
   }
 
   Future<List<Designation>> listDesignations({
@@ -190,7 +209,7 @@ class OrgRepository {
     bool isAlias = false,
     String? linkedRoleId,
   }) async {
-    return _dio.postEnvelope<Designation>(
+    final created = await _dio.postEnvelope<Designation>(
       'admin/designations',
       data: {
         'name': name,
@@ -204,6 +223,9 @@ class OrgRepository {
         return Designation.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('designations', entityId: created.id, action: 'created');
+    _fireOrgMutated('roles', entityId: created.linkedRoleId, action: 'created');
+    return created;
   }
 
   Future<Designation> updateDesignation(
@@ -212,7 +234,7 @@ class OrgRepository {
     bool? isActive,
     String? linkedRoleId,
   }) async {
-    return _dio.patchEnvelope<Designation>(
+    final updated = await _dio.patchEnvelope<Designation>(
       'admin/designations/$id',
       data: {
         if (name != null) 'name': name,
@@ -226,6 +248,9 @@ class OrgRepository {
         return Designation.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('designations', entityId: id, action: 'updated');
+    _fireOrgMutated('roles', entityId: updated.linkedRoleId, action: 'updated');
+    return updated;
   }
 
   Future<void> deleteDesignation(String id) async {
@@ -233,6 +258,8 @@ class OrgRepository {
       'admin/designations/$id',
       parse: (_) {},
     );
+    _fireOrgMutated('designations', entityId: id, action: 'deleted');
+    _fireOrgMutated('roles', action: 'updated');
   }
 
   Future<List<Position>> listPositions() async {
@@ -254,7 +281,7 @@ class OrgRepository {
     required String roleName,
     String? description,
   }) async {
-    return _dio.postEnvelope<CreatePositionResult>(
+    final created = await _dio.postEnvelope<CreatePositionResult>(
       'admin/positions',
       data: {
         'displayName': displayName,
@@ -268,6 +295,9 @@ class OrgRepository {
         return CreatePositionResult.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireOrgMutated('designations', action: 'created');
+    _fireOrgMutated('roles', action: 'created');
+    return created;
   }
 
   Future<List<PositionSlot>> listPositionSlots() async {

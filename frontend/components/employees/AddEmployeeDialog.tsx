@@ -352,15 +352,15 @@ export function AddEmployeeDialog() {
               </div>
 
               <div className="col-span-2 space-y-2">
-                <Label htmlFor="institutionalEmail" className="text-[10px] font-bold text-slate-400 uppercase ml-1">Institutional Email (Optional)</Label>
+                <Label htmlFor="institutionalEmail" className="text-[10px] font-bold text-slate-400 uppercase ml-1">Official Email (Optional)</Label>
                 <Input
                   id="institutionalEmail"
                   type="email"
                   {...register("institutionalEmail")}
-                  placeholder="firstname.lastname@gandhinagaruni.ac.in"
+                  placeholder="firstname.lastname@companyname.com"
                   className="rounded-xl border-slate-200/60 bg-white focus:ring-2 focus:ring-[#1d3459]/10 transition-all text-sm h-11 font-medium"
                 />
-                <p className="text-[9px] text-slate-400 uppercase ml-1">Format: firstname.lastname@gandhinagaruni.ac.in</p>
+                <p className="text-[9px] text-slate-400 uppercase ml-1">Format: firstname.lastname@companyname.com</p>
                 {errors.institutionalEmail && <p className="text-[10px] text-rose-500 font-bold uppercase tracking-tight">{errors.institutionalEmail.message}</p>}
               </div>
 

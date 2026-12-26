@@ -580,6 +580,7 @@ export const authService = {
       user: {
         id:         user.id,
         employeeId: user.employeeId ?? null,
+        employeeCode: user.employee?.generalInfo?.employeeCode ?? null,
         name:
           user.employeeId
             ? (user.employee?.generalInfo?.fullName ?? `Employee #${user.employeeId}`)
@@ -850,6 +851,7 @@ export const authService = {
       user: {
         id: targetUser.id,
         employeeId: targetUser.employeeId ?? null,
+        employeeCode: targetUser.employee?.generalInfo?.employeeCode ?? null,
         name:
           targetUser.employeeId
             ? (targetUser.employee?.generalInfo?.fullName ?? `Employee #${targetUser.employeeId}`)
@@ -1055,7 +1057,10 @@ export const authService = {
     );
     const dbUser = await prisma.user.findUnique({
       where: { id: user.id },
-      include: { role: { include: { permissions: true } } },
+      include: {
+        role: { include: { permissions: true } },
+        employee: { include: { generalInfo: { select: { employeeCode: true } } } },
+      },
     });
     const dbRoleName = dbUser?.role?.name ?? user.roleName ?? user.role ?? 'EMPLOYEE';
     const companyAdminGranted = dbUser?.companyAdminGranted === true || user.companyAdminGranted === true;
@@ -1137,6 +1142,7 @@ export const authService = {
     return {
       id: user.id,
       employeeId: user.employeeId,
+      employeeCode: dbUser?.employee?.generalInfo?.employeeCode ?? null,
       roleId: dbUser?.roleId ?? user.roleId,
       roleName: effectiveRoleName,
       role: effectiveRoleName,

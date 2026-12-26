@@ -138,7 +138,7 @@ class _GeneralViewTabState extends State<GeneralViewTab> with AutomaticKeepAlive
               ),
               _buildEmailField(
                 context,
-                'Institutional Email',
+                'Official Email',
                 local?.instituteEmail,
                 verified: local?.isInstituteEmailVerified ?? false,
               ),
@@ -510,7 +510,7 @@ class AddressViewTab extends StatelessWidget {
               ),
               _buildFieldDetailWithStatus(
                 context,
-                'Institutional Email',
+                'Official Email',
                 addr?.instituteEmail,
                 verified: addr?.isInstituteEmailVerified ?? false,
               ),

@@ -472,14 +472,14 @@ class ErpPurchaseQuotationLine {
         'amount': amount,
       };
 
-  ErpPurchaseQuotationLine copyWith({double? rate}) {
+  ErpPurchaseQuotationLine copyWith({double? rate, String? brand}) {
     final r = rate ?? this.rate;
     return ErpPurchaseQuotationLine(
       id: id,
       purchaseRequestLineId: purchaseRequestLineId,
       materialId: materialId,
       itemCode: itemCode,
-      brand: brand,
+      brand: brand ?? this.brand,
       itemName: itemName,
       unitCode: unitCode,
       size: size,

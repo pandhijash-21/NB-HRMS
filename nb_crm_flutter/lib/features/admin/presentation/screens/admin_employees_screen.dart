@@ -1181,7 +1181,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Establish a new institutional record. Login password defaults to birth date (DDMMYYYY).',
+            'Establish a new employee record. Login password defaults to birth date (DDMMYYYY).',
             style: TextStyle(
               fontSize: 12,
               color: isDark ? Colors.white60 : const Color(0xFF607D8B),
@@ -1211,13 +1211,13 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
                 _personalEmailCtrl,
                 isEmail: true,
                 hint: 'yourname@gmail.com',
-                helper: 'Required if institutional email is empty. Must be Gmail.',
+                helper: 'Required if official email is empty. Must be Gmail.',
               ),
               _buildDialogField(
-                'Institutional Email',
+                'Official Email',
                 _instEmailCtrl,
                 isEmail: true,
-                hint: 'firstname.lastname@gandhinagaruni.ac.in',
+                hint: 'firstname.lastname@companyname.com',
                 helper: 'Required if personal email is empty.',
               ),
               _buildDropdown(
@@ -1594,7 +1594,7 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
     if (personalEmail.isEmpty && institutionalEmail.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Provide a personal email or an institutional email'),
+          content: Text('Provide a personal email or an official email'),
           backgroundColor: Colors.red,
         ),
       );

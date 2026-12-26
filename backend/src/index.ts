@@ -169,6 +169,13 @@ async function start() {
   }
 
   try {
+    const { normalizeRoleAndDesignationNames } = require('./bootstrap/normalizeRoleDesignationNames') as typeof import('./bootstrap/normalizeRoleDesignationNames');
+    await normalizeRoleAndDesignationNames();
+  } catch (err) {
+    console.warn('Role/designation name normalize skipped:', err);
+  }
+
+  try {
     const { syncAllEmployeeRolesWithDesignations } = require('./modules/designation/designationRole.util') as typeof import('./modules/designation/designationRole.util');
     await syncAllEmployeeRolesWithDesignations();
   } catch (err) {

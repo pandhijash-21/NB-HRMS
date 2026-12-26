@@ -5,6 +5,7 @@ class AuthUser {
     required this.name,
     required this.role,
     this.employeeId,
+    this.employeeCode,
     this.username,
     this.photoUrl,
     this.subOrganization,
@@ -22,6 +23,8 @@ class AuthUser {
   final String name;
   final String role;
   final int? employeeId;
+  /// HR employee code shown to staff (e.g. 035). Not the database employee id.
+  final String? employeeCode;
   final String? username;
   final String? photoUrl;
   final String? subOrganization;
@@ -69,6 +72,7 @@ class AuthUser {
       employeeId: json['employeeId'] is int
           ? json['employeeId'] as int
           : int.tryParse('${json['employeeId'] ?? ''}'),
+      employeeCode: json['employeeCode']?.toString(),
       username: json['username']?.toString(),
       photoUrl: json['photoUrl']?.toString(),
       subOrganization: json['subOrganization']?.toString(),
@@ -88,6 +92,7 @@ class AuthUser {
     String? name,
     String? role,
     int? employeeId,
+    String? employeeCode,
     String? username,
     String? photoUrl,
     String? subOrganization,
@@ -105,6 +110,7 @@ class AuthUser {
       name: name ?? this.name,
       role: role ?? this.role,
       employeeId: employeeId ?? this.employeeId,
+      employeeCode: employeeCode ?? this.employeeCode,
       username: username ?? this.username,
       photoUrl: photoUrl ?? this.photoUrl,
       subOrganization: subOrganization ?? this.subOrganization,
@@ -124,6 +130,7 @@ class AuthUser {
         'name': name,
         'role': role,
         'employeeId': employeeId,
+        'employeeCode': employeeCode,
         'username': username,
         'photoUrl': photoUrl,
         'subOrganization': subOrganization,
@@ -152,7 +159,7 @@ class PendingEmail {
   final int cooldownSeconds;
 
   String get label =>
-      kind == 'institute' ? 'Institutional email' : 'Personal email';
+      kind == 'institute' ? 'Official email' : 'Personal email';
 
   factory PendingEmail.fromJson(Map<String, dynamic> json) {
     return PendingEmail(

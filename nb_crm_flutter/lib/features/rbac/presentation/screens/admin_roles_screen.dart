@@ -13,6 +13,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/rbac_repository.dart';
 import '../../domain/rbac_models.dart';
 import '../bloc/admin_roles_bloc.dart';
+import '../../../../core/utils/title_case_label.dart';
 
 class AdminRolesScreen extends StatefulWidget {
   const AdminRolesScreen({super.key});
@@ -27,11 +28,6 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
   final _employeeSearchController = TextEditingController();
   late final TabController _tabController;
 
-  List<UserAccount> _employees = const [];
-  bool _employeesLoading = false;
-  String? _employeesError;
-  String _employeeQuery = '';
-
   @override
   void initState() {
     super.initState();
@@ -40,9 +36,11 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
       if (!_tabController.indexIsChanging) {
         setState(() {});
         if (_tabController.index == 1 &&
-            _employees.isEmpty &&
-            !_employeesLoading) {
-          _loadEmployees();
+            context.read<AdminRolesBloc>().state.employeesStatus ==
+                LoadStatus.initial) {
+          context
+              .read<AdminRolesBloc>()
+              .add(const AdminRoleEmployeesLoadRequested());
         }
       }
     });
@@ -58,27 +56,6 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
     _employeeSearchController.dispose();
     _tabController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadEmployees() async {
-    setState(() {
-      _employeesLoading = true;
-      _employeesError = null;
-    });
-    try {
-      final users = await context.read<RbacRepository>().listUsers();
-      if (!mounted) return;
-      setState(() {
-        _employees = users;
-        _employeesLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _employeesLoading = false;
-        _employeesError = e.toString();
-      });
-    }
   }
 
   @override
@@ -169,7 +146,9 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
             ),
             onPressed: () {
               if (onEmployeesTab) {
-                _loadEmployees();
+                context
+                    .read<AdminRolesBloc>()
+                    .add(const AdminRoleEmployeesLoadRequested());
               } else {
                 context.read<AdminRolesBloc>().add(const AdminRolesLoadRequested());
               }
@@ -313,15 +292,8 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
   }
 
   Widget _buildEmployeesTab(bool isDark) {
-    final q = _employeeQuery.trim().toLowerCase();
-    final filtered = q.isEmpty
-        ? _employees
-        : _employees.where((u) {
-            final hay =
-                '${u.displayName} ${u.displaySubtitle} ${u.role.name} ${u.username ?? ''}'
-                    .toLowerCase();
-            return hay.contains(q);
-          }).toList();
+    final rolesState = context.watch<AdminRolesBloc>().state;
+    final filtered = rolesState.filteredEmployees;
 
     return Column(
       children: [
@@ -340,7 +312,9 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           child: TextField(
             controller: _employeeSearchController,
-            onChanged: (v) => setState(() => _employeeQuery = v),
+            onChanged: (v) => context
+                .read<AdminRolesBloc>()
+                .add(AdminRoleEmployeesSearchChanged(v)),
             decoration: InputDecoration(
               hintText: 'Find employees…',
               hintStyle: TextStyle(
@@ -414,23 +388,27 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
         Expanded(
           child: Builder(
             builder: (context) {
-              if (_employeesLoading && _employees.isEmpty) {
+              if (rolesState.employeesStatus == LoadStatus.loading &&
+                  rolesState.employees.isEmpty) {
                 return const Center(
                   child: CircularProgressIndicator(color: Color(0xFFC5A059)),
                 );
               }
-              if (_employeesError != null && _employees.isEmpty) {
+              if (rolesState.employeesError != null &&
+                  rolesState.employees.isEmpty) {
                 return Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        _employeesError!.replaceFirst('Exception: ', ''),
+                        rolesState.employeesError!.replaceFirst('Exception: ', ''),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 12),
                       FilledButton(
-                        onPressed: _loadEmployees,
+                        onPressed: () => context
+                            .read<AdminRolesBloc>()
+                            .add(const AdminRoleEmployeesLoadRequested()),
                         child: const Text('Retry'),
                       ),
                     ],
@@ -557,7 +535,7 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Full RBAC Freedom: System Admins have full authority to manage all modules, create custom roles, and configure granular permissions across HRMS, CRM, and ERP. (Only Superadmin can create Admin accounts).',
+                        'Full RBAC Freedom: System Admins have full authority to manage all modules, create unique roles, and configure granular permissions across HRMS, CRM, and ERP. (Only Superadmin can create Admin accounts). Tap the i icon on a role to see whether it is unique or linked to a designation.',
                         style: TextStyle(
                           color: isDark ? Colors.white70 : const Color(0xFF212F3D),
                           fontSize: 12,
@@ -581,6 +559,8 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     String? cloneRoleId;
+    String? submitError;
+    var saving = false;
     final formKey = GlobalKey<FormState>();
 
     await showDialog<bool>(
@@ -627,21 +607,19 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: nameCtrl,
-                    textCapitalization: TextCapitalization.characters,
+                    textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
-                      labelText: 'Role Name (Uppercase)',
-                      hintText: 'e.g. FINANCE_LEAD, STORE_INCHARGE',
+                      labelText: 'Role Name',
+                      hintText: 'e.g. Finance Lead, Store Incharge',
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       filled: true,
                       fillColor: isDark ? const Color(0xFF2B2722) : const Color(0xFFF8FAFC),
                     ),
                     validator: (val) {
-                      final v = val?.trim().toUpperCase() ?? '';
+                      final v = titleCaseLabel(val);
                       if (v.isEmpty) return 'Role name is required';
-                      if (!RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(v)) {
-                        return 'Only uppercase letters, digits, and underscores allowed';
-                      }
-                      if (['SUPERADMIN', 'SYSTEM_ADMIN', 'SYSTEMADMIN', 'ADMIN'].contains(v)) {
+                      final key = canonicalRoleKey(v);
+                      if (['SUPERADMIN', 'SYSTEMADMIN', 'SYSTEMADMINISTRATOR', 'ADMIN'].contains(key)) {
                         return 'Reserved system administrator name';
                       }
                       return null;
@@ -680,15 +658,26 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                         ),
                       ),
                     ],
-                    onChanged: (v) => setDialogState(() => cloneRoleId = v),
+                    onChanged: saving ? null : (v) => setDialogState(() => cloneRoleId = v),
                   ),
+                  if (submitError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      submitError!,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
               child: Text(
                 'Cancel',
                 style: TextStyle(
@@ -703,17 +692,40 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                 foregroundColor: Colors.black,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                final data = <String, dynamic>{
-                  'name': nameCtrl.text.trim().toUpperCase(),
-                  'description': descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
-                  if (cloneRoleId != null) 'cloneRoleId': cloneRoleId,
-                };
-                context.read<AdminRolesBloc>().add(AdminRoleCreated(data));
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Create Role', style: TextStyle(fontWeight: FontWeight.w800)),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() {
+                        saving = true;
+                        submitError = null;
+                      });
+                      try {
+                        await ctx.read<RbacRepository>().createRole({
+                          'name': nameCtrl.text.trim(),
+                          'description': descCtrl.text.trim().isEmpty
+                              ? null
+                              : descCtrl.text.trim(),
+                          if (cloneRoleId != null) 'cloneRoleId': cloneRoleId,
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        if (mounted) {
+                          context
+                              .read<AdminRolesBloc>()
+                              .add(const AdminRolesLoadRequested());
+                          _snack('Role created successfully');
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          submitError = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(
+                saving ? 'Creating…' : 'Create Role',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
             ),
           ],
         ),
@@ -726,11 +738,14 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
     final nameCtrl = TextEditingController(text: role.name);
     final descCtrl = TextEditingController(text: role.description ?? '');
     final formKey = GlobalKey<FormState>();
-    final isSystemRole = role.isSystem || ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'].contains(role.name);
+    final isSystemRole = Permissions.isCoreSystemRole(role.name, isSystem: role.isSystem);
+    String? submitError;
+    var saving = false;
 
     await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
         backgroundColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -764,7 +779,7 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                 if (!isSystemRole) ...[
                   TextFormField(
                     controller: nameCtrl,
-                    textCapitalization: TextCapitalization.characters,
+                    textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
                       labelText: 'Role Name',
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -772,11 +787,8 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                       fillColor: isDark ? const Color(0xFF2B2722) : const Color(0xFFF8FAFC),
                     ),
                     validator: (val) {
-                      final v = val?.trim().toUpperCase() ?? '';
+                      final v = titleCaseLabel(val);
                       if (v.isEmpty) return 'Role name is required';
-                      if (!RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(v)) {
-                        return 'Only uppercase letters, digits, and underscores allowed';
-                      }
                       return null;
                     },
                   ),
@@ -793,13 +805,24 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
                     fillColor: isDark ? const Color(0xFF2B2722) : const Color(0xFFF8FAFC),
                   ),
                 ),
+                if (submitError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    submitError!,
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: saving ? null : () => Navigator.pop(ctx, false),
             child: Text(
               'Cancel',
               style: TextStyle(
@@ -814,18 +837,41 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
               foregroundColor: Colors.black,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              final data = <String, dynamic>{
-                if (!isSystemRole) 'name': nameCtrl.text.trim().toUpperCase(),
-                'description': descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
-              };
-              context.read<AdminRolesBloc>().add(AdminRoleUpdated(id: role.id, data: data));
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w800)),
+            onPressed: saving
+                ? null
+                : () async {
+                    if (!formKey.currentState!.validate()) return;
+                    setDialogState(() {
+                      saving = true;
+                      submitError = null;
+                    });
+                    try {
+                      await ctx.read<RbacRepository>().updateRole(role.id, {
+                        if (!isSystemRole) 'name': nameCtrl.text.trim(),
+                        'description':
+                            descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
+                      });
+                      if (ctx.mounted) Navigator.pop(ctx, true);
+                      if (mounted) {
+                        context
+                            .read<AdminRolesBloc>()
+                            .add(const AdminRolesLoadRequested());
+                        _snack('Role updated successfully');
+                      }
+                    } catch (e) {
+                      setDialogState(() {
+                        saving = false;
+                        submitError = e.toString().replaceFirst('Exception: ', '');
+                      });
+                    }
+                  },
+            child: Text(
+              saving ? 'Saving…' : 'Save Changes',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -893,6 +939,26 @@ class _AdminRolesScreenState extends State<AdminRolesScreen>
   }
 }
 
+void _showRoleKindInfo(BuildContext context, bool isDesignationRole) {
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(isDesignationRole ? 'Designation role' : 'Unique role'),
+      content: Text(
+        isDesignationRole
+            ? 'This role is created from a job designation. Employees with that designation get these permissions automatically.'
+            : 'This is a unique role. It is not tied to a designation, so you can assign it separately when someone needs extra permissions.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Got it'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _RoleCard extends StatelessWidget {
   const _RoleCard({
     required this.role,
@@ -908,11 +974,12 @@ class _RoleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = role.positionName ?? role.name;
+    final title = titleCaseLabel(role.positionName ?? role.name);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isSuperAdmin = Permissions.isSuperAdmin(role.name);
     final isSystemAdmin = Permissions.isSystemAdmin(role.name);
-    final isCoreSystem = role.isSystem || ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'].contains(role.name);
+    final isCoreSystem = Permissions.isCoreSystemRole(role.name, isSystem: role.isSystem);
+    final isDesignationRole = (role.positionName ?? '').trim().isNotEmpty;
 
     return Card(
       elevation: 0,
@@ -978,7 +1045,7 @@ class _RoleCard extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          role.name,
+                          titleCaseLabel(role.name),
                           style: TextStyle(
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
@@ -1013,7 +1080,7 @@ class _RoleCard extends StatelessWidget {
                             style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: Color(0xFFC5A059)),
                           ),
                         )
-                      else if (role.positionName != null)
+                      else if (isDesignationRole)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
@@ -1037,8 +1104,23 @@ class _RoleCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: const Text(
-                            'CUSTOM ROLE',
+                            'UNIQUE ROLE',
                             style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Color(0xFF4CAF50)),
+                          ),
+                        ),
+                      if (!isSuperAdmin && !isSystemAdmin)
+                        IconButton(
+                          tooltip: isDesignationRole
+                              ? 'What is a designation role?'
+                              : 'What is a unique role?',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                          onPressed: () => _showRoleKindInfo(context, isDesignationRole),
+                          icon: Icon(
+                            Icons.info_outline_rounded,
+                            size: 18,
+                            color: isDark ? const Color(0xFFE2D6BE) : const Color(0xFF5C4818),
                           ),
                         ),
                     ],

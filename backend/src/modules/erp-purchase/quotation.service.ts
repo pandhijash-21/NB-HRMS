@@ -431,6 +431,9 @@ export const quotationService = {
     let linesData: ReturnType<typeof parseLines>;
     if (Array.isArray(body.lines) && body.lines.length > 0) {
       linesData = parseLines(body.lines);
+      for (let i = 0; i < linesData.length; i++) {
+        if (!linesData[i].brand) throw new Error(`Line ${i + 1}: brand is required`);
+      }
     } else if (pr.lines.length === 0) {
       throw new Error('Purchase request has no lines to quote');
     } else {
@@ -481,6 +484,7 @@ export const quotationService = {
     const existing = await prisma.erpPurchaseQuotation.findUnique({
       where: { id },
       include: {
+        lines: { orderBy: { sortOrder: 'asc' } },
         purchaseOrder: {
           include: { items: { orderBy: { sortOrder: 'asc' } } },
         },
@@ -488,8 +492,23 @@ export const quotationService = {
     });
     if (!existing) throw new Error('Quotation not found');
 
-    const linesData =
+    let linesData =
       Array.isArray(body.lines) && body.lines.length > 0 ? parseLines(body.lines) : null;
+    if (linesData) {
+      linesData = linesData.map((line, i) => {
+        if (line.brand) return line;
+        const prev =
+          existing.lines.find(
+            (l) =>
+              (line.purchaseRequestLineId && l.purchaseRequestLineId === line.purchaseRequestLineId) ||
+              l.itemName === line.itemName,
+          ) ?? existing.lines[i];
+        return { ...line, brand: prev?.brand ?? line.brand };
+      });
+      for (let i = 0; i < linesData.length; i++) {
+        if (!linesData[i].brand) throw new Error(`Line ${i + 1}: brand is required`);
+      }
+    }
     const subtotal = linesData
       ? linesData.reduce((s, l) => s + Number(l.amount), 0)
       : Number(existing.totalAmount);
@@ -940,6 +959,15 @@ export const quotationService = {
     if (!projectId) throw new Error('Project is required for direct PO numbering');
     const vendorId = str(body.vendorId);
     const now = new Date();
+    const orderDateRaw = str(body.orderDate) ?? str(body.poDate);
+    let docDate = now;
+    if (orderDateRaw) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(orderDateRaw);
+      docDate = m
+        ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+        : new Date(orderDateRaw);
+      if (Number.isNaN(docDate.getTime())) throw new Error('Invalid PO date');
+    }
     const terms = parseTerms(
       Array.isArray(settings?.defaultPoTerms) && (settings?.defaultPoTerms as unknown[]).length > 0
         ? settings!.defaultPoTerms
@@ -1026,7 +1054,7 @@ export const quotationService = {
       const { prNumber, poNumber } = await allocateNextPrNumber(
         tx,
         projectId,
-        now,
+        docDate,
         settings?.fyStartMonth ?? 4,
         settings?.fyStartDay ?? 1,
         (settings as { docSequenceStart?: number } | null)?.docSequenceStart ?? 1,
@@ -1037,7 +1065,7 @@ export const quotationService = {
         data: {
           id: randomUUID(),
           prNumber,
-          prDate: now,
+          prDate: docDate,
           projectId,
           vendorId,
           requestedByEmployeeId: opts.employeeId ?? null,
@@ -1075,7 +1103,7 @@ export const quotationService = {
           id: randomUUID(),
           purchaseRequestId: pr.id,
           quotationNo,
-          quotationDate: now,
+          quotationDate: docDate,
           vendorId,
           vendorName,
           address,
@@ -1103,7 +1131,7 @@ export const quotationService = {
           projectId,
           purchaseRequestId: pr.id,
           quotationId: quote.id,
-          orderDate: now,
+          orderDate: docDate,
           status: 'OPEN',
           totalAmount: dec(totalAmount),
           termsAndConditions: terms,

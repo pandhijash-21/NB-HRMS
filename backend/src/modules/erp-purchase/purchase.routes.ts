@@ -122,7 +122,13 @@ purchaseRouter.get(
       const projectId = String(req.query.projectId ?? '').trim();
       if (!projectId) return res.status(400).json(fail('projectId is required'));
       const dateRaw = String(req.query.date ?? '').trim();
-      const docDate = dateRaw ? new Date(dateRaw) : new Date();
+      let docDate = new Date();
+      if (dateRaw) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateRaw);
+        docDate = m
+          ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+          : new Date(dateRaw);
+      }
       if (Number.isNaN(docDate.getTime())) {
         return res.status(400).json(fail('Invalid date'));
       }
@@ -470,6 +476,33 @@ purchaseRouter.post(
       );
     } catch (e: unknown) {
       return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to upload purchase order'));
+    }
+  },
+);
+
+purchaseRouter.get(
+  '/orders/uploaded/:id/file',
+  requireAuth,
+  purchaseFeature(['PURCHASE_PO', 'PURCHASE_PR', 'PURCHASE_QUOTATION'], 'READ'),
+  async (req: Request, res: Response) => {
+    try {
+      const { buffer, fileName, mimeType } = await purchaseService.downloadUploadedPurchaseOrder(
+        p(req.params.id),
+      );
+      const safeName = fileName.replace(/["\r\n]/g, '_');
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      );
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, x-filename');
+      res.setHeader('x-filename', encodeURIComponent(fileName));
+      res.setHeader('Content-Length', String(buffer.length));
+      return res.send(buffer);
+    } catch (e: unknown) {
+      return res
+        .status(400)
+        .json(fail(e instanceof Error ? e.message : 'Failed to download uploaded purchase order'));
     }
   },
 );

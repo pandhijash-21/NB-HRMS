@@ -260,9 +260,16 @@ export const leaveApprovalWorkflowService = {
 
     if (steps.length === 0) {
       // Fallback to active Admin/HR user so applications can always be reviewed
+      const fallbackRoles = await prisma.role.findMany({ select: { id: true, name: true } });
+      const fallbackRoleIds = fallbackRoles
+        .filter((r) => {
+          const key = String(r.name ?? '').toUpperCase().replace(/[\s_-]+/g, '');
+          return key === 'ADMIN' || key === 'HR' || key === 'HRMANAGER';
+        })
+        .map((r) => r.id);
       const fallbackAdmin = await prisma.user.findFirst({
         where: {
-          role: { name: { in: ['ADMIN', 'HR', 'HR_MANAGER'] } },
+          roleId: { in: fallbackRoleIds },
           isActive: true,
         },
         select: { id: true },

@@ -143,6 +143,15 @@ class Permissions {
     return isSuperAdmin(role) || isSystemAdmin(role);
   }
 
+  static bool isEmployeeRole(String? role) {
+    final r = (role ?? '').toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    return r == 'EMPLOYEE';
+  }
+
+  static bool isCoreSystemRole(String? role, {bool isSystem = false}) {
+    return isSystem || isSuperAdmin(role) || isSystemAdmin(role) || isEmployeeRole(role);
+  }
+
   static bool canCreateAdmins(String? role) {
     return isSuperAdmin(role);
   }

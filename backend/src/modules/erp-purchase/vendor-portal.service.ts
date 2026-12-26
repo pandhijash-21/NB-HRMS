@@ -504,9 +504,11 @@ export const vendorPortalService = {
         id: l.id,
         materialId: l.materialId,
         itemCode: l.itemCode,
+        brand: str(l.brand),
         itemName: l.itemName,
         unitCode: l.unitCode,
-        size: l.size,
+        size: str(l.size) ?? str(l.sizeCode),
+        sizeCode: str(l.sizeCode),
         qty: Number(l.qty),
         // PR-creation remark + optional post-approval agency remark
         remark: combinedLineRemark(l.remark, l.vendorRemark),
@@ -523,6 +525,18 @@ export const vendorPortalService = {
 
     const vendorName = str(body.vendorName);
     if (!vendorName) throw httpError('Company / vendor name is required');
+
+    const rawLines = Array.isArray(body.lines) ? body.lines : [];
+    if (rawLines.length === 0) throw httpError('Quotation lines are required');
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = (rawLines[i] ?? {}) as Record<string, unknown>;
+      const brand = str(line.brand);
+      if (!brand) throw httpError(`Line ${i + 1}: brand is required`);
+      const rate = Number(line.rate);
+      if (!Number.isFinite(rate) || rate <= 0) {
+        throw httpError(`Line ${i + 1}: rate must be greater than 0`);
+      }
+    }
 
     // Match contractor by verified email when possible
     const contractor = await prisma.erpContractor.findFirst({

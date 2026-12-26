@@ -89,6 +89,9 @@ import '../../features/rbac/data/rbac_repository.dart';
 import '../../features/rbac/presentation/bloc/admin_users_bloc.dart';
 import '../../features/rbac/presentation/bloc/admin_roles_bloc.dart';
 import '../../features/rbac/presentation/bloc/admin_role_detail_bloc.dart';
+import '../../features/rbac/presentation/bloc/admin_employee_permission_bloc.dart';
+import '../../features/org/presentation/bloc/designations_bloc.dart';
+import '../../features/org/data/org_repository.dart';
 import '../../features/rbac/presentation/screens/admin_users_screen.dart';
 import '../../features/rbac/presentation/screens/admin_roles_screen.dart';
 import '../../features/rbac/presentation/screens/admin_role_detail_screen.dart';
@@ -1277,7 +1280,12 @@ GoRouter createAppRouter(AuthBloc authBloc) {
           ),
           GoRoute(
             path: '/admin/designations',
-            builder: (context, state) => const DesignationsScreen(),
+            builder: (context, state) => BlocProvider(
+              create: (context) => DesignationsBloc(
+                orgRepository: context.read<OrgRepository>(),
+              ),
+              child: const DesignationsScreen(),
+            ),
           ),
           GoRoute(
             path: '/admin/employees',
@@ -1398,9 +1406,14 @@ GoRouter createAppRouter(AuthBloc authBloc) {
                 );
               }
               final name = state.uri.queryParameters['name'];
-              return AdminEmployeePermissionScreen(
-                userId: userId,
-                displayName: name,
+              return BlocProvider(
+                create: (context) => AdminEmployeePermissionBloc(
+                  rbacRepository: context.read<RbacRepository>(),
+                ),
+                child: AdminEmployeePermissionScreen(
+                  userId: userId,
+                  displayName: name,
+                ),
               );
             },
           ),

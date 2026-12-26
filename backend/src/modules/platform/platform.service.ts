@@ -263,11 +263,10 @@ export const platformService = {
           },
         });
 
-        const sysAdminRole = await tenantPrisma.role.findFirst({
-          where: { name: 'ADMIN', isActive: true },
-        }) ?? await tenantPrisma.role.findFirst({
-          where: { name: { in: ['ADMIN', 'SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR'] }, isActive: true },
-          orderBy: { isSystem: 'desc' },
+        const tenantRoles = await tenantPrisma.role.findMany({ where: { isActive: true } });
+        const sysAdminRole = tenantRoles.find((r) => {
+          const key = String(r.name ?? '').toUpperCase().replace(/[\s_-]+/g, '');
+          return key === 'ADMIN' || key === 'SYSTEMADMIN' || key === 'SYSTEMADMINISTRATOR';
         });
         if (!sysAdminRole) {
           throw new Error('Admin role could not be initialized in the new tenant database.');
@@ -1131,7 +1130,7 @@ export async function verifySuperAdminPassword(superAdminUserId?: string, passwo
       where: {
         OR: [
           { username: 'superadmin' },
-          { role: { name: 'SUPERADMIN' } },
+          { role: { name: { in: ['SUPERADMIN', 'Superadmin'] } } },
         ],
       },
       select: { passwordHash: true },

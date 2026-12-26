@@ -54,6 +54,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
   bool _freightGstApplicable = false;
   String? _vendorStateCode;
   final Map<String, TextEditingController> _rateCtrls = {};
+  final Map<String, TextEditingController> _brandCtrls = {};
   String? _submittedNo;
   bool _busy = false;
 
@@ -82,6 +83,9 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     _ratingCtrl.dispose();
     _paymentTermsCtrl.dispose();
     for (final c in _rateCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _brandCtrls.values) {
       c.dispose();
     }
     _dio.close();
@@ -147,11 +151,16 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
       for (final c in _rateCtrls.values) {
         c.dispose();
       }
+      for (final c in _brandCtrls.values) {
+        c.dispose();
+      }
       _rateCtrls.clear();
+      _brandCtrls.clear();
       for (final l in lines) {
         final m = Map<String, dynamic>.from(l as Map);
         final id = m['id']?.toString() ?? '';
         _rateCtrls[id] = TextEditingController();
+        _brandCtrls[id] = TextEditingController(text: m['brand']?.toString() ?? '');
       }
       final vendor = data['vendor'];
       if (vendor is Map) {
@@ -207,6 +216,11 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
     for (final l in lines) {
       final m = Map<String, dynamic>.from(l as Map);
       final id = m['id']?.toString() ?? '';
+      final brand = (_brandCtrls[id]?.text ?? '').trim();
+      if (brand.isEmpty) {
+        setState(() => _error = 'Enter brand for ${m['itemName']}');
+        return;
+      }
       final rate = _d(_rateCtrls[id]!);
       if (rate <= 0) {
         setState(() => _error = 'Enter rate for ${m['itemName']}');
@@ -217,7 +231,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
         'purchaseRequestLineId': id,
         'materialId': m['materialId'],
         'itemCode': m['itemCode'],
-        'brand': m['brand'],
+        'brand': brand,
         'itemName': m['itemName'],
         'unitCode': m['unitCode'],
         'size': m['size'],
@@ -476,7 +490,7 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                         if (sizeVal != null && sizeVal.isNotEmpty)
                                           'Size: $sizeVal',
                                         if (brandVal != null && brandVal.isNotEmpty)
-                                          'Brand: $brandVal',
+                                          'Requested brand: $brandVal',
                                         'Qty ${m['qty']}${m['unitCode'] != null ? ' ${m['unitCode']}' : ''}',
                                         if (rate > 0) 'Amount: ${money.format(lineAmt)}',
                                       ];
@@ -527,6 +541,18 @@ class _VendorQuotationPortalScreenState extends State<VendorQuotationPortalScree
                                                 ),
                                               ),
                                             const SizedBox(height: 6),
+                                            TextField(
+                                              controller: _brandCtrls[id],
+                                              decoration: InputDecoration(
+                                                labelText: 'Brand for ${m['itemName']} *',
+                                                hintText: brandVal != null && brandVal.isNotEmpty
+                                                    ? brandVal
+                                                    : 'Brand / make you are quoting',
+                                                border: const OutlineInputBorder(),
+                                              ),
+                                              textCapitalization: TextCapitalization.words,
+                                            ),
+                                            const SizedBox(height: 8),
                                             TextField(
                                               controller: _rateCtrls[id],
                                               decoration: InputDecoration(

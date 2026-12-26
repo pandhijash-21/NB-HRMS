@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/realtime/app_event_bus.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/widgets/header_action_button.dart';
 import '../../../auth/domain/permissions.dart';
@@ -20,11 +23,23 @@ class _OrganizationsScreenState extends State<OrganizationsScreen> {
   bool _loading = false;
   String? _error;
   List<Organization> _organizations = [];
+  StreamSubscription<ErpRealtimeEvent>? _sub;
 
   @override
   void initState() {
     super.initState();
     _loadOrganizations();
+    _sub = AppEventBus.instance.on<ErpRealtimeEvent>().listen((event) {
+      if (event.module == 'organizations') {
+        _loadOrganizations();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadOrganizations() async {

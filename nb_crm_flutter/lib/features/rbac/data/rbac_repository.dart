@@ -1,7 +1,16 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/network/dio_client.dart';
+import '../../../core/realtime/app_event_bus.dart';
 import '../domain/rbac_models.dart';
+
+void _fireRbacMutated(String module, {String? entityId, String? action}) {
+  AppEventBus.instance.fireErpMutated(
+    module: module,
+    entityId: entityId,
+    action: action,
+  );
+}
 
 class RbacRepository {
   final DioClient _dio;
@@ -29,7 +38,7 @@ class RbacRepository {
   }
 
   Future<UserAccount> createUser(Map<String, dynamic> data) async {
-    return _dio.postEnvelope<UserAccount>(
+    final created = await _dio.postEnvelope<UserAccount>(
       'admin/users',
       data: data,
       parse: (raw) {
@@ -39,10 +48,12 @@ class RbacRepository {
         return UserAccount.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('users', entityId: created.id, action: 'created');
+    return created;
   }
 
   Future<UserAccount> updateUser(String id, Map<String, dynamic> data) async {
-    return _dio.patchEnvelope<UserAccount>(
+    final updated = await _dio.patchEnvelope<UserAccount>(
       'admin/users/$id',
       data: data,
       parse: (raw) {
@@ -52,6 +63,8 @@ class RbacRepository {
         return UserAccount.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('users', entityId: id, action: 'updated');
+    return updated;
   }
 
   Future<void> unblockLogin(String userId) async {
@@ -67,6 +80,7 @@ class RbacRepository {
       'admin/users/$id',
       parse: (_) {},
     );
+    _fireRbacMutated('users', entityId: id, action: 'deleted');
   }
 
   Future<AccountCredentials> getUserCredentials(String userId) async {
@@ -129,7 +143,7 @@ class RbacRepository {
   }
 
   Future<RoleSummary> createRole(Map<String, dynamic> data) async {
-    return _dio.postEnvelope<RoleSummary>(
+    final created = await _dio.postEnvelope<RoleSummary>(
       'admin/roles',
       data: data,
       parse: (raw) {
@@ -139,10 +153,12 @@ class RbacRepository {
         return RoleSummary.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('roles', entityId: created.id, action: 'created');
+    return created;
   }
 
   Future<RoleSummary> updateRole(String id, Map<String, dynamic> data) async {
-    return _dio.patchEnvelope<RoleSummary>(
+    final updated = await _dio.patchEnvelope<RoleSummary>(
       'admin/roles/$id',
       data: data,
       parse: (raw) {
@@ -152,6 +168,8 @@ class RbacRepository {
         return RoleSummary.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('roles', entityId: id, action: 'updated');
+    return updated;
   }
 
   Future<void> deleteRole(String id) async {
@@ -159,6 +177,7 @@ class RbacRepository {
       'admin/roles/$id',
       parse: (_) {},
     );
+    _fireRbacMutated('roles', entityId: id, action: 'deleted');
   }
 
   Future<List<ModulePermission>> getRolePermissions(String roleId) async {
@@ -173,11 +192,13 @@ class RbacRepository {
     String moduleKey,
     Map<String, dynamic> data,
   ) async {
-    return _dio.patchEnvelope<List<ModulePermission>>(
+    final updated = await _dio.patchEnvelope<List<ModulePermission>>(
       'admin/roles/$roleId/permissions/$moduleKey',
       data: data,
       parse: _parsePermissionList,
     );
+    _fireRbacMutated('roles', entityId: roleId, action: 'permission');
+    return updated;
   }
 
   Future<PermissionCatalogTree> getPermissionCatalog() async {
@@ -209,7 +230,7 @@ class RbacRepository {
     String moduleKey,
     Map<String, dynamic> data,
   ) async {
-    return _dio.patchEnvelope<UserPermissionMatrix>(
+    final updated = await _dio.patchEnvelope<UserPermissionMatrix>(
       'admin/users/$userId/permissions/$moduleKey',
       data: data,
       parse: (raw) {
@@ -219,10 +240,12 @@ class RbacRepository {
         return UserPermissionMatrix.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('users', entityId: userId, action: 'permission');
+    return updated;
   }
 
   Future<UserPermissionMatrix> resetUserPermissions(String userId) async {
-    return _dio.postEnvelope<UserPermissionMatrix>(
+    final updated = await _dio.postEnvelope<UserPermissionMatrix>(
       'admin/users/$userId/permissions/reset',
       data: const {},
       parse: (raw) {
@@ -232,6 +255,8 @@ class RbacRepository {
         return UserPermissionMatrix.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('users', entityId: userId, action: 'permission');
+    return updated;
   }
 
   Future<List<SystemModule>> listModules() async {
@@ -249,7 +274,7 @@ class RbacRepository {
   }
 
   Future<SystemModule> createModule(Map<String, dynamic> data) async {
-    return _dio.postEnvelope<SystemModule>(
+    final created = await _dio.postEnvelope<SystemModule>(
       'admin/modules',
       data: data,
       parse: (raw) {
@@ -259,6 +284,8 @@ class RbacRepository {
         return SystemModule.fromJson(Map<String, dynamic>.from(raw));
       },
     );
+    _fireRbacMutated('roles', entityId: created.key, action: 'module');
+    return created;
   }
 
   Future<SystemModule> updateModule(String key, Map<String, dynamic> data) async {

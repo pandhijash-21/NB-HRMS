@@ -1,4 +1,5 @@
 import '../../../core/network/dio_client.dart';
+import '../../../core/realtime/app_event_bus.dart';
 import '../domain/lookup_models.dart';
 
 class LookupRepository {
@@ -60,7 +61,7 @@ class LookupRepository {
     required String label,
     int? sortOrder,
   }) async {
-    return _dio.postEnvelope<LookupOption>(
+    final created = await _dio.postEnvelope<LookupOption>(
       'admin/lookups',
       data: {
         'category': category,
@@ -70,6 +71,13 @@ class LookupRepository {
       },
       parse: (raw) => LookupOption.fromJson(Map<String, dynamic>.from(raw as Map)),
     );
+    invalidateCategory(category);
+    AppEventBus.instance.fireErpMutated(
+      module: 'lookups',
+      entityId: category,
+      action: 'created',
+    );
+    return created;
   }
 
   Future<LookupOption> update(
@@ -78,8 +86,9 @@ class LookupRepository {
     String? label,
     bool? isActive,
     int? sortOrder,
+    String? category,
   }) async {
-    return _dio.patchEnvelope<LookupOption>(
+    final updated = await _dio.patchEnvelope<LookupOption>(
       'admin/lookups/$id',
       data: {
         if (code != null) 'code': code,
@@ -89,12 +98,30 @@ class LookupRepository {
       },
       parse: (raw) => LookupOption.fromJson(Map<String, dynamic>.from(raw as Map)),
     );
+    final cat = category ?? updated.category;
+    if (cat.isNotEmpty) {
+      invalidateCategory(cat);
+    } else {
+      clearCache();
+    }
+    AppEventBus.instance.fireErpMutated(
+      module: 'lookups',
+      entityId: cat.isNotEmpty ? cat : 'all',
+      action: 'updated',
+    );
+    return updated;
   }
 
   Future<void> delete(String id) async {
     await _dio.deleteEnvelope<void>(
       'admin/lookups/$id',
       parse: (_) {},
+    );
+    clearCache();
+    AppEventBus.instance.fireErpMutated(
+      module: 'lookups',
+      entityId: 'all',
+      action: 'deleted',
     );
   }
 }

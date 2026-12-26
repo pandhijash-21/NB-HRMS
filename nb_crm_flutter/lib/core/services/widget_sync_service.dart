@@ -90,7 +90,8 @@ class WidgetSyncService {
       }
 
       await HomeWidget.saveWidgetData<String>('employee_name', employeeName);
-      await HomeWidget.saveWidgetData<String>('employee_code', employeeCode ?? '');
+      final staffCode = employeeCode?.trim() ?? '';
+      await HomeWidget.saveWidgetData<String>('employee_code', staffCode);
       await HomeWidget.saveWidgetData<String>('date_str', dateStr);
       await HomeWidget.saveWidgetData<String>('punch_in', punchedIn ? formatTime(punchInIso) : '—');
       await HomeWidget.saveWidgetData<String>('punch_out', punchedOut ? formatTime(punchOutIso) : '—');

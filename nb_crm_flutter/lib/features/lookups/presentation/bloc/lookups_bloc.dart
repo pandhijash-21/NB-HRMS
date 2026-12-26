@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/bloc/load_status.dart';
+import '../../../../core/realtime/app_event_bus.dart';
 import '../../data/lookup_repository.dart';
 import '../../domain/lookup_models.dart';
 
@@ -132,9 +135,15 @@ class LookupsBloc extends Bloc<LookupsEvent, LookupsState> {
     on<LookupOptionCreated>(_onOptionCreated);
     on<LookupOptionUpdated>(_onOptionUpdated);
     on<LookupOptionDeleted>(_onOptionDeleted);
+    _sub = AppEventBus.instance.on<ErpRealtimeEvent>().listen((event) {
+      if (event.module == 'lookups' && state.status != LoadStatus.initial) {
+        add(const LookupsLoadRequested());
+      }
+    });
   }
 
   final LookupRepository _lookupRepository;
+  StreamSubscription<ErpRealtimeEvent>? _sub;
 
   Future<void> _onLoadRequested(
     LookupsLoadRequested event,
@@ -227,5 +236,11 @@ class LookupsBloc extends Bloc<LookupsEvent, LookupsState> {
         errorMessage: e.toString(),
       ));
     }
+  }
+
+  @override
+  Future<void> close() {
+    _sub?.cancel();
+    return super.close();
   }
 }

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/bloc/load_status.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/widgets/header_action_button.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
-import '../../data/org_repository.dart';
 import '../../domain/org_models.dart';
+import '../bloc/designations_bloc.dart';
+import '../../../../core/utils/title_case_label.dart';
 
 class DesignationsScreen extends StatefulWidget {
   const DesignationsScreen({super.key});
@@ -17,47 +19,18 @@ class DesignationsScreen extends StatefulWidget {
 
 class _DesignationsScreenState extends State<DesignationsScreen> {
   final _nameCtrl = TextEditingController();
-  bool _creating = false;
-  bool _loading = false;
-  String? _error;
-  List<Designation> _designations = [];
+  String? _createError;
 
   @override
   void initState() {
     super.initState();
-    _loadDesignations();
+    context.read<DesignationsBloc>().add(const DesignationsLoadRequested());
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadDesignations() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final list = await context.read<OrgRepository>().listDesignations(
-            isAlias: false,
-            includeInactive: true,
-          );
-      if (mounted) {
-        setState(() {
-          _designations = list;
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString();
-          _loading = false;
-        });
-      }
-    }
   }
 
   @override
@@ -71,7 +44,34 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
       return _accessDenied(isDark);
     }
 
-    return Scaffold(
+    return BlocConsumer<DesignationsBloc, DesignationsState>(
+      listenWhen: (prev, curr) =>
+          prev.actionMessage != curr.actionMessage ||
+          prev.errorMessage != curr.errorMessage ||
+          prev.isActing != curr.isActing,
+      listener: (context, state) {
+        if (state.actionMessage == 'Designation added') {
+          _nameCtrl.clear();
+          setState(() => _createError = null);
+        }
+        if (state.errorMessage != null &&
+            !state.isActing &&
+            _nameCtrl.text.trim().isNotEmpty) {
+          setState(() => _createError = state.errorMessage);
+        }
+        final message = state.actionMessage ??
+            (state.designations.isNotEmpty ? state.errorMessage : null);
+        if (message != null && message.trim().isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(message.replaceFirst('Exception: ', '')),
+              backgroundColor: state.errorMessage != null ? Colors.red : null,
+            ),
+          );
+        }
+      },
+      builder: (context, designationsState) {
+        return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
@@ -92,7 +92,9 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
             tooltip: 'Refresh',
             label: 'Refresh',
             icon: const Icon(Icons.refresh_rounded, size: 18, color: Color(0xFFC5A059)),
-            onPressed: _loadDesignations,
+            onPressed: () => context
+                .read<DesignationsBloc>()
+                .add(const DesignationsLoadRequested()),
           ),
           const SizedBox(width: 8),
         ],
@@ -128,31 +130,37 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            _buildCreateDesignationCard(isDark),
+            _buildCreateDesignationCard(isDark, designationsState),
             const SizedBox(height: 20),
-            _buildContent(isDark),
+            _buildContent(isDark, designationsState),
           ],
         ),
       ),
+        );
+      },
     );
   }
 
-  Widget _buildContent(bool isDark) {
-    if (_loading && _designations.isEmpty) {
+  Widget _buildContent(bool isDark, DesignationsState designationsState) {
+    if (designationsState.status == LoadStatus.loading &&
+        designationsState.designations.isEmpty) {
       return _LoadingCard(isDark: isDark);
     }
-    if (_error != null && _designations.isEmpty) {
+    if (designationsState.status == LoadStatus.failure &&
+        designationsState.designations.isEmpty) {
       return _ErrorCard(
         isDark: isDark,
         message: 'Failed to load designations',
-        detail: _error!,
-        onRetry: _loadDesignations,
+        detail: designationsState.errorMessage ?? 'Unknown error',
+        onRetry: () => context
+            .read<DesignationsBloc>()
+            .add(const DesignationsLoadRequested()),
       );
     }
-    return _buildDesignationsList(_designations, isDark);
+    return _buildDesignationsList(designationsState.designations, isDark);
   }
 
-  Widget _buildCreateDesignationCard(bool isDark) {
+  Widget _buildCreateDesignationCard(bool isDark, DesignationsState designationsState) {
     return Card(
       elevation: 0,
       color: isDark ? const Color(0xFF1E1B18) : Colors.white,
@@ -211,22 +219,35 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
                 ),
               ),
               style: const TextStyle(fontWeight: FontWeight.w600),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _createError = null),
             ),
+            if (_createError != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _createError!.replaceFirst('Exception: ', ''),
+                style: const TextStyle(
+                  color: Colors.red,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerRight,
               child: SizedBox(
                 height: 40,
                 child: FilledButton.icon(
-                  onPressed: _creating || _nameCtrl.text.trim().isEmpty ? null : _createDesignation,
+                  onPressed: designationsState.isActing || _nameCtrl.text.trim().isEmpty
+                      ? null
+                      : _createDesignation,
                   style: FilledButton.styleFrom(
                     backgroundColor: isDark ? const Color(0xFFC5A059) : const Color(0xFF263238),
                     foregroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
                     disabledBackgroundColor: isDark ? const Color(0xFFC5A059).withValues(alpha: 0.3) : const Color(0xFFCFD8DC),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  icon: _creating
+                  icon: designationsState.isActing
                       ? const SizedBox(
                           width: 14,
                           height: 14,
@@ -234,7 +255,7 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
                         )
                       : const Icon(Icons.add_rounded, size: 16),
                   label: Text(
-                    _creating ? 'Adding…' : 'Add',
+                    designationsState.isActing ? 'Adding…' : 'Add',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -349,7 +370,7 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
               const SizedBox(width: 14),
               Expanded(
                 child: Text(
-                  d.name,
+                  titleCaseLabel(d.name),
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
@@ -397,35 +418,15 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
     );
   }
 
-  Future<void> _createDesignation() async {
-    setState(() => _creating = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await context.read<OrgRepository>().createDesignation(
-            name: _nameCtrl.text.trim(),
-          );
-      _nameCtrl.clear();
-      _loadDesignations();
-      messenger.showSnackBar(const SnackBar(content: Text('Designation added')));
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
-      );
-    } finally {
-      if (mounted) setState(() => _creating = false);
-    }
+  void _createDesignation() {
+    setState(() => _createError = null);
+    context.read<DesignationsBloc>().add(DesignationCreated(_nameCtrl.text.trim()));
   }
 
-  Future<void> _toggleDesignation(String id, bool isActive) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await context.read<OrgRepository>().updateDesignation(id, isActive: isActive);
-      _loadDesignations();
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Update failed: $e'), backgroundColor: Colors.red),
-      );
-    }
+  void _toggleDesignation(String id, bool isActive) {
+    context.read<DesignationsBloc>().add(
+          DesignationToggled(id: id, isActive: isActive),
+        );
   }
 
   Future<void> _confirmDeleteDesignation(Designation d) async {
@@ -448,16 +449,7 @@ class _DesignationsScreenState extends State<DesignationsScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await context.read<OrgRepository>().deleteDesignation(d.id);
-      _loadDesignations();
-      messenger.showSnackBar(const SnackBar(content: Text('Designation deleted / deactivated')));
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
-      );
-    }
+    context.read<DesignationsBloc>().add(DesignationDeleted(d.id));
   }
 
   Widget _accessDenied(bool isDark) {

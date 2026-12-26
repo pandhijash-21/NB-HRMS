@@ -1,6 +1,8 @@
 import { prisma } from '../../config/prisma';
 import type { CreateRoleInput, UpdateRoleInput } from './types';
 import { isSuperAdminRole } from '../auth/permissions-map';
+import { canonicalRoleKey, isReservedAdminRoleName, toTitleCaseLabel } from '../../utils/displayName';
+import { findRoleByName } from './roleLookup';
 
 function pickDesignationLabel(
   designations: Array<{ name: string; isAlias: boolean }>,
@@ -57,18 +59,17 @@ export const roleService = {
       where.id = { in: roleIds };
     } else if (opts?.designationsOnly === true) {
       // Roles explicitly tied to a designation, plus single core organization admin role
-      const allowedSystemRoles = ['ADMIN', 'EMPLOYEE'];
       where.OR = [
         { designations: { some: { isActive: true } } },
-        { name: { in: allowedSystemRoles } },
+        { name: { in: ['ADMIN', 'Admin', 'EMPLOYEE', 'Employee'] } },
       ];
     }
 
-    const roles = await prisma.role.findMany({
+    const roles = (await prisma.role.findMany({
       where,
       include: roleInclude,
       orderBy: [{ isSystem: 'desc' }, { name: 'asc' }],
-    });
+    })).filter((r) => isSuperAdmin || !isSuperAdminRole(r.name));
 
     return roles.map((r) => ({
       id:          r.id,
@@ -124,22 +125,19 @@ export const roleService = {
   },
 
   async create(input: CreateRoleInput, creatorId: string) {
-    const name = input.name.trim().toUpperCase().replace(/\s+/g, '_');
-    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
-      return {
-        error: 'Role name must be uppercase letters, numbers, and underscores (e.g. HR_MANAGER)',
-        status: 400,
-      } as const;
+    const name = toTitleCaseLabel(input.name);
+    if (!name) {
+      return { error: 'Role name is required', status: 400 } as const;
     }
 
-    if (['SUPERADMIN', 'SYSTEM_ADMIN', 'SYSTEMADMIN', 'ADMIN'].includes(name)) {
+    if (isReservedAdminRoleName(name)) {
       return {
         error: 'Role name is reserved for core system administrators',
         status: 400,
       } as const;
     }
 
-    const clash = await prisma.role.findUnique({ where: { name } });
+    const clash = await findRoleByName(name);
     if (clash) return { error: 'Role name already exists', status: 409 } as const;
 
     const newRole = await prisma.role.create({
@@ -200,8 +198,9 @@ export const roleService = {
     const role = await prisma.role.findUnique({ where: { id } });
     if (!role) return { error: 'Role not found', status: 404 } as const;
 
-    if (input.name && input.name !== role.name) {
-      if (role.isSystem || ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'].includes(role.name)) {
+    const nextName = input.name ? toTitleCaseLabel(input.name) : undefined;
+    if (nextName && nextName !== role.name) {
+      if (role.isSystem || ['SUPERADMIN', 'SYSTEMADMIN', 'ADMIN', 'EMPLOYEE'].includes(canonicalRoleKey(role.name))) {
         return { error: 'Cannot rename a core system role', status: 400 } as const;
       }
       const userCount = await prisma.user.count({ where: { roleId: id, isActive: true } });
@@ -211,14 +210,14 @@ export const roleService = {
           status: 409,
         } as const;
       }
-      const clash = await prisma.role.findUnique({ where: { name: input.name } });
-      if (clash) return { error: 'Role name already exists', status: 409 } as const;
+      const clash = await findRoleByName(nextName);
+      if (clash && clash.id !== id) return { error: 'Role name already exists', status: 409 } as const;
     }
 
     return prisma.role.update({
       where: { id },
       data: {
-        ...(input.name        ? { name: input.name }               : {}),
+        ...(nextName ? { name: nextName } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         updatedBy: updaterId,
       },
@@ -232,7 +231,7 @@ export const roleService = {
     });
     if (!role) return { error: 'Role not found', status: 404 } as const;
 
-    if (role.isSystem || ['SUPERADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'].includes(role.name)) {
+    if (role.isSystem || ['SUPERADMIN', 'SYSTEMADMIN', 'ADMIN', 'EMPLOYEE'].includes(canonicalRoleKey(role.name))) {
       return { error: 'Cannot delete a core system role', status: 400 } as const;
     }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/realtime/master_data_sync.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/rbac_repository.dart';
 import '../domain/rbac_models.dart';
@@ -107,6 +108,7 @@ final usersListProvider =
 
 /// All roles (for user filters / assignment).
 final allRolesProvider = FutureProvider.autoDispose<List<RoleSummary>>((ref) async {
+  ref.watch(masterDataEpochProvider);
   return ref.watch(rbacRepositoryProvider).listRoles();
 });
 

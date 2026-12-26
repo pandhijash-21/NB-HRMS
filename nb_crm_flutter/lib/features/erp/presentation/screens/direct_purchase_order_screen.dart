@@ -3,6 +3,7 @@ import 'package:nb_crm_flutter/core/widgets/nb_searchable_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../core/router/app_back_button.dart';
 import '../../../lookups/data/lookup_repository.dart';
@@ -316,6 +317,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
   String? _vendorStateCode;
   String? _projectId;
   String? _previewPoNumber;
+  DateTime _orderDate = DateTime.now();
   String _gstMode = 'INCLUSIVE';
   String _gstTaxType = 'CGST_SGST';
   String _freightMode = 'INCLUSIVE';
@@ -395,7 +397,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
     try {
       final preview = await context
           .read<PurchaseRepository>()
-          .previewDocNumbers(projectId: projectId, date: DateTime.now());
+          .previewDocNumbers(projectId: projectId, date: _orderDate);
       if (!mounted) return;
       setState(
         () => _previewPoNumber = preview.poNumber.isEmpty
@@ -642,6 +644,7 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
         'gstNo': _gstCtrl.text.trim(),
         'panNo': _panCtrl.text.trim(),
         'projectId': _projectId,
+        'orderDate': DateFormat('yyyy-MM-dd').format(_orderDate),
         'remarks': _remarksCtrl.text.trim().isEmpty
             ? null
             : _remarksCtrl.text.trim(),
@@ -793,6 +796,29 @@ class _DirectPurchaseOrderScreenState extends State<DirectPurchaseOrderScreen> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _orderDate,
+                        firstDate: DateTime(1990),
+                        lastDate: DateTime.now(),
+                      );
+                      if (picked == null) return;
+                      setState(() => _orderDate = picked);
+                      _refreshPoPreview(_projectId);
+                    },
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'PO date *',
+                        helperText:
+                            'Use an earlier date to enter old POs. Numbering keeps the same PR/PO format for that date.',
+                        border: OutlineInputBorder(),
+                      ),
+                      child: Text(DateFormat('dd/MM/yyyy').format(_orderDate)),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   Row(
                     children: [

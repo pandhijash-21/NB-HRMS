@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/bloc/load_status.dart';
 import '../../../../core/router/app_back_button.dart';
 import '../../../../core/widgets/header_action_button.dart';
 import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
-import '../../data/rbac_repository.dart';
-import '../../domain/rbac_models.dart';
+import '../bloc/admin_employee_permission_bloc.dart';
 import '../widgets/permission_matrix_panel.dart';
 
 /// Full employee permission matrix (role baseline + ALLOW/DENY/INHERIT overrides).
@@ -27,55 +27,22 @@ class AdminEmployeePermissionScreen extends StatefulWidget {
 
 class _AdminEmployeePermissionScreenState
     extends State<AdminEmployeePermissionScreen> {
-  bool _loading = true;
-  String? _error;
-  PermissionCatalogTree? _catalog;
-  UserPermissionMatrix? _matrix;
-  bool _resetting = false;
-
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final repo = context.read<RbacRepository>();
-    try {
-      final results = await Future.wait([
-        repo.getPermissionCatalog(),
-        repo.getUserPermissions(widget.userId),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _catalog = results[0] as PermissionCatalogTree;
-        _matrix = results[1] as UserPermissionMatrix;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
-    }
+    context
+        .read<AdminEmployeePermissionBloc>()
+        .add(EmployeePermissionLoadRequested(widget.userId));
   }
 
   Future<void> _patch(String moduleKey, Map<String, dynamic> data) async {
-    final repo = context.read<RbacRepository>();
-    final updated = await repo.patchUserPermission(
-      widget.userId,
-      moduleKey,
-      data,
-    );
-    if (!mounted) return;
-    setState(() => _matrix = updated);
-
-    // Refresh live session so gates update immediately (no full page reload).
+    context.read<AdminEmployeePermissionBloc>().add(
+          EmployeePermissionPatched(
+            userId: widget.userId,
+            moduleKey: moduleKey,
+            data: data,
+          ),
+        );
     Future<void>.delayed(const Duration(milliseconds: 250), () {
       if (!mounted) return;
       context.read<AuthBloc>().add(const AuthPermissionsRefreshRequested());
@@ -108,35 +75,15 @@ class _AdminEmployeePermissionScreenState
       ),
     );
     if (ok != true || !mounted) return;
-
-    setState(() => _resetting = true);
-    try {
-      final updated =
-          await context.read<RbacRepository>().resetUserPermissions(widget.userId);
-      if (!mounted) return;
-      setState(() {
-        _matrix = updated;
-        _resetting = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Employee overrides reset to role defaults.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _resetting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
-    }
+    context
+        .read<AdminEmployeePermissionBloc>()
+        .add(EmployeePermissionResetRequested(widget.userId));
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthBloc>().state;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final titleName = widget.displayName ??
-        _matrix?.roleName ??
-        'Employee';
 
     if (!Permissions.canManageRoles(auth.permissions, auth.user?.role) &&
         !Permissions.canManageUsers(auth.permissions, auth.user?.role)) {
@@ -152,97 +99,126 @@ class _AdminEmployeePermissionScreenState
       );
     }
 
-    return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text(
-          'Employee Permissions',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 20,
-            color: isDark ? Colors.white : const Color(0xFF212F3D),
-            letterSpacing: -0.5,
+    return BlocListener<AdminEmployeePermissionBloc, AdminEmployeePermissionState>(
+      listenWhen: (prev, curr) =>
+          prev.actionMessage != curr.actionMessage ||
+          prev.errorMessage != curr.errorMessage,
+      listener: (context, state) {
+        final message = state.errorMessage ?? state.actionMessage;
+        if (message == null || message.trim().isEmpty) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message.replaceFirst('Exception: ', '')),
+            backgroundColor: state.errorMessage != null ? Colors.red : null,
           ),
-        ),
-        leading: const AppBackButton(fallbackLocation: '/admin/roles'),
-        actions: [
-          HeaderActionButton(
-            tooltip: 'Reset overrides',
-            label: 'Reset',
-            icon: Icon(
-              Icons.restart_alt_rounded,
-              size: 18,
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.8)
-                  : const Color(0xFF212F3D),
-            ),
-            onPressed: _resetting ? () {} : _reset,
-          ),
-          const SizedBox(width: 4),
-          HeaderActionButton(
-            tooltip: 'Refresh',
-            label: 'Refresh',
-            icon: Icon(
-              Icons.refresh_rounded,
-              size: 18,
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.8)
-                  : const Color(0xFF212F3D),
-            ),
-            onPressed: _load,
-          ),
-          const SizedBox(width: 12),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1.5),
-          child: Container(
-            color: isDark
-                ? const Color(0xFFC5A059).withValues(alpha: 0.15)
-                : const Color(0xFFCFD8DC),
-            height: 1.5,
-          ),
-        ),
-      ),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(color: Color(0xFFC5A059)),
-            )
-          : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _error!.replaceFirst('Exception: ', ''),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: _load,
-                        child: const Text('Retry'),
-                      ),
-                    ],
+        );
+      },
+      child: BlocBuilder<AdminEmployeePermissionBloc, AdminEmployeePermissionState>(
+        builder: (context, permState) {
+          final titleName = widget.displayName ??
+              permState.matrix?.roleName ??
+              'Employee';
+          return Scaffold(
+            backgroundColor:
+                isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
+            appBar: AppBar(
+              backgroundColor: isDark ? const Color(0xFF1A1816) : Colors.white,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              title: Text(
+                'Employee Permissions',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 20,
+                  color: isDark ? Colors.white : const Color(0xFF212F3D),
+                  letterSpacing: -0.5,
+                ),
+              ),
+              leading: const AppBackButton(fallbackLocation: '/admin/roles'),
+              actions: [
+                HeaderActionButton(
+                  tooltip: 'Reset overrides',
+                  label: 'Reset',
+                  icon: Icon(
+                    Icons.restart_alt_rounded,
+                    size: 18,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.8)
+                        : const Color(0xFF212F3D),
                   ),
-                )
-              : (_catalog != null && _matrix != null)
-                  ? PermissionMatrixPanel.employee(
-                      leading: _EmployeeHeader(
-                        name: titleName,
-                        roleName: _matrix?.roleName,
-                        overrideCount: _matrix?.overrides.length ?? 0,
-                      ),
-                      catalog: _catalog!,
-                      roleBaseline: _matrix!.rolePermissions,
-                      overridesByKey: _matrix!.overridesByKey,
-                      employeeViewScope: _matrix!.employeeViewScope,
-                      roleScope: _matrix!.roleScope,
-                      onEmployeePatch: _patch,
-                    )
-                  : const SizedBox.shrink(),
+                  onPressed: permState.isActing ? () {} : _reset,
+                ),
+                const SizedBox(width: 4),
+                HeaderActionButton(
+                  tooltip: 'Refresh',
+                  label: 'Refresh',
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.8)
+                        : const Color(0xFF212F3D),
+                  ),
+                  onPressed: () => context
+                      .read<AdminEmployeePermissionBloc>()
+                      .add(EmployeePermissionLoadRequested(widget.userId)),
+                ),
+                const SizedBox(width: 12),
+              ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1.5),
+                child: Container(
+                  color: isDark
+                      ? const Color(0xFFC5A059).withValues(alpha: 0.15)
+                      : const Color(0xFFCFD8DC),
+                  height: 1.5,
+                ),
+              ),
+            ),
+            body: permState.status == LoadStatus.loading && permState.matrix == null
+                ? const Center(
+                    child: CircularProgressIndicator(color: Color(0xFFC5A059)),
+                  )
+                : permState.status == LoadStatus.failure && permState.matrix == null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              (permState.errorMessage ?? 'Failed to load')
+                                  .replaceFirst('Exception: ', ''),
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: () => context
+                                  .read<AdminEmployeePermissionBloc>()
+                                  .add(EmployeePermissionLoadRequested(widget.userId)),
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : (permState.catalog != null && permState.matrix != null)
+                        ? PermissionMatrixPanel.employee(
+                            leading: _EmployeeHeader(
+                              name: titleName,
+                              roleName: permState.matrix?.roleName,
+                              overrideCount:
+                                  permState.matrix?.overrides.length ?? 0,
+                            ),
+                            catalog: permState.catalog!,
+                            roleBaseline: permState.matrix!.rolePermissions,
+                            overridesByKey: permState.matrix!.overridesByKey,
+                            employeeViewScope:
+                                permState.matrix!.employeeViewScope,
+                            roleScope: permState.matrix!.roleScope,
+                            onEmployeePatch: _patch,
+                          )
+                        : const SizedBox.shrink(),
+          );
+        },
+      ),
     );
   }
 }

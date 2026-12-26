@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/bloc/load_status.dart';
+import '../../../../core/realtime/app_event_bus.dart';
 import '../../data/rbac_repository.dart';
 import '../../domain/rbac_models.dart';
 
@@ -57,6 +60,18 @@ class AdminRoleDeleted extends AdminRolesEvent {
   List<Object?> get props => [id];
 }
 
+class AdminRoleEmployeesLoadRequested extends AdminRolesEvent {
+  const AdminRoleEmployeesLoadRequested();
+}
+
+class AdminRoleEmployeesSearchChanged extends AdminRolesEvent {
+  const AdminRoleEmployeesSearchChanged(this.search);
+  final String search;
+
+  @override
+  List<Object?> get props => [search];
+}
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
@@ -69,6 +84,10 @@ class AdminRolesState extends Equatable {
     this.isActing = false,
     this.errorMessage,
     this.actionMessage,
+    this.employeesStatus = LoadStatus.initial,
+    this.employees = const [],
+    this.employeeSearch = '',
+    this.employeesError,
   });
 
   final LoadStatus status;
@@ -78,6 +97,10 @@ class AdminRolesState extends Equatable {
   final bool isActing;
   final String? errorMessage;
   final String? actionMessage;
+  final LoadStatus employeesStatus;
+  final List<UserAccount> employees;
+  final String employeeSearch;
+  final String? employeesError;
 
   AdminRolesState copyWith({
     LoadStatus? status,
@@ -87,6 +110,10 @@ class AdminRolesState extends Equatable {
     bool? isActing,
     String? errorMessage,
     String? actionMessage,
+    LoadStatus? employeesStatus,
+    List<UserAccount>? employees,
+    String? employeeSearch,
+    String? employeesError,
   }) {
     return AdminRolesState(
       status: status ?? this.status,
@@ -96,6 +123,10 @@ class AdminRolesState extends Equatable {
       isActing: isActing ?? this.isActing,
       errorMessage: errorMessage,
       actionMessage: actionMessage,
+      employeesStatus: employeesStatus ?? this.employeesStatus,
+      employees: employees ?? this.employees,
+      employeeSearch: employeeSearch ?? this.employeeSearch,
+      employeesError: employeesError,
     );
   }
 
@@ -109,6 +140,17 @@ class AdminRolesState extends Equatable {
     }).toList();
   }
 
+  List<UserAccount> get filteredEmployees {
+    final q = employeeSearch.trim().toLowerCase();
+    if (q.isEmpty) return employees;
+    return employees.where((u) {
+      final hay =
+          '${u.displayName} ${u.displaySubtitle} ${u.role.name} ${u.username ?? ''}'
+              .toLowerCase();
+      return hay.contains(q);
+    }).toList();
+  }
+
   @override
   List<Object?> get props => [
         status,
@@ -118,6 +160,10 @@ class AdminRolesState extends Equatable {
         isActing,
         errorMessage,
         actionMessage,
+        employeesStatus,
+        employees,
+        employeeSearch,
+        employeesError,
       ];
 }
 
@@ -133,9 +179,22 @@ class AdminRolesBloc extends Bloc<AdminRolesEvent, AdminRolesState> {
     on<AdminRoleCreated>(_onRoleCreated);
     on<AdminRoleUpdated>(_onRoleUpdated);
     on<AdminRoleDeleted>(_onRoleDeleted);
+    on<AdminRoleEmployeesLoadRequested>(_onEmployeesLoadRequested);
+    on<AdminRoleEmployeesSearchChanged>(_onEmployeesSearchChanged);
+    _sub = AppEventBus.instance.on<ErpRealtimeEvent>().listen((event) {
+      if (event.module == 'roles' || event.module == 'designations') {
+        add(const AdminRolesLoadRequested());
+      }
+      if (event.module == 'users' || event.module == 'roles') {
+        if (state.employeesStatus != LoadStatus.initial) {
+          add(const AdminRoleEmployeesLoadRequested());
+        }
+      }
+    });
   }
 
   final RbacRepository _rbacRepository;
+  StreamSubscription<ErpRealtimeEvent>? _sub;
 
   Future<void> _fetchRoles(Emitter<AdminRolesState> emit, {required bool positionsOnly}) async {
     final roles = await _rbacRepository.listRoles(positionsOnly: positionsOnly);
@@ -149,12 +208,14 @@ class AdminRolesBloc extends Bloc<AdminRolesEvent, AdminRolesState> {
     AdminRolesLoadRequested event,
     Emitter<AdminRolesState> emit,
   ) async {
-    emit(state.copyWith(status: LoadStatus.loading, errorMessage: null));
+    if (state.roles.isEmpty) {
+      emit(state.copyWith(status: LoadStatus.loading, errorMessage: null));
+    }
     try {
       await _fetchRoles(emit, positionsOnly: state.positionsOnly);
     } catch (e) {
       emit(state.copyWith(
-        status: LoadStatus.failure,
+        status: state.roles.isEmpty ? LoadStatus.failure : LoadStatus.success,
         errorMessage: e.toString(),
       ));
     }
@@ -168,11 +229,15 @@ class AdminRolesBloc extends Bloc<AdminRolesEvent, AdminRolesState> {
     final nextPositionsOnly = event.positionsOnly ?? state.positionsOnly;
 
     emit(state.copyWith(
-      status: LoadStatus.loading,
+      status: nextPositionsOnly != state.positionsOnly ? LoadStatus.loading : state.status,
       search: nextSearch,
       positionsOnly: nextPositionsOnly,
       errorMessage: null,
     ));
+
+    if (nextPositionsOnly == state.positionsOnly && event.search != null) {
+      return;
+    }
 
     try {
       await _fetchRoles(emit, positionsOnly: nextPositionsOnly);
@@ -224,5 +289,40 @@ class AdminRolesBloc extends Bloc<AdminRolesEvent, AdminRolesState> {
     } catch (e) {
       emit(state.copyWith(isActing: false, errorMessage: e.toString()));
     }
+  }
+
+  Future<void> _onEmployeesLoadRequested(
+    AdminRoleEmployeesLoadRequested event,
+    Emitter<AdminRolesState> emit,
+  ) async {
+    if (state.employees.isEmpty) {
+      emit(state.copyWith(employeesStatus: LoadStatus.loading, employeesError: null));
+    }
+    try {
+      final users = await _rbacRepository.listUsers();
+      emit(state.copyWith(
+        employeesStatus: LoadStatus.success,
+        employees: users,
+        employeesError: null,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        employeesStatus: state.employees.isEmpty ? LoadStatus.failure : LoadStatus.success,
+        employeesError: e.toString(),
+      ));
+    }
+  }
+
+  Future<void> _onEmployeesSearchChanged(
+    AdminRoleEmployeesSearchChanged event,
+    Emitter<AdminRolesState> emit,
+  ) async {
+    emit(state.copyWith(employeeSearch: event.search));
+  }
+
+  @override
+  Future<void> close() {
+    _sub?.cancel();
+    return super.close();
   }
 }

@@ -278,7 +278,7 @@ export const employeeController = {
         if (target.includes('employee_code')) {
           message = "Employee Code already exists. Please use a unique code.";
         } else if (target.includes('institute_email')) {
-          message = "Institutional Email already exists. Please use a unique email.";
+          message = "Official Email already exists. Please use a unique email.";
         } else {
           message = "A record with this unique information already exists.";
         }

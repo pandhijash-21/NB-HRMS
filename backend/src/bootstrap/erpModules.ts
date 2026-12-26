@@ -1,5 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../config/prisma';
+import { findRoleByName, findRolesByNames } from '../modules/user-management/roleLookup';
+import { toTitleCaseLabel } from '../utils/displayName';
 
 export interface SystemSubmoduleDef {
   key: string;
@@ -597,33 +599,39 @@ export async function ensureErpModulePermissions(options?: {
   }
 
   // ── Core Administrative & System Roles ─────────────────────────────────
-  const superAdminRole = await prisma.role.upsert({
-    where: { name: 'SUPERADMIN' },
-    update: { isSystem: true, isActive: true },
-    create: {
-      name: 'SUPERADMIN',
-      description: 'Super Administrator with supreme authority over system administrators, administrative roles, and system configuration',
-      isSystem: true,
-      isActive: true,
-    },
-  });
+  const existingSuperAdmin = await findRoleByName('SUPERADMIN');
+  const superAdminRole = existingSuperAdmin
+    ? await prisma.role.update({
+        where: { id: existingSuperAdmin.id },
+        data: { isSystem: true, isActive: true },
+      })
+    : await prisma.role.create({
+        data: {
+          name: toTitleCaseLabel('SUPERADMIN'),
+          description: 'Super Administrator with supreme authority over system administrators, administrative roles, and system configuration',
+          isSystem: true,
+          isActive: true,
+        },
+      });
 
-  const adminRole = await prisma.role.upsert({
-    where: { name: 'ADMIN' },
-    update: { isSystem: true, isActive: true },
-    create: {
-      name: 'ADMIN',
-      description: 'Company System Administrator — capabilities controlled per company by Superadmin',
-      isSystem: true,
-      isActive: true,
-    },
-  });
+  const existingAdmin = await findRoleByName('ADMIN');
+  const adminRole = existingAdmin
+    ? await prisma.role.update({
+        where: { id: existingAdmin.id },
+        data: { isSystem: true, isActive: true },
+      })
+    : await prisma.role.create({
+        data: {
+          name: toTitleCaseLabel('ADMIN'),
+          description: 'Company System Administrator — capabilities controlled per company by Superadmin',
+          isSystem: true,
+          isActive: true,
+        },
+      });
 
   // Migrate any users currently assigned to obsolete SYSTEM_ADMIN or SYSTEM_ADMINISTRATOR roles to ADMIN
-  const obsoleteRoles = await prisma.role.findMany({
-    where: { name: { in: ['SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR', 'SYSTEMADMIN'] } },
-    select: { id: true, name: true },
-  });
+  const obsoleteRoles = (await findRolesByNames(['SYSTEM_ADMIN', 'SYSTEM_ADMINISTRATOR', 'SYSTEMADMIN']))
+    .map((r) => ({ id: r.id, name: r.name }));
   if (obsoleteRoles.length > 0) {
     const obsoleteIds = obsoleteRoles.map((r) => r.id);
     await prisma.user.updateMany({
@@ -637,20 +645,22 @@ export async function ensureErpModulePermissions(options?: {
     });
   }
 
-  const emp = await prisma.role.upsert({
-    where: { name: 'EMPLOYEE' },
-    update: { isSystem: true, isActive: true },
-    create: {
-      name: 'EMPLOYEE',
-      description: 'Default employee permissions',
-      isSystem: true,
-      isActive: true,
-    },
-  });
+  const existingEmployee = await findRoleByName('EMPLOYEE');
+  const emp = existingEmployee
+    ? await prisma.role.update({
+        where: { id: existingEmployee.id },
+        data: { isSystem: true, isActive: true },
+      })
+    : await prisma.role.create({
+        data: {
+          name: toTitleCaseLabel('EMPLOYEE'),
+          description: 'Default employee permissions',
+          isSystem: true,
+          isActive: true,
+        },
+      });
 
-  const elevated = await prisma.role.findMany({
-    where: { name: { in: ['HR', 'HR_MANAGER'] } },
-  });
+  const elevated = await findRolesByNames(['HR', 'HR_MANAGER']);
 
   const allKeys = SYSTEM_SUBMODULES.map((m) => m.key);
 

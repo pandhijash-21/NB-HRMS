@@ -44,6 +44,7 @@ import 'features/auth/presentation/permission_guard.dart';
 import 'features/collaboration/presentation/notification_bell.dart';
 import 'core/widgets/in_app_notification_host.dart';
 import 'features/lookups/presentation/bloc/lookups_bloc.dart';
+import 'core/realtime/master_data_sync.dart';
 import 'core/router/url_strategy.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -135,7 +136,9 @@ void main() async {
           BlocProvider<LookupsBloc>.value(value: lookupsBloc),
         ],
         child: ProviderScope(
-          child: NbCrmApp(router: router),
+          child: MasterDataSyncHost(
+            child: NbCrmApp(router: router),
+          ),
         ),
       ),
     ),

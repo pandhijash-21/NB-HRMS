@@ -228,6 +228,10 @@ export const uploadService = {
     if (u.endsWith('.docx')) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     }
+    if (u.endsWith('.xls')) return 'application/vnd.ms-excel';
+    if (u.endsWith('.xlsx')) {
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
     return null;
   },
 

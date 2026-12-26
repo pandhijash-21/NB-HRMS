@@ -51,7 +51,7 @@ function AddressCard({ title, address }: { title: string; address: any }) {
         <Field label="Pincode" value={address.zipPostalCode} />
         <Field label="Country" value={address.country} />
         {address.personalEmail && <Field label="Personal Email" value={address.personalEmail} />}
-        {address.instituteEmail && <Field label="Institutional Email" value={address.instituteEmail} />}
+        {address.instituteEmail && <Field label="Official Email" value={address.instituteEmail} />}
         {address.phoneNo && <Field label="Phone" value={address.phoneNo} />}
         {address.mobileNo && <Field label="Mobile" value={address.mobileNo} />}
       </div>
@@ -103,8 +103,8 @@ function AddressFields({ prefix }: { prefix: "local" | "permanent" }) {
         <Input name={`${prefix}.personalEmail`} type="email" />
       </div>
       <div className="sm:col-span-2 space-y-1">
-        <Label>Institutional Email</Label>
-        <Input name={`${prefix}.instituteEmail`} type="email" placeholder="firstname.lastname@gandhinagaruni.ac.in" />
+        <Label>Official Email</Label>
+        <Input name={`${prefix}.instituteEmail`} type="email" placeholder="firstname.lastname@companyname.com" />
       </div>
     </div>
   );
@@ -330,8 +330,8 @@ export function AddressTab({ employeeId, isAdmin }: AddressTabProps) {
                 <Input {...register("local.personalEmail")} type="email" />
               </div>
               <div className="sm:col-span-2 space-y-1">
-                <Label>Institutional Email</Label>
-                <Input {...register("local.instituteEmail")} type="email" placeholder="firstname.lastname@gandhinagaruni.ac.in" />
+                <Label>Official Email</Label>
+                <Input {...register("local.instituteEmail")} type="email" placeholder="firstname.lastname@companyname.com" />
               </div>
             </div>
           </div>
@@ -400,8 +400,8 @@ export function AddressTab({ employeeId, isAdmin }: AddressTabProps) {
                   <Input {...register("permanent.personalEmail")} type="email" />
                 </div>
                 <div className="sm:col-span-2 space-y-1">
-                  <Label>Institutional Email</Label>
-                  <Input {...register("permanent.instituteEmail")} type="email" placeholder="firstname.lastname@gandhinagaruni.ac.in" />
+                  <Label>Official Email</Label>
+                  <Input {...register("permanent.instituteEmail")} type="email" placeholder="firstname.lastname@companyname.com" />
                 </div>
               </div>
             </div>

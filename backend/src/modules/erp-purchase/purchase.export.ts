@@ -57,6 +57,17 @@ function money(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function csVendorQuoteCell(
+  line: { brand?: string | null; rate: unknown } | undefined,
+  asPdf: boolean,
+): string | number {
+  if (!line) return asPdf ? '—' : '';
+  const brand = String(line.brand ?? '').trim();
+  const rate = money(Number(line.rate));
+  if (!brand) return asPdf ? `₹${rate.toFixed(2)}` : rate;
+  return asPdf ? `${brand}\n₹${rate.toFixed(2)}` : `${brand}\n${rate.toFixed(2)}`;
+}
+
 /**
  * PDFKit Helvetica / WinAnsi cannot encode many Unicode chars (em dash, middle dot, etc.).
  * Sanitize every string that goes into PDF text drawing.
@@ -391,7 +402,7 @@ function buildCsLineRows(input: CsExportInput): {
       recordLine(
         key,
         l.itemName,
-        l.brand ?? prLine?.brand,
+        prLine?.brand ?? l.brand,
         l.unitCode ?? prLine?.unitCode,
         l.qty ?? prLine?.qty,
         l.size ?? prLine?.size,
@@ -407,6 +418,10 @@ function buildCsLineRows(input: CsExportInput): {
       if (!ordered.includes(key)) {
         ordered.push(key);
         recordLine(key, l.itemName, l.brand, l.unitCode, l.qty, l.size);
+      }
+      if (lineMeta[key]) {
+        const requested = String(l.brand ?? '').trim();
+        lineMeta[key].make = requested || '—';
       }
     }
     for (const k of lineKeys) {
@@ -536,7 +551,7 @@ export async function buildComparisonSheetXlsx(
       const line = q.lines.find(
         (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
       );
-      values.push(line ? money(Number(line.rate)) : '');
+      values.push(csVendorQuoteCell(line, false));
     }
     row.values = values;
     for (let c = 1; c <= colCount; c++) {
@@ -838,7 +853,7 @@ export async function buildComparisonSheetPdf(
           const line = q.lines.find(
             (l) => (l.purchaseRequestLineId || `${l.itemName}|${l.materialId ?? ''}`) === key,
           );
-          return line ? `₹${money(Number(line.rate)).toFixed(2)}` : '—';
+          return String(csVendorQuoteCell(line, true));
         }),
       ],
       colW,

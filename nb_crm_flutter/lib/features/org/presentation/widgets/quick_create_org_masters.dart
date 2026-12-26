@@ -71,7 +71,7 @@ Future<Designation?> showQuickCreateDesignationDialog(BuildContext context) asyn
                         try {
                           final created = await ctx
                               .read<OrgRepository>()
-                              .createDesignation(name: name);
+                              .createDesignation(name: name.trim());
                           if (ctx.mounted) Navigator.pop(ctx, created);
                         } catch (e) {
                           setLocal(() {

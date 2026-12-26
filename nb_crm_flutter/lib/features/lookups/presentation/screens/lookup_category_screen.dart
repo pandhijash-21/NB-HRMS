@@ -204,7 +204,11 @@ class _LookupCategoryScreenState extends State<LookupCategoryScreen> {
 
   Future<void> _toggle(LookupOption o, bool isActive) async {
     try {
-      await context.read<LookupRepository>().update(o.id, isActive: isActive);
+      await context.read<LookupRepository>().update(
+            o.id,
+            isActive: isActive,
+            category: widget.category,
+          );
       if (mounted) {
         context.read<LookupsBloc>().add(const LookupsLoadRequested());
       }

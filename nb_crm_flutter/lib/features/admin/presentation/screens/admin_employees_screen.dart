@@ -1225,6 +1225,16 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
                 label: 'Role',
                 value: _roleId,
                 helper: 'RBAC role for permissions. Leave empty for default EMPLOYEE.',
+                infoTooltip: 'What is a role?',
+                onInfo: () => _showWorkforceFieldInfo(
+                  context,
+                  title: 'Role',
+                  body:
+                      'A role controls what this person can open and do in the system.\n\n'
+                      'Unique roles are assigned separately when someone needs extra permissions.\n'
+                      'Designation roles are created from a job designation, so employees with that designation get those permissions automatically.\n\n'
+                      'Leave Role empty to use the default EMPLOYEE role.',
+                ),
                 items: [
                   const DropdownMenuItem<String?>(value: null, child: Text('Default (EMPLOYEE)')),
                   ...roles.map(
@@ -1270,6 +1280,14 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
                 isDark: isDark,
                 label: 'Designation *',
                 value: _designation,
+                infoTooltip: 'What is a designation?',
+                onInfo: () => _showWorkforceFieldInfo(
+                  context,
+                  title: 'Designation',
+                  body:
+                      'A designation is the employee’s job title, such as Professor or Clerk.\n\n'
+                      'Each designation has a matching designation role for permissions. Choose the job title here; manage the titles under Configurations → Designations.',
+                ),
                 items: [
                   const DropdownMenuItem<String?>(value: null, child: Text('Select designation...')),
                   ...designations.map(
@@ -1469,26 +1487,49 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
     required ValueChanged<String?> onChanged,
     String? helper,
     String? Function(String?)? validator,
+    String? infoTooltip,
+    VoidCallback? onInfo,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          NbDropdownButtonFormField<String?>(
-            initialValue: value,
-            dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
-            style: TextStyle(
-              color: isDark ? Colors.white : const Color(0xFF212F3D),
-              fontWeight: FontWeight.w600,
-            ),
-            decoration: InputDecoration(
-              labelText: label,
-              border: const OutlineInputBorder(),
-            ),
-            items: items,
-            onChanged: onChanged,
-            validator: validator,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: NbDropdownButtonFormField<String?>(
+                  initialValue: value,
+                  dropdownColor: isDark ? const Color(0xFF1E1B18) : Colors.white,
+                  style: TextStyle(
+                    color: isDark ? Colors.white : const Color(0xFF212F3D),
+                    fontWeight: FontWeight.w600,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: label,
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: items,
+                  onChanged: onChanged,
+                  validator: validator,
+                ),
+              ),
+              if (onInfo != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, left: 2),
+                  child: IconButton(
+                    tooltip: infoTooltip ?? 'More info',
+                    onPressed: onInfo,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.info_outline_rounded,
+                      size: 20,
+                      color: isDark ? const Color(0xFFE2D6BE) : const Color(0xFF5C4818),
+                    ),
+                  ),
+                ),
+            ],
           ),
           if (helper != null)
             Padding(
@@ -1724,5 +1765,25 @@ class _AddEmployeeDialogState extends ConsumerState<_AddEmployeeDialog> {
 
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
+  void _showWorkforceFieldInfo(
+    BuildContext context, {
+    required String title,
+    required String body,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
   }
 }

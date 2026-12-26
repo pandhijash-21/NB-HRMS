@@ -85,6 +85,78 @@ export const uploadService = {
     return result.secure_url;
   },
 
+  /** Store a document as raw bytes with no Cloudinary conversion. */
+  async uploadRawOriginal(
+    file: { buffer: Buffer; originalname?: string; mimetype?: string },
+    folder: string,
+  ): Promise<string> {
+    ensureCloudinaryConfigured();
+    const original = (file.originalname || 'file.bin').replace(/[^\w.\- ()[\]]+/g, '_');
+    return await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: `hrms/${folder}`,
+          resource_type: 'raw',
+          type: 'upload',
+          access_mode: 'public',
+          use_filename: true,
+          unique_filename: true,
+          filename_override: original,
+        },
+        (err, result) => {
+          if (err || !result?.secure_url) {
+            reject(err || new Error('Raw upload failed'));
+            return;
+          }
+          resolve(result.secure_url);
+        },
+      );
+      stream.end(file.buffer);
+    });
+  },
+
+  /** Fetch the stored raw file without trying image conversions. */
+  async fetchRawOriginalBytes(rawUrl: string): Promise<{ buffer: Buffer; contentType: string | null }> {
+    const candidates = [rawUrl];
+    const parsed = parseCloudinaryDeliveryUrl(rawUrl);
+    if (parsed && getCloudinaryCredentials()) {
+      const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60;
+      const deliveryType = parsed.deliveryType === 'authenticated' ? 'authenticated' : 'upload';
+      try {
+        const downloadUrl = cloudinary.utils.private_download_url(parsed.publicId, parsed.format ?? '', {
+          resource_type: 'raw',
+          type: deliveryType,
+          expires_at: expiresAt,
+          attachment: true,
+        });
+        if (downloadUrl) candidates.unshift(downloadUrl);
+      } catch {
+        // keep original URL
+      }
+    }
+
+    let lastStatus = 0;
+    for (const candidate of candidates) {
+      try {
+        const upstream = await fetch(candidate);
+        lastStatus = upstream.status;
+        if (!upstream.ok) continue;
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        if (buffer.length === 0) continue;
+        return {
+          buffer,
+          contentType: upstream.headers.get('content-type'),
+        };
+      } catch {
+        // try next
+      }
+    }
+
+    throw Object.assign(new Error(`Failed to fetch original document (${lastStatus || 'unreachable'})`), {
+      status: 502,
+    });
+  },
+
   /**
    * Resolve a Cloudinary URL that the **server** can fetch.
    * Restricted media delivery often returns HTTP 401 for signed browser URLs —

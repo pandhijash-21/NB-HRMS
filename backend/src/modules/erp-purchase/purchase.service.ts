@@ -1399,6 +1399,7 @@ export const purchaseService = {
         "order_date" DATE,
         "file_name" TEXT NOT NULL,
         "file_url" TEXT NOT NULL,
+        "file_bytes" BYTEA,
         "mime_type" TEXT,
         "remarks" TEXT,
         "uploaded_by" TEXT,
@@ -1410,6 +1411,10 @@ export const purchaseService = {
     await prisma.$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "erp_uploaded_purchase_orders_order_date_idx"
         ON "erp_uploaded_purchase_orders"("order_date")
+    `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "erp_uploaded_purchase_orders"
+        ADD COLUMN IF NOT EXISTS "file_bytes" BYTEA
     `);
   },
 
@@ -1489,10 +1494,21 @@ export const purchaseService = {
       throw new Error('Upload an Excel (.xls, .xlsx) or PDF purchase order');
     }
     const mimeType = mimeFromPoFileName(original, file.mimetype);
-    const fileUrl = await uploadService.uploadToCloudinary(
-      { ...file, mimetype: mimeType },
-      'erp/purchase/uploaded-pos',
-    );
+    if (!file.buffer?.length) {
+      throw new Error('Uploaded purchase order file is empty');
+    }
+    if (!looksLikeStoredPoFile(file.buffer, original)) {
+      throw new Error('Uploaded file is not a valid Excel or PDF purchase order');
+    }
+    let fileUrl = `db://erp-uploaded-po/${randomUUID()}`;
+    try {
+      fileUrl = await uploadService.uploadRawOriginal(
+        { ...file, originalname: original, mimetype: mimeType },
+        'erp/purchase/uploaded-pos',
+      );
+    } catch {
+      // Original bytes are stored in the database; Cloudinary is only a backup.
+    }
     const orderDateRaw = str(body.orderDate);
     let orderDate: Date | null = null;
     if (orderDateRaw) {
@@ -1508,6 +1524,7 @@ export const purchaseService = {
         orderDate,
         fileName: original,
         fileUrl,
+        fileBytes: file.buffer,
         mimeType,
         remarks: str(body.remarks),
         uploadedBy: uploadedBy ?? null,
@@ -1533,29 +1550,29 @@ export const purchaseService = {
     await this.ensureUploadedPurchaseOrderTable();
     const row = await prisma.erpUploadedPurchaseOrder.findUnique({ where: { id } });
     if (!row) throw new Error('Uploaded purchase order not found');
-    let fetched = await uploadService.fetchDocumentBytes(row.fileUrl);
-    if (!looksLikeStoredPoFile(fetched.buffer, row.fileName)) {
-      try {
-        const upstream = await fetch(row.fileUrl);
-        if (upstream.ok) {
-          fetched = {
-            buffer: Buffer.from(await upstream.arrayBuffer()),
-            contentType: upstream.headers.get('content-type'),
-          };
-        }
-      } catch {
-        // keep original fetch result for the error below
+    const fileName = row.fileName || 'purchase-order';
+    const mimeType = mimeFromPoFileName(fileName, row.mimeType);
+
+    const stored = row.fileBytes ? Buffer.from(row.fileBytes) : null;
+    if (stored && stored.length > 0) {
+      if (!looksLikeStoredPoFile(stored, fileName)) {
+        throw new Error('Stored purchase order file is not the original Excel or PDF');
       }
+      return { buffer: stored, fileName, mimeType };
     }
-    if (!looksLikeStoredPoFile(fetched.buffer, row.fileName)) {
+
+    if (!row.fileUrl || row.fileUrl.startsWith('db://')) {
+      throw new Error('Original purchase order file is missing');
+    }
+
+    const fetched = await uploadService.fetchRawOriginalBytes(row.fileUrl);
+    if (!looksLikeStoredPoFile(fetched.buffer, fileName)) {
       throw new Error('Stored purchase order file could not be downloaded in its original format');
     }
-    const fileName = row.fileName || 'purchase-order';
-    const mimeType =
-      mimeFromPoFileName(fileName, row.mimeType) ||
-      uploadService.guessMimeFromUrl(fileName) ||
-      fetched.contentType ||
-      'application/octet-stream';
+    await prisma.erpUploadedPurchaseOrder.update({
+      where: { id: row.id },
+      data: { fileBytes: fetched.buffer },
+    });
     return { buffer: fetched.buffer, fileName, mimeType };
   },
 

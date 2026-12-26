@@ -3375,6 +3375,7 @@ model ErpUploadedPurchaseOrder {
   orderDate  DateTime? @map("order_date") @db.Date
   fileName   String    @map("file_name")
   fileUrl    String    @map("file_url") @db.Text
+  fileBytes  Bytes?    @map("file_bytes")
   mimeType   String?   @map("mime_type")
   remarks    String?   @db.Text
   uploadedBy String?   @map("uploaded_by")

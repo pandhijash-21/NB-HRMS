@@ -21,6 +21,21 @@ DioMediaType? _poUploadMediaType(String filename) {
   return null;
 }
 
+bool _looksLikeOriginalPoBytes(Uint8List bytes, String fileName) {
+  if (bytes.length < 4) return false;
+  final lower = fileName.toLowerCase();
+  if (lower.endsWith('.pdf')) {
+    return bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46;
+  }
+  if (lower.endsWith('.xlsx')) {
+    return bytes[0] == 0x50 && bytes[1] == 0x4b;
+  }
+  if (lower.endsWith('.xls')) {
+    return bytes[0] == 0xd0 && bytes[1] == 0xcf;
+  }
+  return true;
+}
+
 String? _fileNameFromDisposition(String disposition) {
   final star = RegExp(r"filename\*=UTF-8''([^;]+)", caseSensitive: false).firstMatch(disposition);
   if (star != null) return Uri.decodeComponent(star.group(1)!.trim());
@@ -486,14 +501,19 @@ class PurchaseRepository {
       if (bytes.isEmpty) {
         throw Exception('Downloaded file is empty');
       }
+      if (!_looksLikeOriginalPoBytes(bytes, fallbackFileName ?? '')) {
+        throw Exception('Downloaded file is not the original Excel or PDF');
+      }
       final headerName = response.headers.value('x-filename');
       final disposition = response.headers.value('content-disposition') ?? '';
       final parsedName = _fileNameFromDisposition(disposition);
-      final fileName = (headerName != null && headerName.trim().isNotEmpty)
-          ? Uri.decodeComponent(headerName)
-          : (parsedName ?? fallbackFileName ?? 'purchase-order');
-      final mimeType = response.headers.value('content-type')?.split(';').first.trim() ??
-          fallbackMimeType ??
+      final fileName = (fallbackFileName != null && fallbackFileName.trim().isNotEmpty)
+          ? fallbackFileName.trim()
+          : ((headerName != null && headerName.trim().isNotEmpty)
+              ? Uri.decodeComponent(headerName)
+              : (parsedName ?? 'purchase-order'));
+      final mimeType = fallbackMimeType ??
+          response.headers.value('content-type')?.split(';').first.trim() ??
           'application/octet-stream';
       return (bytes: bytes, fileName: fileName, mimeType: mimeType);
     } catch (e) {

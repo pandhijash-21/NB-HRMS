@@ -185,7 +185,14 @@ class AdminWorkforceBloc
         status: status.isEmpty ? null : status,
       );
 
-      final items = (res['items'] as List? ?? []).cast<EmployeeProfile>();
+      final items = List<EmployeeProfile>.from(
+        (res['items'] as List? ?? []).cast<EmployeeProfile>(),
+      )..sort((a, b) {
+          if (a.isSystemAdminAccount != b.isSystemAdminAccount) {
+            return a.isSystemAdminAccount ? 1 : -1;
+          }
+          return a.id.compareTo(b.id);
+        });
       final total = res['total'] as int? ?? 0;
 
       emit(state.copyWith(

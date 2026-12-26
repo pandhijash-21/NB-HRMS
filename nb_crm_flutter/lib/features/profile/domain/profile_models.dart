@@ -13,6 +13,13 @@ List<Map<String, dynamic>> _asMapList(Object? value) {
   return value.map(_asMap).whereType<Map<String, dynamic>>().toList();
 }
 
+int _asInt(Object? value, [int fallback = 0]) {
+  if (value == null) return fallback;
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return int.tryParse(value.toString()) ?? fallback;
+}
+
 class EmployeePosition {
   final String id;
   final String name;
@@ -87,7 +94,7 @@ class EmployeeProfile {
     final position = _asMap(json['position']);
 
     return EmployeeProfile(
-      id: json['id'] is int ? json['id'] as int : int.parse(json['id'].toString()),
+      id: _asInt(json['id']),
       abbreviation: json['abbreviation'] as String?,
       status: json['status'] as String? ?? 'ACTIVE',
       photoUrl: json['photoUrl'] as String?,
@@ -310,7 +317,7 @@ class GeneralInfo {
     final institute = _asMap(json['institute']);
     return GeneralInfo(
       id: json['id'] as String? ?? '',
-      employeeId: json['employeeId'] is int ? json['employeeId'] as int : int.parse(json['employeeId'].toString()),
+      employeeId: _asInt(json['employeeId']),
       fullName: json['fullName'] as String? ?? '',
       originalJoiningDate: json['originalJoiningDate'] != null
           ? DateTime.parse(json['originalJoiningDate'].toString())
@@ -429,7 +436,7 @@ class PersonalInfo {
   factory PersonalInfo.fromJson(Map<String, dynamic> json) {
     return PersonalInfo(
       id: json['id'] as String? ?? '',
-      employeeId: json['employeeId'] is int ? json['employeeId'] as int : int.parse(json['employeeId'].toString()),
+      employeeId: _asInt(json['employeeId']),
       birthDate: json['birthDate'] != null ? DateTime.parse(json['birthDate'].toString()) : DateTime.now(),
       birthPlace: json['birthPlace'] as String?,
       homeTown: json['homeTown'] as String?,
@@ -644,7 +651,7 @@ class OtherInfo {
   factory OtherInfo.fromJson(Map<String, dynamic> json) {
     return OtherInfo(
       id: json['id'] as String? ?? '',
-      employeeId: json['employeeId'] is int ? json['employeeId'] as int : int.parse(json['employeeId'].toString()),
+      employeeId: _asInt(json['employeeId']),
       skillSet: json['skillSet'] as String?,
       hobbies: json['hobbies'] as String?,
       strength: json['strength'] as String?,
@@ -726,7 +733,7 @@ class FamilyMember {
   factory FamilyMember.fromJson(Map<String, dynamic> json) {
     return FamilyMember(
       id: json['id'] as String? ?? '',
-      employeeId: json['employeeId'] is int ? json['employeeId'] as int : int.parse(json['employeeId'].toString()),
+      employeeId: _asInt(json['employeeId']),
       relation: json['relation'] as String? ?? 'OTHER',
       name: json['name'] as String? ?? '',
       city: json['city'] as String?,
@@ -832,7 +839,7 @@ class AcademicQualification {
   factory AcademicQualification.fromJson(Map<String, dynamic> json) {
     return AcademicQualification(
       id: json['id'] as String? ?? '',
-      employeeId: json['employeeId'] is int ? json['employeeId'] as int : int.parse(json['employeeId'].toString()),
+      employeeId: _asInt(json['employeeId']),
       degreeType: json['degreeType'] as String? ?? 'SSC',
       degreeName: json['degreeName'] as String?,
       medium: json['medium'] as String?,
@@ -953,7 +960,7 @@ class BankInfo {
   factory BankInfo.fromJson(Map<String, dynamic> json) {
     return BankInfo(
       id: json['id'] as String? ?? '',
-      employeeId: json['employeeId'] is int ? json['employeeId'] as int : int.parse(json['employeeId'].toString()),
+      employeeId: _asInt(json['employeeId']),
       bankName: json['bankName'] as String?,
       bankAccountNo: json['bankAccountNo'] as String?,
       bankBranchCode: json['bankBranchCode'] as String?,

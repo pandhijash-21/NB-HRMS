@@ -71,7 +71,7 @@ export const employeeService = {
         },
         take: limit,
         skip: offset,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { id: 'asc' },
       }),
       prisma.employee.count({ where }),
       loadPositionMapByRoleId(),
@@ -154,6 +154,7 @@ export const employeeService = {
         signatureUrl: null,
         isSystemAdminAccount: true,
         generalInfo: {
+          employeeId: syntheticId,
           fullName: u.username ?? 'System Admin',
           employeeCode: `ADMIN-${u.username ?? u.id.slice(0, 8)}`,
           subOrganization: u.subOrganization,

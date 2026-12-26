@@ -13,6 +13,7 @@ import '../../../auth/domain/permissions.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../data/purchase_repository.dart';
 import '../../domain/purchase_models.dart';
+import 'purchase_orders_register_tab.dart';
 
 /// Purchase module hub: PR/CS approvers, pending approvals, approved PRs → quotations.
 class PurchaseHomeScreen extends StatefulWidget {
@@ -36,6 +37,8 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   DateTime? _dateFrom;
   DateTime? _dateTo;
   StreamSubscription<ErpRealtimeEvent>? _erpSub;
+  final GlobalKey<PurchaseOrdersRegisterTabState> _poRegisterKey =
+      GlobalKey<PurchaseOrdersRegisterTabState>();
 
   List<({String id, String name})> get _projectOptions {
     final map = <String, String>{};
@@ -116,22 +119,26 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
   void _onStatusFilterChanged(String? v) {
     setState(() => _statusFilter = v);
     if (v == 'PENDING') {
-      _tabs.animateTo(1);
-    } else if (v == 'APPROVED') {
       _tabs.animateTo(2);
-    } else if (v == 'REJECTED') {
+    } else if (v == 'APPROVED') {
       _tabs.animateTo(3);
+    } else if (v == 'REJECTED') {
+      _tabs.animateTo(4);
     }
   }
 
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this);
+    _tabs = TabController(length: 5, vsync: this);
+    _tabs.addListener(() {
+      if (mounted) setState(() {});
+    });
     _load();
     _erpSub = AppEventBus.instance.on<ErpRealtimeEvent>().listen((event) {
       if (event.module == 'purchase' || event.module == 'erp') {
         _silentReload();
+        _poRegisterKey.currentState?.silentReload();
       }
     });
   }
@@ -157,6 +164,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
         _approved = approved;
         _rejected = rejected;
       });
+      await _poRegisterKey.currentState?.silentReload();
     } catch (_) {}
   }
 
@@ -483,11 +491,20 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
       appBar: AppBar(
         title: const Text('Purchase'),
         leading: const AppBackButton(fallbackLocation: '/erp/home'),
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              _load();
+              _poRegisterKey.currentState?.reload();
+            },
+          ),
+        ],
         bottom: TabBar(
           controller: _tabs,
           isScrollable: true,
           tabs: const [
+            Tab(text: 'Purchase Orders'),
             Tab(text: 'Settings'),
             Tab(text: 'PR Approvals'),
             Tab(text: 'Quotations / CS'),
@@ -511,6 +528,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
               ? Center(child: Text(_error!))
               : Column(
                   children: [
+                    if (_tabs.index != 0)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                       child: Column(
@@ -628,6 +646,7 @@ class _PurchaseHomeScreenState extends State<PurchaseHomeScreen>
                       child: TabBarView(
                         controller: _tabs,
                         children: [
+                          PurchaseOrdersRegisterTab(key: _poRegisterKey),
                           _SettingsTab(
                             settings: _settings,
                             onSavePrApprover: _savePrApprover,

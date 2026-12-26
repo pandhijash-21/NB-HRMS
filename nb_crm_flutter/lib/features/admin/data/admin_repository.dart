@@ -30,9 +30,11 @@ class AdminRepository {
           throw const FormatException('Invalid response format for employee list');
         }
         final list = (raw['items'] as List? ?? [])
-            .map((e) => EmployeeProfile.fromJson(Map<String, dynamic>.from(e as Map)))
+            .whereType<Map>()
+            .map((e) => EmployeeProfile.fromJson(Map<String, dynamic>.from(e)))
             .toList();
-        final total = raw['total'] as int? ?? 0;
+        final totalRaw = raw['total'];
+        final total = totalRaw is num ? totalRaw.toInt() : int.tryParse('$totalRaw') ?? list.length;
         return {
           'items': list,
           'total': total,

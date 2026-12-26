@@ -1,5 +1,17 @@
 import { prisma } from '../../config/prisma';
 import { getRedisClient, connectRedis } from '../../config/redis';
+import {
+  heartbeatKey,
+  isLegacyPlatformLiveLocationKey,
+  legacyPlatformHeartbeatKey,
+  legacyPlatformTripGateKey,
+  isTrackingScopeReady,
+  liveLocationKey,
+  liveLocationScanPattern,
+  locationAlertLockKey,
+  parseLiveLocationEmployeeId,
+  tripGateKey,
+} from './tracking.redis';
 import { TrackingEventType } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
@@ -215,12 +227,18 @@ async function finalizeTrip(
 
 export const trackingService = {
   async updateLocation(params: { employeeId: number; latitude: number; longitude: number; heading: number }) {
+    if (!isTrackingScopeReady()) {
+      throw new Error('Company tracking is unavailable');
+    }
     await connectRedis();
     const redis = getRedisClient();
-    const key = `live_location:${params.employeeId}`;
+    const key = liveLocationKey(params.employeeId);
     
     let empInfo: LiveLocation | null = null;
-    const existing = await redis.get(key);
+    let existing = await redis.get(key);
+    if (!existing && liveLocationKey(params.employeeId).startsWith('live_location:platform:')) {
+      existing = await redis.get(`live_location:${params.employeeId}`);
+    }
     
     if (existing) {
       try {
@@ -324,9 +342,13 @@ export const trackingService = {
     const activeTrip = openTrips[0] ?? null;
     currentTripId = activeTrip?.id || null;
 
-    const gateKey = `trip_gate:${params.employeeId}`;
+    const gateKey = tripGateKey(params.employeeId);
     try {
-      const gateRaw = await redis.get(gateKey);
+      let gateRaw = await redis.get(gateKey);
+      if (!gateRaw) {
+        const legacyGate = legacyPlatformTripGateKey(params.employeeId);
+        if (legacyGate) gateRaw = await redis.get(legacyGate);
+      }
       if (gateRaw) {
         const gate = JSON.parse(gateRaw) as {
           geofenceInside?: boolean;
@@ -541,7 +563,7 @@ export const trackingService = {
 
     try {
       await redis.setEx(
-        `trip_gate:${params.employeeId}`,
+        tripGateKey(params.employeeId),
         12 * 60 * 60,
         JSON.stringify({
           geofenceInside: empInfo.geofenceInside === true,
@@ -661,7 +683,7 @@ export const trackingService = {
       });
     }
     
-    const key = `heartbeat:${params.employeeId}`;
+    const key = heartbeatKey(params.employeeId);
     await redis.setEx(key, 90, new Date().toISOString());
   },
 
@@ -674,8 +696,12 @@ export const trackingService = {
     });
     
     for (const trip of activeTrips) {
-      const key = `heartbeat:${trip.employeeId}`;
-      const exists = await redis.exists(key);
+      const key = heartbeatKey(trip.employeeId);
+      let exists = await redis.exists(key);
+      if (!exists) {
+        const legacy = legacyPlatformHeartbeatKey(trip.employeeId);
+        if (legacy) exists = await redis.exists(legacy);
+      }
       if (!exists) {
         const lastEvent = await prisma.trackingEvent.findFirst({
           where: { tripId: trip.id },
@@ -782,12 +808,19 @@ export const trackingService = {
   },
 
   async getAllLiveLocations(): Promise<LiveLocation[]> {
+    if (!isTrackingScopeReady()) return [];
     await connectRedis();
     const redis = getRedisClient();
-    const keys = await redis.keys('live_location:*');
-    
+    const keys = await redis.keys(liveLocationScanPattern());
+    if (liveLocationScanPattern().startsWith('live_location:platform:')) {
+      const legacy = await redis.keys('live_location:*');
+      for (const k of legacy) {
+        if (isLegacyPlatformLiveLocationKey(k) && !keys.includes(k)) keys.push(k);
+      }
+    }
+
     if (keys.length === 0) return [];
-    
+
     const data = await redis.mGet(keys);
     const locations: LiveLocation[] = [];
     
@@ -798,8 +831,16 @@ export const trackingService = {
         } catch (e) {}
       }
     }
-    
-    return locations;
+
+    if (locations.length === 0) return locations;
+
+    const ids = [...new Set(locations.map((l) => l.employeeId).filter((id) => Number.isFinite(id)))];
+    const existing = await prisma.employee.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    const allowed = new Set(existing.map((e) => e.id));
+    return locations.filter((l) => allowed.has(l.employeeId));
   },
 
   async getAllTrips(employeeId?: number) {
@@ -1239,12 +1280,18 @@ ${trkpts}
     }
 
     const liveIds = new Set<number>();
-    if (redis) {
+    if (redis && isTrackingScopeReady()) {
       try {
-        const keys = await redis.keys('live_location:*');
+        const keys = await redis.keys(liveLocationScanPattern());
+        if (liveLocationScanPattern().startsWith('live_location:platform:')) {
+          const legacy = await redis.keys('live_location:*');
+          for (const k of legacy) {
+            if (isLegacyPlatformLiveLocationKey(k) && !keys.includes(k)) keys.push(k);
+          }
+        }
         for (const k of keys) {
-          const id = Number(k.split(':')[1]);
-          if (Number.isFinite(id)) liveIds.add(id);
+          const id = parseLiveLocationEmployeeId(k);
+          if (id != null && Number.isFinite(id)) liveIds.add(id);
         }
       } catch {
         /* ignore */
@@ -1265,7 +1312,7 @@ ${trkpts}
         continue;
       }
 
-      const lockKey = `alert:loc_off:${emp.employeeId}`;
+      const lockKey = locationAlertLockKey(emp.employeeId);
       const gapStart = lastSeg.start;
       if (redis) {
         try {

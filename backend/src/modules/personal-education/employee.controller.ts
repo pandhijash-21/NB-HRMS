@@ -36,10 +36,10 @@ export const employeeController = {
 
     const data = await employeeService.list({ limit, offset, search, status, subOrganization });
 
-    // On first page, surface company System Admin login accounts (no Employee row).
+    // Surface company System Admin login accounts (no Employee row) after numbered employees.
     let items = data.items as any[];
     let total = data.total;
-    if (offset === 0 && (!status || status === 'ACTIVE')) {
+    if (!status || status === 'ACTIVE') {
       const orgScope =
         subOrganization && subOrganization !== '__NO_INSTITUTE_SCOPE__'
           ? subOrganization
@@ -49,8 +49,14 @@ export const employeeController = {
         search,
       });
       if (admins.length) {
-        items = [...admins, ...items];
+        const empTotal = data.total;
         total += admins.length;
+        if (offset >= empTotal) {
+          items = admins.slice(offset - empTotal, offset - empTotal + limit);
+        } else if (offset + items.length >= empTotal) {
+          const room = Math.max(0, limit - items.length);
+          if (room > 0) items = [...items, ...admins.slice(0, room)];
+        }
       }
     }
 

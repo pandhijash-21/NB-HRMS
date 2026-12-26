@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict';
-import { prisma, platformPrisma, getActivePrisma, runWithTenantPrisma } from '../config/prisma';
+import {
+  prisma,
+  platformPrisma,
+  getActivePrisma,
+  runWithTenantPrisma,
+  rememberPrismaTenantScope,
+  getTenantRedisScope,
+} from '../config/prisma';
+import {
+  liveLocationKey,
+  liveLocationScanPattern,
+} from '../modules/tracking/tracking.redis';
 import {
   buildTenantDbName,
   buildTenantDatabaseUrl,
@@ -52,6 +63,19 @@ async function main() {
   assert.equal(resB, 'TENANT_B');
   assert.equal(getActivePrisma(), platformPrisma);
   console.log('  ✓ Concurrent AsyncLocalStorage tenant contexts route Prisma Proxy independently');
+
+  // 4. Live-tracking Redis keys must not be shared across companies
+  assert.equal(getTenantRedisScope(), 'platform');
+  assert.equal(liveLocationKey(1), 'live_location:platform:1');
+  const fakeTenantClient = { __tag: 'TENANT_SCOPE' } as any;
+  rememberPrismaTenantScope(fakeTenantClient, 'org-tenant-a');
+  await runWithTenantPrisma(fakeTenantClient, async () => {
+    assert.equal(getTenantRedisScope(), 'org-tenant-a');
+    assert.equal(liveLocationKey(1), 'live_location:org-tenant-a:1');
+    assert.equal(liveLocationScanPattern(), 'live_location:org-tenant-a:*');
+  });
+  assert.equal(liveLocationKey(1), 'live_location:platform:1');
+  console.log('  ✓ Live tracking Redis keys are namespaced per company');
 
   console.log('All tenant database isolation tests passed.');
 }

@@ -66,8 +66,12 @@ export const uploadService = {
       name.endsWith('.pdf') ||
       name.endsWith('.ppt') ||
       name.endsWith('.pptx') ||
+      name.endsWith('.xls') ||
+      name.endsWith('.xlsx') ||
       file.mimetype === 'application/vnd.ms-powerpoint' ||
-      file.mimetype === 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      file.mimetype === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+      file.mimetype === 'application/vnd.ms-excel' ||
+      file.mimetype === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
     const result = await cloudinary.uploader.upload(dataUri, {
       folder: `hrms/${folder}`,

@@ -20,6 +20,7 @@ import {
   verifyPurchaseOrderSeal,
 } from './purchase-doc-seal';
 import { computePoCommercialTotals } from './purchase.export';
+import { uploadService } from '../personal-education/upload.service';
 
 const str = (v: unknown) => {
   if (v == null) return null;
@@ -1363,5 +1364,149 @@ export const purchaseService = {
       include: prInclude,
     });
     return serializePr(row, stock);
+  },
+
+  async ensureUploadedPurchaseOrderTable() {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "erp_uploaded_purchase_orders" (
+        "id" TEXT NOT NULL,
+        "po_number" TEXT,
+        "vendor_name" TEXT,
+        "order_date" DATE,
+        "file_name" TEXT NOT NULL,
+        "file_url" TEXT NOT NULL,
+        "mime_type" TEXT,
+        "remarks" TEXT,
+        "uploaded_by" TEXT,
+        "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updated_at" TIMESTAMP(3) NOT NULL,
+        CONSTRAINT "erp_uploaded_purchase_orders_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS "erp_uploaded_purchase_orders_order_date_idx"
+        ON "erp_uploaded_purchase_orders"("order_date")
+    `);
+  },
+
+  async listPurchaseOrderRegister() {
+    await this.ensureUploadedPurchaseOrderTable();
+    const [systemRows, uploadedRows] = await Promise.all([
+      prisma.erpPurchaseOrder.findMany({
+        include: {
+          purchaseRequest: { select: { project: { select: { id: true, name: true } } } },
+        },
+        orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
+      }),
+      prisma.erpUploadedPurchaseOrder.findMany({
+        orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
+      }),
+    ]);
+
+    const projectIds = [
+      ...new Set(systemRows.map((r) => r.projectId).filter((id): id is string => !!id)),
+    ];
+    const projects = projectIds.length
+      ? await prisma.erpProject.findMany({
+          where: { id: { in: projectIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+
+    const system = systemRows.map((r) => ({
+      source: 'SYSTEM' as const,
+      id: r.id,
+      poNumber: r.poNumber,
+      vendorName: r.vendorName,
+      orderDate: r.orderDate,
+      status: r.status,
+      totalAmount: r.totalAmount,
+      projectName: r.purchaseRequest?.project?.name ?? (r.projectId ? projectNameById.get(r.projectId) ?? null : null),
+      fileUrl: null,
+      fileName: null,
+      mimeType: null,
+      remarks: r.remarks,
+      createdAt: r.createdAt,
+    }));
+
+    const uploaded = uploadedRows.map((r) => ({
+      source: 'UPLOADED' as const,
+      id: r.id,
+      poNumber: r.poNumber,
+      vendorName: r.vendorName,
+      orderDate: r.orderDate,
+      status: 'UPLOADED',
+      totalAmount: null,
+      projectName: null,
+      fileUrl: r.fileUrl,
+      fileName: r.fileName,
+      mimeType: r.mimeType,
+      remarks: r.remarks,
+      createdAt: r.createdAt,
+    }));
+
+    return { system, uploaded, items: [...system, ...uploaded] };
+  },
+
+  async uploadHistoricalPurchaseOrder(
+    file: { buffer: Buffer; originalname?: string; mimetype?: string },
+    body: Record<string, unknown>,
+    uploadedBy?: string,
+  ) {
+    await this.ensureUploadedPurchaseOrderTable();
+    const original = String(file.originalname || 'purchase-order');
+    const lower = original.toLowerCase();
+    const allowed =
+      lower.endsWith('.pdf') ||
+      lower.endsWith('.xls') ||
+      lower.endsWith('.xlsx');
+    if (!allowed) {
+      throw new Error('Upload an Excel (.xls, .xlsx) or PDF purchase order');
+    }
+    const fileUrl = await uploadService.uploadToCloudinary(file, 'erp/purchase/uploaded-pos');
+    const orderDateRaw = str(body.orderDate);
+    let orderDate: Date | null = null;
+    if (orderDateRaw) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(orderDateRaw);
+      orderDate = m
+        ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+        : dateOnly(orderDateRaw);
+    }
+    const row = await prisma.erpUploadedPurchaseOrder.create({
+      data: {
+        poNumber: str(body.poNumber),
+        vendorName: str(body.vendorName),
+        orderDate,
+        fileName: original,
+        fileUrl,
+        mimeType: file.mimetype ?? null,
+        remarks: str(body.remarks),
+        uploadedBy: uploadedBy ?? null,
+      },
+    });
+    emitErpUpdate({ module: 'purchase', id: row.id, action: 'uploaded-po' });
+    return {
+      source: 'UPLOADED' as const,
+      id: row.id,
+      poNumber: row.poNumber,
+      vendorName: row.vendorName,
+      orderDate: row.orderDate,
+      status: 'UPLOADED',
+      fileUrl: row.fileUrl,
+      fileName: row.fileName,
+      mimeType: row.mimeType,
+      remarks: row.remarks,
+      createdAt: row.createdAt,
+    };
+  },
+
+  async deleteUploadedPurchaseOrder(id: string) {
+    await this.ensureUploadedPurchaseOrderTable();
+    const existing = await prisma.erpUploadedPurchaseOrder.findUnique({ where: { id } });
+    if (!existing) throw new Error('Uploaded purchase order not found');
+    await prisma.erpUploadedPurchaseOrder.delete({ where: { id } });
+    emitErpUpdate({ module: 'purchase', id, action: 'uploaded-po-deleted' });
+    return { id };
   },
 };

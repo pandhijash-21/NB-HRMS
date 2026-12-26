@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth';
+import { getTenantRedisScope } from '../../config/prisma';
 import { sseService } from './sse.service';
 
 export const eventsRouter = Router();
@@ -28,7 +29,7 @@ eventsRouter.get('/stream', (req, res, next) => {
   res.setHeader('X-Accel-Buffering', 'no'); // disable nginx buffering
   res.flushHeaders();
 
-  const client = { userId, employeeId, role, companyAdminGranted, res };
+  const client = { userId, employeeId, role, companyAdminGranted, tenantScope: getTenantRedisScope(), res };
   // Register client
   sseService.add(userId, client);
 

@@ -1,10 +1,12 @@
 import type { Response } from 'express';
+import { getTenantRedisScope } from '../../config/prisma';
 
 type SSEClient = {
   userId: string;
   employeeId: number | null;
   role: string;
   companyAdminGranted?: boolean;
+  tenantScope?: string;
   res: Response;
 };
 
@@ -35,11 +37,13 @@ export const sseService = {
     }
   },
 
-  /** Send an event to all connected admin/HR users */
-  toAdmins(event: string, data: unknown) {
+  /** Send an event to connected admin/HR users in the current company only. */
+  toAdmins(event: string, data: unknown, tenantScope?: string) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    const scope = tenantScope ?? getTenantRedisScope();
     for (const set of clients.values()) {
       for (const client of set) {
+        if ((client.tenantScope ?? 'platform') !== scope) continue;
         const role = String(client.role ?? '').toUpperCase().replace(/[\s_]/g, '');
         if (
           ['ADMIN', 'SUPERADMIN', 'SYSTEMADMIN', 'HR', 'DEVELOPER'].includes(role) ||
@@ -84,11 +88,13 @@ export const sseService = {
     }
   },
 
-  /** Send an event to a specific employee by their employeeId */
-  toEmployee(employeeId: number, event: string, data: unknown) {
+  /** Send an event to a specific employee in the current company only. */
+  toEmployee(employeeId: number, event: string, data: unknown, tenantScope?: string) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    const scope = tenantScope ?? getTenantRedisScope();
     for (const set of clients.values()) {
       for (const client of set) {
+        if ((client.tenantScope ?? 'platform') !== scope) continue;
         if (client.employeeId === employeeId) {
           try { client.res.write(payload); } catch { /* client disconnected */ }
         }

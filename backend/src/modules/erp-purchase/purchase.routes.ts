@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import multer from 'multer';
 import { requireAuth } from '../../middleware/auth';
 import {
   requireAnyModuleAnyAction,
@@ -25,6 +26,10 @@ import { vendorPortalAdminRouter } from './vendor-portal.routes';
 export const purchaseRouter = Router();
 purchaseRouter.use(vendorPortalAdminRouter);
 const p = (v: string | string[]) => (Array.isArray(v) ? v[0] : v);
+const poUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
 
 async function resolveEmployeeId(userId?: string): Promise<number | undefined> {
   if (!userId) return undefined;
@@ -432,6 +437,55 @@ purchaseRouter.get(
 );
 
 const poWriteGuard = requireAnyModuleAnyAction(['PURCHASE_PO', 'PURCHASE'], ['APPROVE', 'WRITE']);
+
+purchaseRouter.get(
+  '/orders',
+  requireAuth,
+  purchaseFeature(['PURCHASE_PO', 'PURCHASE_PR', 'PURCHASE_QUOTATION'], 'READ'),
+  async (_req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.listPurchaseOrderRegister()));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to list purchase orders'));
+    }
+  },
+);
+
+purchaseRouter.post(
+  '/orders/upload',
+  requireAuth,
+  poWriteGuard,
+  poUpload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      if (!req.file) return res.status(400).json(fail('Excel or PDF file is required'));
+      return res.status(201).json(
+        ok(
+          await purchaseService.uploadHistoricalPurchaseOrder(
+            req.file,
+            (req.body ?? {}) as Record<string, unknown>,
+            req.user?.id,
+          ),
+        ),
+      );
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to upload purchase order'));
+    }
+  },
+);
+
+purchaseRouter.delete(
+  '/orders/uploaded/:id',
+  requireAuth,
+  poWriteGuard,
+  async (req: Request, res: Response) => {
+    try {
+      return res.json(ok(await purchaseService.deleteUploadedPurchaseOrder(p(req.params.id))));
+    } catch (e: unknown) {
+      return res.status(400).json(fail(e instanceof Error ? e.message : 'Failed to delete uploaded purchase order'));
+    }
+  },
+);
 
 /** Direct PO by approving manager — full vendor-link commercial fields; auto OPEN. */
 purchaseRouter.post(

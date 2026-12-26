@@ -412,6 +412,42 @@ class PurchaseRepository {
     );
   }
 
+  Future<ErpPoRegister> listPurchaseOrderRegister() {
+    return _dio.getEnvelope(
+      'erp/purchase/orders',
+      parse: (raw) => ErpPoRegister.fromJson(Map<String, dynamic>.from(raw as Map)),
+    );
+  }
+
+  Future<ErpPoRegisterItem> uploadHistoricalPurchaseOrder({
+    required List<int> bytes,
+    required String filename,
+    String? poNumber,
+    String? vendorName,
+    String? orderDate,
+    String? remarks,
+  }) {
+    final formData = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+      if (poNumber != null && poNumber.trim().isNotEmpty) 'poNumber': poNumber.trim(),
+      if (vendorName != null && vendorName.trim().isNotEmpty) 'vendorName': vendorName.trim(),
+      if (orderDate != null && orderDate.trim().isNotEmpty) 'orderDate': orderDate.trim(),
+      if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+    });
+    return _dio.postMultipartEnvelope(
+      'erp/purchase/orders/upload',
+      data: formData,
+      parse: (raw) => ErpPoRegisterItem.fromJson(Map<String, dynamic>.from(raw as Map)),
+    );
+  }
+
+  Future<void> deleteUploadedPurchaseOrder(String id) {
+    return _dio.deleteEnvelope(
+      'erp/purchase/orders/uploaded/$id',
+      parse: (_) {},
+    );
+  }
+
   Future<ErpPurchaseOrderDetail> getPurchaseOrder(String id) {
     return _dio.getEnvelope(
       'erp/purchase/orders/$id',

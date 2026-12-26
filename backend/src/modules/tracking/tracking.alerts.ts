@@ -1,8 +1,11 @@
 import { sseService } from '../events/sse.service';
 import { getRedisClient } from '../../config/redis';
+import {
+  locationAlertLockKey,
+  locationAlertsActiveKey,
+  locationAlertsListKey,
+} from './tracking.redis';
 
-const ALERTS_KEY = 'admin:location_alerts';
-const ACTIVE_ALERTS_KEY = 'admin:location_alerts_active';
 const ALERTS_MAX = 50;
 
 export type LocationUnavailableAlert = {
@@ -31,11 +34,13 @@ export async function pushRecentAlert(alert: LocationUnavailableAlert) {
   try {
     const redis = getRedisClient();
     const payload = JSON.stringify({ ...alert, active: true, resolvedAt: null });
-    await redis.hSet(ACTIVE_ALERTS_KEY, String(alert.employeeId), payload);
-    await redis.expire(ACTIVE_ALERTS_KEY, 60 * 60 * 24);
-    await redis.lPush(ALERTS_KEY, payload);
-    await redis.lTrim(ALERTS_KEY, 0, ALERTS_MAX - 1);
-    await redis.expire(ALERTS_KEY, 60 * 60 * 24);
+    const activeKey = locationAlertsActiveKey();
+    const listKey = locationAlertsListKey();
+    await redis.hSet(activeKey, String(alert.employeeId), payload);
+    await redis.expire(activeKey, 60 * 60 * 24);
+    await redis.lPush(listKey, payload);
+    await redis.lTrim(listKey, 0, ALERTS_MAX - 1);
+    await redis.expire(listKey, 60 * 60 * 24);
   } catch (err) {
     console.warn('[tracking-alert] redis push failed', err);
   }
@@ -69,7 +74,7 @@ export async function pushRecentAlert(alert: LocationUnavailableAlert) {
 export async function getActiveLocationAlerts(): Promise<LocationUnavailableAlert[]> {
   try {
     const redis = getRedisClient();
-    const raw = await redis.hVals(ACTIVE_ALERTS_KEY);
+    const raw = await redis.hVals(locationAlertsActiveKey());
     return raw
       .map((item) => {
         try {
@@ -92,8 +97,9 @@ export async function getRecentLocationAlerts(): Promise<LocationUnavailableAler
 export async function resolveLocationAlert(employeeId: number): Promise<LocationUnavailableAlert | null> {
   try {
     const redis = getRedisClient();
-    await redis.del(`alert:loc_off:${employeeId}`);
-    const existing = await redis.hGet(ACTIVE_ALERTS_KEY, String(employeeId));
+    await redis.del(locationAlertLockKey(employeeId));
+    const activeKey = locationAlertsActiveKey();
+    const existing = await redis.hGet(activeKey, String(employeeId));
     if (!existing) return null;
     const parsed = JSON.parse(existing) as LocationUnavailableAlert;
     const resolved: LocationUnavailableAlert = {
@@ -101,8 +107,9 @@ export async function resolveLocationAlert(employeeId: number): Promise<Location
       active: false,
       resolvedAt: new Date().toISOString(),
     };
-    await redis.hDel(ACTIVE_ALERTS_KEY, String(employeeId));
-    sseService.toAdmins('location_available', resolved);
+    await redis.hDel(activeKey, String(employeeId));
+    const { getTenantRedisScope } = await import('../../config/prisma');
+    sseService.toAdmins('location_available', resolved, getTenantRedisScope());
     return resolved;
   } catch (err) {
     console.warn('[tracking-alert] resolve failed', err);
@@ -116,5 +123,6 @@ export async function resolveLocationAlert(employeeId: number): Promise<Location
  */
 export async function notifyAdminsLocationUnavailable(alert: LocationUnavailableAlert) {
   await pushRecentAlert(alert);
-  sseService.toAdmins('location_unavailable', alert);
+  const { getTenantRedisScope } = await import('../../config/prisma');
+  sseService.toAdmins('location_unavailable', alert, getTenantRedisScope());
 }

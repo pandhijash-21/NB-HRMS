@@ -128,10 +128,20 @@ export const userService = {
           },
         },
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ employeeId: 'asc' }, { username: 'asc' }],
     });
     const locks = await loadLocksByUserIds(rows.map((u) => u.id));
-    return rows.map((u) => ({ ...u, ...(locks[u.id] ?? lockSummary({ stage: 0, fails: 0, lockedUntil: null, blockedAt: null })) }));
+    const mapped = rows.map((u) => ({ ...u, ...(locks[u.id] ?? lockSummary({ stage: 0, fails: 0, lockedUntil: null, blockedAt: null })) }));
+    mapped.sort((a, b) => {
+      const ae = a.employeeId;
+      const be = b.employeeId;
+      if (ae == null && be == null) return String(a.username ?? '').localeCompare(String(b.username ?? ''));
+      if (ae == null) return 1;
+      if (be == null) return -1;
+      if (ae !== be) return ae - be;
+      return String(a.username ?? '').localeCompare(String(b.username ?? ''));
+    });
+    return mapped;
   },
 
   async getCredentials(

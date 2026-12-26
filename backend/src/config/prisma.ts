@@ -38,6 +38,25 @@ export function isIsolatedTenantContext(): boolean {
   return Boolean(store && store !== platformPrisma);
 }
 
+const tenantScopeByClient = new WeakMap<PrismaClient, string>();
+
+/** Remember which company a Prisma client belongs to, for Redis/SSE isolation. */
+export function rememberPrismaTenantScope(client: PrismaClient, scope: string): void {
+  const trimmed = String(scope || '').trim();
+  if (!trimmed || client === platformPrisma) return;
+  tenantScopeByClient.set(client, trimmed);
+}
+
+/**
+ * Redis / realtime namespace for the current request.
+ * NB/platform stays `platform`; isolated companies use their organization id.
+ */
+export function getTenantRedisScope(): string {
+  const store = tenantDbStorage.getStore();
+  if (!store || store === platformPrisma) return 'platform';
+  return tenantScopeByClient.get(store) ?? 'unscoped-isolated';
+}
+
 /**
  * Context-aware PrismaClient Proxy.
  * Every module importing `{ prisma } from '.../config/prisma'` automatically queries

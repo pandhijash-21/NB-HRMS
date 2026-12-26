@@ -654,3 +654,86 @@ class ErpPurchaseComparisonSheet {
     );
   }
 }
+
+class ErpPoRegisterItem {
+  const ErpPoRegisterItem({
+    required this.source,
+    required this.id,
+    this.poNumber,
+    this.vendorName,
+    this.orderDate,
+    this.status,
+    this.totalAmount,
+    this.projectName,
+    this.fileUrl,
+    this.fileName,
+    this.mimeType,
+    this.remarks,
+    this.createdAt,
+  });
+
+  final String source;
+  final String id;
+  final String? poNumber;
+  final String? vendorName;
+  final DateTime? orderDate;
+  final String? status;
+  final double? totalAmount;
+  final String? projectName;
+  final String? fileUrl;
+  final String? fileName;
+  final String? mimeType;
+  final String? remarks;
+  final DateTime? createdAt;
+
+  bool get isUploaded => source.toUpperCase() == 'UPLOADED';
+  bool get isSystem => !isUploaded;
+
+  String get displayNumber {
+    final n = poNumber?.trim();
+    if (n != null && n.isNotEmpty) return n;
+    final f = fileName?.trim();
+    if (f != null && f.isNotEmpty) return f;
+    return 'Purchase order';
+  }
+
+  factory ErpPoRegisterItem.fromJson(Map<String, dynamic> json) {
+    return ErpPoRegisterItem(
+      source: json['source']?.toString() ?? 'SYSTEM',
+      id: json['id']?.toString() ?? '',
+      poNumber: json['poNumber']?.toString(),
+      vendorName: json['vendorName']?.toString(),
+      orderDate: DateTime.tryParse(json['orderDate']?.toString() ?? ''),
+      status: json['status']?.toString(),
+      totalAmount: json['totalAmount'] == null ? null : double.tryParse('${json['totalAmount']}'),
+      projectName: json['projectName']?.toString(),
+      fileUrl: json['fileUrl']?.toString(),
+      fileName: json['fileName']?.toString(),
+      mimeType: json['mimeType']?.toString(),
+      remarks: json['remarks']?.toString(),
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+    );
+  }
+}
+
+class ErpPoRegister {
+  const ErpPoRegister({required this.system, required this.uploaded});
+
+  final List<ErpPoRegisterItem> system;
+  final List<ErpPoRegisterItem> uploaded;
+
+  factory ErpPoRegister.fromJson(Map<String, dynamic> json) {
+    List<ErpPoRegisterItem> parse(Object? raw) {
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((e) => ErpPoRegisterItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    }
+
+    return ErpPoRegister(
+      system: parse(json['system']),
+      uploaded: parse(json['uploaded']),
+    );
+  }
+}

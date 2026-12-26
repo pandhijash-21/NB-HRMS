@@ -3366,6 +3366,25 @@ model ErpPurchaseOrder {
   @@map("erp_purchase_orders")
 }
 
+/// Historical Excel/PDF purchase orders uploaded into the PO register.
+/// Kept separate so they never become store-inward OPEN purchase orders.
+model ErpUploadedPurchaseOrder {
+  id         String    @id @default(uuid())
+  poNumber   String?   @map("po_number")
+  vendorName String?   @map("vendor_name")
+  orderDate  DateTime? @map("order_date") @db.Date
+  fileName   String    @map("file_name")
+  fileUrl    String    @map("file_url") @db.Text
+  mimeType   String?   @map("mime_type")
+  remarks    String?   @db.Text
+  uploadedBy String?   @map("uploaded_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([orderDate])
+  @@map("erp_uploaded_purchase_orders")
+}
+
 model ErpPurchaseOrderItem {
   id              String   @id @default(uuid())
   purchaseOrderId String   @map("purchase_order_id")

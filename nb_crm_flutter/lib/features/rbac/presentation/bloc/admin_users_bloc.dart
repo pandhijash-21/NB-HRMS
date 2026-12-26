@@ -155,6 +155,18 @@ class AdminUsersBloc extends Bloc<AdminUsersEvent, AdminUsersState> {
 
   final RbacRepository _rbacRepository;
 
+  static int _compareUsersByEmployeeId(UserAccount a, UserAccount b) {
+    final ae = a.employeeId;
+    final be = b.employeeId;
+    if (ae == null && be == null) {
+      return (a.username ?? '').toLowerCase().compareTo((b.username ?? '').toLowerCase());
+    }
+    if (ae == null) return 1;
+    if (be == null) return -1;
+    if (ae != be) return ae.compareTo(be);
+    return (a.username ?? '').toLowerCase().compareTo((b.username ?? '').toLowerCase());
+  }
+
   Future<void> _fetchData(Emitter<AdminUsersState> emit, {required String search, required String status, required String roleId}) async {
     final results = await Future.wait([
       _rbacRepository.listUsers(
@@ -165,9 +177,11 @@ class AdminUsersBloc extends Bloc<AdminUsersEvent, AdminUsersState> {
       _rbacRepository.listRoles(),
     ]);
 
+    final users = List<UserAccount>.from(results[0] as List<UserAccount>)
+      ..sort(_compareUsersByEmployeeId);
     emit(state.copyWith(
       status: LoadStatus.success,
-      users: results[0] as List<UserAccount>,
+      users: users,
       roles: results[1] as List<RoleSummary>,
     ));
   }
@@ -206,11 +220,13 @@ class AdminUsersBloc extends Bloc<AdminUsersEvent, AdminUsersState> {
     ));
 
     try {
-      final users = await _rbacRepository.listUsers(
-        search: nextSearch.isEmpty ? null : nextSearch,
-        status: nextStatus == 'all' ? null : nextStatus,
-        roleId: nextRole == 'all' ? null : nextRole,
-      );
+      final users = List<UserAccount>.from(
+        await _rbacRepository.listUsers(
+          search: nextSearch.isEmpty ? null : nextSearch,
+          status: nextStatus == 'all' ? null : nextStatus,
+          roleId: nextRole == 'all' ? null : nextRole,
+        ),
+      )..sort(_compareUsersByEmployeeId);
       emit(state.copyWith(
         status: LoadStatus.success,
         users: users,

@@ -211,8 +211,9 @@ async function start() {
       // Tracking Hub Background Polling (Every 60s)
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { trackingService } = require('./modules/tracking/tracking.service') as typeof import('./modules/tracking/tracking.service');
+      const { runForEachTenantDb } = require('./config/tenantDb') as typeof import('./config/tenantDb');
       setInterval(() => {
-        trackingService.checkMissingHeartbeats().catch(console.error);
+        runForEachTenantDb(() => trackingService.checkMissingHeartbeats()).catch(console.error);
       }, 60000);
 
       // Purge expired trips once a day (based on trip_retention_days setting)
@@ -221,16 +222,14 @@ async function start() {
         const day = new Date().toISOString().slice(0, 10);
         if (day === lastTripPurgeDay) return;
         lastTripPurgeDay = day;
-        trackingService
-          .purgeExpiredTrips()
-          .then((r) => {
-            if (!r.skipped && (r.deletedTrips > 0 || r.deletedPoints > 0)) {
-              console.log(
-                `[tracking] purged ${r.deletedTrips} trips / ${r.deletedPoints} points (retention ${r.days}d)`,
-              );
-            }
-          })
-          .catch(console.error);
+        runForEachTenantDb(async () => {
+          const r = await trackingService.purgeExpiredTrips();
+          if (!r.skipped && (r.deletedTrips > 0 || r.deletedPoints > 0)) {
+            console.log(
+              `[tracking] purged ${r.deletedTrips} trips / ${r.deletedPoints} points (retention ${r.days}d)`,
+            );
+          }
+        }).catch(console.error);
       };
       runTripPurgeIfDue();
       setInterval(runTripPurgeIfDue, 60 * 60 * 1000);

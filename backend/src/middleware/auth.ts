@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { redis, connectRedis } from '../config/redis';
-import { prisma, runWithTenantPrisma } from '../config/prisma';
+import { prisma, rememberPrismaTenantScope, runWithTenantPrisma } from '../config/prisma';
 import { getTenantPrismaForOrg } from '../config/tenantDb';
 import { fail } from '../utils/response';
 import {
@@ -92,6 +92,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
     if (tenantMatch && !tenantMatch.org.isActive) {
       return res.status(403).json(fail('Your organization has been suspended. Please contact platform support.'));
+    }
+    if (tenantMatch) {
+      rememberPrismaTenantScope(tenantMatch.client, tenantMatch.org.id);
     }
 
     const executeRequest = async () => {

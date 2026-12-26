@@ -6,6 +6,7 @@ import type { CreateUserInput, UpdateUserInput } from './types';
 import { buildCredentialView } from './credentials.util';
 import { encryptPasswordForAdmin } from '../../utils/passwordCrypto';
 import { passwordFromBirthDate } from '../../utils/dobPassword';
+import { compareEmployeeCodes } from '../../utils/employeeSort';
 import { clearLoginLock, loadLocksByUserIds, lockSummary } from '../auth/loginLock.service';
 import { isAdminRole, isSuperAdminRole, isSystemAdminRole, invalidateUserRoleCache } from '../auth/permissions-map';
 import { notifyRolePermissionsUpdated } from './permission.service';
@@ -133,12 +134,13 @@ export const userService = {
     const locks = await loadLocksByUserIds(rows.map((u) => u.id));
     const mapped = rows.map((u) => ({ ...u, ...(locks[u.id] ?? lockSummary({ stage: 0, fails: 0, lockedUntil: null, blockedAt: null })) }));
     mapped.sort((a, b) => {
-      const ae = a.employeeId;
-      const be = b.employeeId;
-      if (ae == null && be == null) return String(a.username ?? '').localeCompare(String(b.username ?? ''));
-      if (ae == null) return 1;
-      if (be == null) return -1;
-      if (ae !== be) return ae - be;
+      const byEmp = compareEmployeeCodes(
+        a.employee?.generalInfo?.employeeCode,
+        a.employeeId,
+        b.employee?.generalInfo?.employeeCode,
+        b.employeeId,
+      );
+      if (byEmp !== 0) return byEmp;
       return String(a.username ?? '').localeCompare(String(b.username ?? ''));
     });
     return mapped;

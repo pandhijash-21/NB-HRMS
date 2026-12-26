@@ -156,14 +156,27 @@ class AdminUsersBloc extends Bloc<AdminUsersEvent, AdminUsersState> {
   final RbacRepository _rbacRepository;
 
   static int _compareUsersByEmployeeId(UserAccount a, UserAccount b) {
-    final ae = a.employeeId;
-    final be = b.employeeId;
-    if (ae == null && be == null) {
-      return (a.username ?? '').toLowerCase().compareTo((b.username ?? '').toLowerCase());
+    final ac = (a.employee?.employeeCode ?? '').trim();
+    final bc = (b.employee?.employeeCode ?? '').trim();
+    if (ac.isEmpty && bc.isEmpty) {
+      final ae = a.employeeId;
+      final be = b.employeeId;
+      if (ae == null && be == null) {
+        return (a.username ?? '').toLowerCase().compareTo((b.username ?? '').toLowerCase());
+      }
+      if (ae == null) return 1;
+      if (be == null) return -1;
+      if (ae != be) return ae.compareTo(be);
+    } else {
+      if (ac.isEmpty) return 1;
+      if (bc.isEmpty) return -1;
+      final aNum = int.tryParse(ac);
+      final bNum = int.tryParse(bc);
+      final byCode = (aNum != null && bNum != null)
+          ? aNum.compareTo(bNum)
+          : ac.toLowerCase().compareTo(bc.toLowerCase());
+      if (byCode != 0) return byCode;
     }
-    if (ae == null) return 1;
-    if (be == null) return -1;
-    if (ae != be) return ae.compareTo(be);
     return (a.username ?? '').toLowerCase().compareTo((b.username ?? '').toLowerCase());
   }
 

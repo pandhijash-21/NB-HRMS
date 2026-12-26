@@ -10,6 +10,7 @@ import { safelyDeleteUserIds } from '../platform/platform.service';
 import { isAdminRole, invalidateUserRoleCache } from '../auth/permissions-map';
 import { notifyRolePermissionsUpdated } from '../user-management/permission.service';
 import { redis, connectRedis } from '../../config/redis';
+import { compareEmployeeCodes } from '../../utils/employeeSort';
 
 function attachPosition<T extends { user?: { roleId: string } | null }>(
   employee: T,
@@ -62,20 +63,23 @@ export const employeeService = {
       ];
     }
 
-    const [rawItems, total, positionMap] = await Promise.all([
+    const [rawAll, positionMap] = await Promise.all([
       prisma.employee.findMany({
         where,
         include: {
           generalInfo: true,
           user: { select: { id: true, roleId: true, allowApp: true, allowBrowser: true, allowBrowserAfterPunchIn: true, role: { select: { name: true } } } },
         },
-        take: limit,
-        skip: offset,
         orderBy: { id: 'asc' },
       }),
-      prisma.employee.count({ where }),
       loadPositionMapByRoleId(),
     ]);
+
+    rawAll.sort((a, b) =>
+      compareEmployeeCodes(a.generalInfo?.employeeCode, a.id, b.generalInfo?.employeeCode, b.id),
+    );
+    const total = rawAll.length;
+    const rawItems = rawAll.slice(offset, offset + limit);
 
     const items = rawItems.map((emp) => {
       const withPos = attachPosition(emp, positionMap);

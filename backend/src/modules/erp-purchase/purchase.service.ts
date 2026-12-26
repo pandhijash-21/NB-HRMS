@@ -1524,7 +1524,7 @@ export const purchaseService = {
         orderDate,
         fileName: original,
         fileUrl,
-        fileBytes: file.buffer,
+        fileBytes: new Uint8Array(file.buffer),
         mimeType,
         remarks: str(body.remarks),
         uploadedBy: uploadedBy ?? null,
@@ -1571,7 +1571,7 @@ export const purchaseService = {
     }
     await prisma.erpUploadedPurchaseOrder.update({
       where: { id: row.id },
-      data: { fileBytes: fetched.buffer },
+      data: { fileBytes: new Uint8Array(fetched.buffer) },
     });
     return { buffer: fetched.buffer, fileName, mimeType };
   },

@@ -922,15 +922,14 @@ class _AdminEmployeesViewState extends State<_AdminEmployeesView> {
             ),
           ),
           title: Text(
-            'Terminate Employee',
+            'Delete Employee',
             style: TextStyle(
               color: isDark ? Colors.white : const Color(0xFF212F3D),
               fontWeight: FontWeight.w800,
             ),
           ),
           content: Text(
-            'Mark $name as terminated? Their login will be deactivated. '
-            'You can permanently erase all related data later by deleting again.',
+            'Delete $name and all related data? The employee code and login can be used again.',
             style: TextStyle(
               color: isDark ? Colors.white70 : const Color(0xFF607D8B),
             ),
@@ -954,7 +953,7 @@ class _AdminEmployeesViewState extends State<_AdminEmployeesView> {
                       AdminWorkforceEmployeeDeleted(emp.id),
                     );
                 messenger.showSnackBar(
-                  const SnackBar(content: Text('Employee terminated')),
+                  const SnackBar(content: Text('Employee deleted')),
                 );
               },
               style: FilledButton.styleFrom(

@@ -566,14 +566,18 @@ export const chatService = {
     const can = msg.senderId === me || member?.role === 'owner' || member?.role === 'admin';
     if (!can) throw new Error('Cannot delete this message');
     if (msg.senderId === me) await assertUnseenByOthers(msg);
-    const updated = await prisma.chatMessage.update({
-      where: { id: messageId },
-      data: { deletedAt: new Date(), content: null },
-            include: { attachments: true, reactions: true, replyTo: true },
+    await prisma.chatMessage.updateMany({
+      where: { replyToId: messageId },
+      data: { replyToId: null },
     });
-    const receipts = await receiptMembers(updated.channelId);
-    const [serialized] = await serializeMessages([updated], me, receipts);
-    return serialized;
+    await prisma.chatMessage.delete({ where: { id: messageId } });
+    return {
+      id: messageId,
+      channelId: msg.channelId,
+      senderId: msg.senderId,
+      content: null,
+      deletedAt: new Date().toISOString(),
+    };
   },
 
   async toggleReaction(messageId: string, me: string, emoji: string) {

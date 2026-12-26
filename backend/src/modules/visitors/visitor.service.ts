@@ -1993,10 +1993,8 @@ export const visitorService = {
   },
 
   async deleteBuilding(id: string) {
-    // Non-destructive soft delete
-    const row = await (prisma as any).visitorBuilding.update({
+    const row = await (prisma as any).visitorBuilding.delete({
       where: { id },
-      data: { isActive: false },
     });
 
     try {

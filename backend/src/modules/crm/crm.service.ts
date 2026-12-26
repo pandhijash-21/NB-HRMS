@@ -699,10 +699,12 @@ export const crmService = {
     if (existing.code === 'DEFAULT') {
       throw new Error('Default campaign cannot be deleted');
     }
-    return prisma.crmCampaign.update({
-      where: { id },
-      data: { isActive: false },
+    await prisma.crmLead.updateMany({
+      where: { campaignId: id },
+      data: { campaignId: null },
     });
+    await prisma.crmCampaign.delete({ where: { id } });
+    return { deleted: true, id };
   },
 
   /**
@@ -3860,19 +3862,7 @@ export const crmService = {
               by: createdById || 'SYSTEM',
             });
 
-            // Soft-delete lead in other campaign
-            await prisma.crmLead.update({
-              where: { id: otherCampaignLead.id },
-              data: {
-                isDeleted: true,
-                deletedAt: new Date(),
-                customFields: {
-                  ...otherCustom,
-                  leadEventHistory: events,
-                  deletedReason: `Moved to campaign "${targetCampaign?.name || targetCampaignId}" via Excel import`,
-                },
-              },
-            });
+            await prisma.crmLead.delete({ where: { id: otherCampaignLead.id } });
 
             // In new imported lead, link previous lead & campaign
             customFields.transferredFromLeadId = otherCampaignLead.id;
@@ -4162,9 +4152,8 @@ export const crmService = {
       where: { leadId: { in: matchIds }, status: 'PENDING' },
       data: { status: 'CANCELLED' },
     });
-    const upd = await prisma.crmLead.updateMany({
+    const upd = await prisma.crmLead.deleteMany({
       where: { id: { in: matchIds } },
-      data: { isDeleted: true, deletedAt: new Date() },
     });
     return {
       reverted: upd.count,
@@ -5001,22 +4990,7 @@ export const crmService = {
       },
     });
 
-    // 5. Soft-delete duplicate lead
-    await prisma.crmLead.update({
-      where: { id: duplicateLeadId },
-      data: {
-        isDeleted: true,
-        deletedAt: new Date(),
-        status: 'NOT_INTERESTED',
-        notInterestedReason: 'DUPLICATE_MERGED',
-        notInterestedRemark: `Merged into lead "${primaryLead.name || primaryLead.id}" (${primaryLead.phone}) on ${new Date().toLocaleString()}`,
-        customFields: {
-          ...dCustom,
-          mergedIntoLeadId: primaryLeadId,
-          mergedAt: new Date().toISOString(),
-        },
-      },
-    });
+    await prisma.crmLead.delete({ where: { id: duplicateLeadId } });
 
     // 6. Log follow-up entry on primary lead
     await prisma.crmFollowUp.create({
@@ -5074,14 +5048,9 @@ export const crmService = {
       by: String(actor),
     });
 
-    return prisma.crmLead.update({
-      where: { id: leadId },
-      data: {
-        isDeleted: true,
-        deletedAt: new Date(),
-        customFields,
-      },
-    });
+    await prisma.dealCommission.deleteMany({ where: { leadId } }).catch(() => null);
+    await prisma.crmLead.delete({ where: { id: leadId } });
+    return { ...existing, isDeleted: true, deletedAt: new Date(), customFields };
   },
 
   /** Permanently delete binned leads past retention when auto-delete is enabled (default off). */

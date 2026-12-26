@@ -475,14 +475,11 @@ export const reimbursementsService = {
 
   async deleteType(id: string) {
     const t = await this.getType(id);
-    if (t._count.claims > 0) {
-      // Soft-deactivate instead of hard delete when claims exist
-      return prisma.reimbursementType.update({
-        where: { id },
-        data: { isActive: false },
-        include: typeInclude,
-      });
-    }
+    await prisma.reimbursementClaim.updateMany({
+      where: { typeId: id },
+      data: { typeId: null },
+    });
+    await prisma.reimbursementFieldDef.deleteMany({ where: { typeId: id } });
     await prisma.reimbursementType.delete({ where: { id } });
     return { deleted: true };
   },

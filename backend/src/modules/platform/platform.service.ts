@@ -735,10 +735,6 @@ export const platformService = {
 
     const org = await getPlatformOrganization(id);
     if (!org) throw new Error('Company not found');
-    if (!org.deletedAt) {
-      throw new Error('Move the company to Trash before permanently deleting it.');
-    }
-
     await permanentlyDeleteCompany(org);
 
     return { success: true, message: `Company "${org.name}" permanently deleted.` };

@@ -440,15 +440,8 @@ export const userService = {
     if (isSystemAdminRole(user.role?.name) && !isRequesterSuperAdmin) {
       return { error: 'Forbidden: Only Superadmin can delete Admin accounts', status: 403 } as const;
     }
-    if (user.deletedAt) {
-      return { error: 'User is already deleted', status: 400 } as const;
-    }
-
-    await prisma.user.update({
-      where: { id },
-      data:  { isActive: false, deletedAt: new Date(), updatedBy: requesterId },
-    });
-
+    const { safelyDeleteUserIds } = await import('../platform/platform.service');
+    await safelyDeleteUserIds([id]);
     await invalidateSession(id, user.roleId);
 
     return { message: 'User deleted' };

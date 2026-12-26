@@ -1162,7 +1162,7 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
               ),
               IconButton(
                 onPressed: () => _confirmTrashCompany(company),
-                tooltip: 'Move to Trash (30 Days Retention)',
+                tooltip: 'Delete company',
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                 icon: const NbIcon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
                 style: IconButton.styleFrom(
@@ -1689,7 +1689,7 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
             const SizedBox(width: 8),
             IconButton(
               onPressed: () => _confirmTrashAdmin(admin),
-              tooltip: 'Move to Trash (30 Days Retention)',
+              tooltip: 'Delete admin',
               constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               icon: const NbIcon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
               style: IconButton.styleFrom(
@@ -2872,8 +2872,8 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
     final password = await _promptSuperAdminPasswordConfirmation(
       context: context,
       title: 'Move Company to Trash',
-      message: 'Company "${company.name}" and all of its associated users will be deactivated and moved to Trash for 30 days.',
-      confirmButtonLabel: 'Move to Trash',
+      message: 'Company "${company.name}" and all of its associated users will be permanently deleted. The company name and code can be used again.',
+      confirmButtonLabel: 'Delete',
       isDestructive: true,
     );
 
@@ -2904,8 +2904,8 @@ class _PlatformConsoleScreenViewState extends State<_PlatformConsoleScreenView>
     final password = await _promptSuperAdminPasswordConfirmation(
       context: context,
       title: 'Move Admin to Trash',
-      message: 'System admin account "${admin.username}" (${admin.companyName}) will be deactivated and moved to Trash for 30 days.',
-      confirmButtonLabel: 'Move to Trash',
+      message: 'System admin account "${admin.username}" (${admin.companyName}) will be permanently deleted. The username can be used again.',
+      confirmButtonLabel: 'Delete',
       isDestructive: true,
     );
 

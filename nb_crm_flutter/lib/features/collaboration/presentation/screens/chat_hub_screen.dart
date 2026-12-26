@@ -1043,7 +1043,7 @@ class _ChatHubScreenState extends ConsumerState<ChatHubScreen> {
       final updated = await ref.read(chatRepositoryProvider).deleteMessage(message.id);
       if (!mounted) return;
       setState(() {
-        _messages = _messages.map((x) => x.id == updated.id ? updated : x).toList();
+        _messages = _messages.where((x) => x.id != updated.id).toList();
       });
     } catch (e) {
       if (!mounted) return;

@@ -214,19 +214,19 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: Text('Archive geofence — confirmation $step of 3'),
+        title: Text('Delete geofence — confirmation $step of 3'),
         content: Text(
           detail?.isNotEmpty == true
               ? detail!
               : 'This geofence "$locationName" is linked to active visitor desk(s). '
-                  'Confirm $step of 3 to soft-delete (archive) it.',
+                  'Confirm $step of 3 to delete it.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(step < 3 ? 'Continue ($step/3)' : 'Archive permanently soft-delete'),
+            child: Text(step < 3 ? 'Continue ($step/3)' : 'Delete geofence'),
           ),
         ],
       ),
@@ -251,7 +251,7 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
       await callDelete(0);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Geofence archived (soft-deleted)')),
+          const SnackBar(content: Text('Geofence deleted')),
         );
       }
       await _fetchLocations();
@@ -276,17 +276,17 @@ class _AdminLocationsScreenState extends ConsumerState<AdminLocationsScreen> {
         step: step,
         locationName: locationName,
         detail: step == 1
-            ? 'Visitor desks are linked to "$locationName". Soft-delete requires 3 confirmations. Continue?'
+            ? 'Visitor desks are linked to "$locationName". Delete requires 3 confirmations. Continue?'
             : step == 2
                 ? 'Second confirmation: desks linked to "$locationName" will lose their geofence link. Continue?'
-                : 'Final confirmation: archive "$locationName"? You can restore it later from archived zones.',
+                : 'Final confirmation: delete "$locationName"?',
       );
       if (!ok) return;
       try {
         await callDelete(step);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Geofence archived (soft-deleted)')),
+            const SnackBar(content: Text('Geofence deleted')),
           );
         }
         await _fetchLocations();

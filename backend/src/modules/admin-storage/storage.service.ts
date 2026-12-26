@@ -126,9 +126,7 @@ async function dbCounts() {
 async function clearChatOnly() {
   await prisma.chatAttachment.deleteMany();
   await prisma.chatReaction.deleteMany();
-  await prisma.chatMessage.updateMany({
-    data: { content: null, deletedAt: new Date() },
-  });
+  await prisma.chatMessage.deleteMany();
   await prisma.meetingChatMessage.deleteMany();
 }
 

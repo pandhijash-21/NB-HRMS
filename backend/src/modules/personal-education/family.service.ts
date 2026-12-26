@@ -145,21 +145,18 @@ export const familyService = {
       }
     }
 
-    const updated = await prisma.familyMember.update({
-      where: { id: memberId },
-      data: { isActive: false, updatedBy: req.user?.id ?? undefined },
-    });
+    await prisma.familyMember.delete({ where: { id: memberId } });
 
     diffAndAudit(req, {
       tableName: 'family_members',
-      recordId: updated.id,
+      recordId: memberId,
       employeeId,
       before: existing,
-      after: { ...existing, isActive: false },
+      after: { deleted: true },
     });
 
     notifyFamilyChange(employeeId, req.user?.id, `removed family member ${existing.name}`);
 
-    return updated;
+    return { deleted: true, id: memberId };
   },
 };

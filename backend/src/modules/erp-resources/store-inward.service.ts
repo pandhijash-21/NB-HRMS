@@ -209,14 +209,7 @@ export const storeInwardService = {
   async removeStore(id: string) {
     const used = await prisma.erpStoreInward.count({ where: { storeId: id } });
     if (used > 0) {
-      const updated = await prisma.erpStoreMaster.update({
-        where: { id },
-        data: { isActive: false },
-      });
-      try {
-        emitErpUpdate('stores', id, 'update');
-      } catch (_) {}
-      return updated;
+      await prisma.erpStoreInward.deleteMany({ where: { storeId: id } });
     }
     const res = await prisma.erpStoreMaster.delete({ where: { id } });
     try {

@@ -77,10 +77,7 @@ export const repositoryService = {
   async softDelete(id: string) {
     const existing = await prisma.companyRepositoryDocument.findUnique({ where: { id } });
     if (!existing || !existing.isActive) throw new Error('Document not found');
-    const row = await prisma.companyRepositoryDocument.update({
-      where: { id },
-      data: { isActive: false },
-    });
-    return mapDoc(row);
+    await prisma.companyRepositoryDocument.delete({ where: { id } });
+    return mapDoc({ ...existing, isActive: false });
   },
 };

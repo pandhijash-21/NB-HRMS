@@ -378,10 +378,7 @@ export const earthService = {
   async remove(id: string) {
     const existing = await prisma.earthProperty.findUnique({ where: { id }, select: { id: true } });
     if (!existing) throw new Error('Property not found');
-    await prisma.earthProperty.update({
-      where: { id },
-      data: { isActive: false },
-    });
+    await prisma.earthProperty.delete({ where: { id } });
     return { id, deleted: true };
   },
 

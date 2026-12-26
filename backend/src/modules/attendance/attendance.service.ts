@@ -1558,14 +1558,15 @@ export const attendanceService = {
       };
     }
 
-    const location = await prisma.attendanceLocation.update({
-      where: { id },
-      data: {
-        deletedAt: new Date(),
-        deletedBy: opts?.deletedBy || null,
-        isActive: false,
-      },
+    await prisma.attendancePunch.updateMany({
+      where: { locationId: id },
+      data: { locationId: null },
     });
+    await (prisma as any).visitorBuilding.updateMany({
+      where: { attendanceLocationId: id },
+      data: { attendanceLocationId: null },
+    }).catch(() => null);
+    const location = await prisma.attendanceLocation.delete({ where: { id } });
     return { deleted: true, location };
   },
 

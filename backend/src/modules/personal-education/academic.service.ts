@@ -35,6 +35,9 @@ export const academicService = {
   },
 
   async create(employeeId: number, input: AcademicInput, actorId?: string) {
+    await prisma.academicQualification.deleteMany({
+      where: { employeeId, degreeType: input.degreeType, isActive: false },
+    });
     try {
       return await prisma.academicQualification.create({
         data: {
@@ -78,10 +81,8 @@ export const academicService = {
     });
     if (!qual) throw { status: 404, message: 'Qualification not found' };
 
-    return prisma.academicQualification.update({
-      where: { id: qualId },
-      data: { isActive: false },
-    });
+    await prisma.academicQualification.delete({ where: { id: qualId } });
+    return { deleted: true, id: qualId };
   },
 
   async update(employeeId: number, qualId: string, patch: Partial<AcademicInput>, actorId?: string) {

@@ -690,11 +690,13 @@ export const permissionService = {
     const mod = await prisma.systemModule.findUnique({ where: { key } });
     if (!mod) return { error: `Module ${key} not found`, status: 404 } as const;
 
-    await prisma.systemModule.update({
-      where: { key },
-      data: { isActive: false },
-    });
+    await prisma.$transaction([
+      prisma.rolePermission.deleteMany({ where: { moduleKey: key } }),
+      prisma.userPermission.deleteMany({ where: { moduleKey: key } }),
+      prisma.organizationAdminPermission.deleteMany({ where: { moduleKey: key } }),
+      prisma.systemModule.delete({ where: { key } }),
+    ]);
 
-    return { message: `Module ${key} deactivated` };
+    return { message: `Module ${key} deleted` };
   },
 };

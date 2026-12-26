@@ -289,7 +289,7 @@ platformRouter.delete('/companies/:id', async (req: Request, res: Response) => {
   try {
     const id = p(req.params.id);
     const superadminPassword = req.body?.superadminPassword || req.headers['x-superadmin-password'] || req.query.superadminPassword;
-    const result = await platformService.trashCompany(id, superadminPassword ? String(superadminPassword) : undefined, req.user?.id);
+    const result = await platformService.purgeCompany(id, superadminPassword ? String(superadminPassword) : undefined, req.user?.id);
     return res.json(ok(result));
   } catch (err: unknown) {
     return res.status(400).json(fail(err instanceof Error ? err.message : 'Failed to move company to trash'));
@@ -330,7 +330,7 @@ platformRouter.delete('/admins/:id', async (req: Request, res: Response) => {
   try {
     const id = p(req.params.id);
     const superadminPassword = req.body?.superadminPassword || req.headers['x-superadmin-password'] || req.query.superadminPassword;
-    const result = await platformService.trashAdmin(id, superadminPassword ? String(superadminPassword) : undefined, req.user?.id);
+    const result = await platformService.purgeAdmin(id, superadminPassword ? String(superadminPassword) : undefined, req.user?.id);
     return res.json(ok(result));
   } catch (err: unknown) {
     return res.status(400).json(fail(err instanceof Error ? err.message : 'Failed to move admin to trash'));

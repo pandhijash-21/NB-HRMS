@@ -440,11 +440,8 @@ export const businessDiaryService = {
       await writeAudit({ entryId: id, action: 'OWNER_DELETE', actor, before: existing, after: updated });
       return { ok: true, preservedForAdmin: true };
     }
-    const updated = await asPrisma().businessDiaryEntry.update({
-      where: { id },
-      data: { deletedAt: new Date(), updatedByUserId: actor.userId || null },
-    });
-    await writeAudit({ entryId: id, action: 'DELETE', actor, before: existing, after: updated });
+    await writeAudit({ entryId: id, action: 'DELETE', actor, before: existing, after: null });
+    await asPrisma().businessDiaryEntry.delete({ where: { id } });
     return { ok: true };
   },
 

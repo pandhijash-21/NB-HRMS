@@ -115,10 +115,27 @@ export const leaveAdminService = {
   },
 
   async deleteType(code: string) {
-    return prisma.leaveType.update({
-      where: { code },
-      data:  { isActive: false },
+    const leaveType = await prisma.leaveType.findUnique({ where: { code } });
+    if (!leaveType) throw new Error('Leave type not found');
+
+    const applications = await prisma.leaveApplication.findMany({
+      where: { leaveTypeId: leaveType.id },
+      select: { id: true },
     });
+    const applicationIds = applications.map((a) => a.id);
+    await prisma.$transaction(async (tx) => {
+      if (applicationIds.length) {
+        await tx.leaveApprovalStep.deleteMany({ where: { applicationId: { in: applicationIds } } });
+        await tx.absenceRecord.updateMany({
+          where: { leaveApplicationId: { in: applicationIds } },
+          data: { leaveApplicationId: null },
+        });
+        await tx.leaveApplication.deleteMany({ where: { id: { in: applicationIds } } });
+      }
+      await tx.leaveBalance.deleteMany({ where: { leaveTypeId: leaveType.id } });
+      await tx.leaveType.delete({ where: { id: leaveType.id } });
+    });
+    return { deleted: true, code };
   },
 
   // ─── Settings ────────────────────────────────────────────────────────────────

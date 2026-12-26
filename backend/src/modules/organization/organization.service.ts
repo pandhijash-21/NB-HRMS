@@ -130,7 +130,8 @@ export const organizationService = {
     const clash = await prisma.organization.findFirst({
       where: { OR: [{ code }, { name }] },
     });
-    if (clash) throw new Error('Organization code or name already exists');
+    if (clash?.isActive && !clash.deletedAt) throw new Error('Organization code or name already exists');
+    if (clash) await this.remove(clash.id);
 
     const profile = companyProfileToPrismaData(data);
     const row = await prisma.organization.create({
@@ -229,12 +230,10 @@ export const organizationService = {
     }
 
     if (current._count.childInstitutes > 0) {
-      return mapOrg(
-        await prisma.organization.update({
-          where: { id },
-          data: { isActive: false },
-        }),
-      );
+      await prisma.institute.updateMany({
+        where: { parentOrganizationId: id },
+        data: { parentOrganizationId: null },
+      });
     }
 
     await prisma.organization.delete({ where: { id } });

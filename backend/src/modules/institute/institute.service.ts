@@ -227,7 +227,8 @@ export const instituteService = {
     const clash = await prisma.institute.findFirst({
       where: { OR: [{ code }, { name }] },
     });
-    if (clash) throw new Error('Institute code or name already exists');
+    if (clash?.isActive) throw new Error('Institute code or name already exists');
+    if (clash) await this.remove(clash.id);
 
     const profile = companyProfileToPrismaData(data);
     const row = await prisma.institute.create({
@@ -346,22 +347,18 @@ export const instituteService = {
     });
     if (!current) throw new Error('Institute not found');
 
-    const inUse =
-      current._count.generalInfoRecords +
-      current._count.positionSlots +
-      current._count.assignments +
-      current._count.branchCompanies;
-    if (inUse > 0) {
-      return mapInstitute(
-        await prisma.institute.update({
-          where: { id },
-          data: { isActive: false },
-          include: parentInclude,
-        }),
-      );
+    if (current._count.positionSlots > 0) {
+      throw new Error('Cannot delete this institute while position accounts still use it');
     }
 
-    await prisma.institute.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.employeeGeneralInfo.updateMany({ where: { instituteId: id }, data: { instituteId: null } });
+      await tx.employeeAssignment.updateMany({ where: { instituteId: id }, data: { instituteId: null } });
+      await tx.institute.updateMany({ where: { parentInstituteId: id }, data: { parentInstituteId: null } });
+      await tx.jobRequirement.deleteMany({ where: { instituteId: id } });
+      await tx.erpProject.updateMany({ where: { instituteId: id }, data: { instituteId: null } });
+      await tx.institute.delete({ where: { id } });
+    });
     return { deleted: true, id, hard: true };
   },
 

@@ -81,7 +81,10 @@ export const designationService = {
     const existing = await prisma.designation.findFirst({
       where: { OR: [{ name: { equals: displayName, mode: 'insensitive' } }, { slug }] },
     });
-    if (existing) throw new Error('Designation with this name already exists');
+    if (existing?.isActive) throw new Error('Designation with this name already exists');
+    if (existing && !existing.isActive) {
+      await this.remove(existing.id);
+    }
 
     const isAlias = data.isAlias ?? false;
     if (isAlias) {
@@ -230,26 +233,47 @@ export const designationService = {
       },
     });
     if (!current) throw new Error('Designation not found');
-    if (current.isAlias) {
-      throw new Error('Position types cannot be deleted here. Deactivate them instead.');
+
+    if (current._count.positionSlots > 0) {
+      throw new Error('Cannot delete this designation while position accounts still use it');
     }
 
-    const inUse =
-      current._count.generalInfoRecords +
-      current._count.assignments +
-      current._count.salaryInfoRecords +
-      current._count.positionSlots +
-      current._count.salaryStructureTemplates;
-
-    if (inUse > 0) {
-      return prisma.designation.update({
-        where: { id },
-        data: { isActive: false },
-        include: { linkedRole: { select: { id: true, name: true } } },
-      });
+    const templates = await prisma.salaryStructureTemplate.findMany({
+      where: { designationId: id },
+      select: { id: true, _count: { select: { salaryRecords: true } } },
+    });
+    if (templates.some((t) => t._count.salaryRecords > 0)) {
+      throw new Error('Cannot delete this designation while salary records still use it');
     }
 
-    await prisma.designation.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.employeeGeneralInfo.updateMany({ where: { designationId: id }, data: { designationId: null } });
+      await tx.employeeAssignment.updateMany({ where: { designationId: id }, data: { designationId: null } });
+      await tx.employeeSalaryInfo.updateMany({ where: { designationId: id }, data: { designationId: null } });
+      await tx.jobRequirement.deleteMany({ where: { designationId: id } });
+      if (templates.length) {
+        const templateIds = templates.map((t) => t.id);
+        await tx.salaryColumnRule.deleteMany({ where: { templateId: { in: templateIds } } });
+        await tx.salaryStructureTemplate.deleteMany({ where: { id: { in: templateIds } } });
+      }
+      await tx.designation.delete({ where: { id } });
+    });
+
+    if (current.linkedRoleId) {
+      const linked = await prisma.role.findUnique({ where: { id: current.linkedRoleId } });
+      if (linked && !linked.isSystem) {
+        const [users, designations, slots] = await Promise.all([
+          prisma.user.count({ where: { roleId: linked.id } }),
+          prisma.designation.count({ where: { linkedRoleId: linked.id } }),
+          prisma.positionSlot.count({ where: { linkedRoleId: linked.id } }),
+        ]);
+        if (!users && !designations && !slots) {
+          await prisma.rolePermission.deleteMany({ where: { roleId: linked.id } });
+          await prisma.role.delete({ where: { id: linked.id } }).catch(() => null);
+        }
+      }
+    }
+
     return { deleted: true, id, hard: true };
   },
 

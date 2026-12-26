@@ -565,14 +565,6 @@ export const employeeService = {
     });
     if (!employee) return { ok: false as const, error: 'Employee not found', status: 404 as const };
 
-    if (employee.status !== 'TERMINATED') {
-      return {
-        ok: false as const,
-        error: 'Employee must be terminated first. Terminate once, then delete again to permanently remove all data.',
-        status: 400 as const,
-      };
-    }
-
     const userId = employee.userId?.startsWith('pending-') ? null : employee.userId;
     const linkedUser = userId
       ? await prisma.user.findUnique({

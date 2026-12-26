@@ -114,6 +114,12 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
                   ticket.transferTargetHandlerId == myEmployeeId);
           // Only the assigned IT handler or admin can manage or take remote access
           final canManageThisTicket = isAdmin || isAssignedHandler;
+          final canDeleteTicket = isOwner ||
+              isAssignedHandler ||
+              Permissions.canManageSupportHandlers(
+                auth.user?.role,
+                companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+              );
 
           return TabBarView(
             controller: _tabCtrl,
@@ -127,6 +133,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
                     ticket: ticket,
                     isIt: canManageThisTicket,
                     isOwner: isOwner,
+                    canDelete: canDeleteTicket,
                   ),
                 ),
               ),
@@ -153,6 +160,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
     required SupportTicket ticket,
     required bool isIt,
     required bool isOwner,
+    required bool canDelete,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -224,6 +232,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
           ticket: ticket,
           isIt: isIt,
           isOwner: isOwner,
+          canDelete: canDelete,
           isDark: isDark,
         ),
 
@@ -388,6 +397,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
     required SupportTicket ticket,
     required bool isIt,
     required bool isOwner,
+    required bool canDelete,
     required bool isDark,
   }) {
     final actions = _actions(
@@ -396,6 +406,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
       ticket: ticket,
       isIt: isIt,
       isOwner: isOwner,
+      canDelete: canDelete,
     );
 
     if (actions.isEmpty) return const SizedBox.shrink();
@@ -439,6 +450,7 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
     required SupportTicket ticket,
     required bool isIt,
     required bool isOwner,
+    required bool canDelete,
   }) {
     final widgets = <Widget>[];
 
@@ -530,6 +542,18 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
           onPressed: () => _forceClose(context, ref, ticket),
           icon: const Icon(Icons.gavel, color: Colors.red),
           label: const Text('Force close', style: TextStyle(color: Colors.red)),
+        ),
+      );
+      widgets.add(const SizedBox(height: 8));
+    }
+
+    // Permanent delete, including test tickets.
+    if (canDelete) {
+      widgets.add(
+        OutlinedButton.icon(
+          onPressed: () => _deleteTicket(context, ref, ticket),
+          icon: const Icon(Icons.delete_outline, color: Colors.red),
+          label: const Text('Delete ticket', style: TextStyle(color: Colors.red)),
         ),
       );
     }
@@ -712,6 +736,47 @@ class _SupportDetailScreenState extends ConsumerState<SupportDetailScreen>
           .read(supportRepositoryProvider)
           .deny(ticket.id, note: ctrl.text.trim());
       _refresh(ref, ticket.id);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  Future<void> _deleteTicket(
+      BuildContext context, WidgetRef ref, SupportTicket ticket) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete ticket'),
+        content: Text(
+          'Delete ${ticket.ticketNo}? This permanently removes the ticket, chat, and history.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(supportRepositoryProvider).deleteTicket(ticket.id);
+      ref.invalidate(mySupportTicketsProvider);
+      ref.invalidate(supportQueueProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${ticket.ticketNo} deleted')),
+        );
+        Navigator.of(context).maybePop();
+      }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)

@@ -134,6 +134,13 @@ class SupportRepository {
     );
   }
 
+  Future<void> deleteTicket(String id) async {
+    await _dio.deleteEnvelope<bool>(
+      'support/$id',
+      parse: (_) => true,
+    );
+  }
+
   Future<SupportTicket> forceClose(String id, {required String remarks}) {
     return _dio.patchEnvelope<SupportTicket>(
       'support/$id/force-close',

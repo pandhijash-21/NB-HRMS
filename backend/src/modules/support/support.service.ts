@@ -939,6 +939,15 @@ export const supportService = {
     return updated;
   },
 
+  async deleteTicket(ticketId: string) {
+    const ticket = await this.getById(ticketId);
+    await prisma.supportTicket.delete({ where: { id: ticket.id } });
+    if (ticket.status !== SupportTicketStatus.CLOSED && ticket.assignedHandlerId) {
+      void popNextQueuedTicket(ticket.assignedHandlerId);
+    }
+    return { id: ticket.id, ticketNo: ticket.ticketNo, deleted: true };
+  },
+
   async listHandlers() {
     const rows = await prisma.supportItAssignee.findMany({
       include: assigneeInclude,

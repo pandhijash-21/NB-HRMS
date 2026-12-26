@@ -521,7 +521,7 @@ class _QueueList extends ConsumerWidget {
   }
 }
 
-class _TicketCard extends StatelessWidget {
+class _TicketCard extends ConsumerWidget {
   const _TicketCard({required this.ticket});
 
   final SupportTicket ticket;
@@ -542,11 +542,27 @@ class _TicketCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final statusColor = _statusColor();
     final eta = ticket.etaAt;
     final empName = ticket.employeeName ?? 'Employee #${ticket.employeeId}';
+    final auth = ref.watch(authNotifierProvider);
+    final myEmployeeId = auth.user?.employeeId;
+    final capsAsync = ref.watch(supportCapabilitiesProvider);
+    final canManage = capsAsync.maybeWhen(
+      data: (c) => c.canManageHandlers,
+      orElse: () => Permissions.canManageSupportHandlers(
+        auth.user?.role,
+        companyAdminGranted: auth.user?.companyAdminGranted ?? false,
+      ),
+    );
+    final isAssignedHandler = myEmployeeId != null &&
+        (ticket.assignedHandlerId == myEmployeeId ||
+            ticket.transferTargetHandlerId == myEmployeeId);
+    final canDelete = canManage ||
+        isAssignedHandler ||
+        (myEmployeeId != null && myEmployeeId == ticket.employeeId);
 
     return Card(
       elevation: 0,
@@ -635,6 +651,13 @@ class _TicketCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (canDelete)
+                    IconButton(
+                      tooltip: 'Delete ticket',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                      onPressed: () => _deleteTicket(context, ref, ticket),
+                    ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -751,5 +774,47 @@ class _TicketCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _deleteTicket(
+  BuildContext context,
+  WidgetRef ref,
+  SupportTicket ticket,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete ticket'),
+      content: Text(
+        'Delete ${ticket.ticketNo}? This permanently removes the ticket, chat, and history.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Colors.red),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await ref.read(supportRepositoryProvider).deleteTicket(ticket.id);
+    ref.invalidate(mySupportTicketsProvider);
+    ref.invalidate(supportQueueProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${ticket.ticketNo} deleted')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 }

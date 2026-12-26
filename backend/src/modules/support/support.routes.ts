@@ -183,6 +183,7 @@ supportRouter.use((req, res, next) => {
     req.path.endsWith('/review') ||
     req.path.endsWith('/resolve') ||
     req.path.endsWith('/force-close') ||
+    (req.method === 'DELETE' && /^\/[^/]+$/.test(req.path)) ||
     req.path.endsWith('/assign') ||
     req.path.endsWith('/messages') ||
     req.path.includes('/transfer') ||
@@ -302,6 +303,27 @@ supportRouter.get('/queue', async (req: Request, res: Response) => {
   }
 });
 
+supportRouter.delete('/:id', async (req: Request, res: Response) => {
+  try {
+    const ticketId = p(req.params.id);
+    const ticket = await supportService.getById(ticketId);
+    const employeeId =
+      req.user?.employeeId != null && Number.isFinite(Number(req.user.employeeId))
+        ? Number(req.user.employeeId)
+        : null;
+    const isOwner = employeeId != null && ticket.employeeId === employeeId;
+    if (!isOwner) {
+      await assertCanManageTicket(req, ticketId);
+    }
+    const deleted = await supportService.deleteTicket(ticketId);
+    return res.json(ok(deleted));
+  } catch (e: any) {
+    const msg = e.message ?? 'Failed';
+    const status = msg === 'Ticket not found' ? 404 : msg.startsWith('Only ') ? 403 : 400;
+    return res.status(status).json(fail(msg));
+  }
+});
+
 supportRouter.get('/:id', async (req: Request, res: Response) => {
   try {
     const employeeId = req.user!.employeeId != null ? Number(req.user!.employeeId) : null;
@@ -381,6 +403,22 @@ supportRouter.patch('/:id/deny', async (req: Request, res: Response) => {
     return res.json(ok(ticket));
   } catch (e: any) {
     return res.status(400).json(fail(e.message));
+  }
+});
+
+supportRouter.patch('/:id/force-close', async (req: Request, res: Response) => {
+  try {
+    const ticketId = p(req.params.id);
+    await assertCanManageTicket(req, ticketId);
+    const ticket = await supportService.forceClose({
+      ticketId,
+      actorId: String(req.user!.id),
+      remarks: String(req.body?.remarks ?? ''),
+    });
+    return res.json(ok(ticket));
+  } catch (e: any) {
+    const msg = e.message ?? 'Failed';
+    return res.status(msg === 'Ticket not found' ? 404 : 400).json(fail(msg));
   }
 });
 

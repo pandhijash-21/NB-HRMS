@@ -767,18 +767,92 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
             ?.toString()
             .trim()
             .isNotEmpty ==
-            true)
-          _buildInfoRow(
-            'Deals Closed By (Fixed)',
-            (lead.customFields['cpDealsClosedByName'] ??
-                    lead.customFields['closedByName'])
-                .toString()
-                .trim(),
-            isDark,
-            textMuted,
-            highlight: true,
-            highlightColor: const Color(0xFF4F46E5),
+            true) ...[
+          Builder(
+            builder: (ctx) {
+              final authState = ctx.read<AuthBloc>().state;
+              final user = authState.user;
+              final isAdmin = user != null &&
+                  (Permissions.isAdmin(user.role) ||
+                      Permissions.isSuperAdmin(user.role) ||
+                      user.companyAdminGranted == true);
+              final isCpLead = (lead.customFields['hubPartnerId']?.toString().trim().isNotEmpty == true) ||
+                  (lead.channelPartnerName != null && lead.channelPartnerName!.trim().isNotEmpty) ||
+                  (lead.leadSource ?? '').toUpperCase() == 'CP' ||
+                  (lead.leadSource ?? '').toUpperCase().contains('CHANNEL');
+              final isLocked = lead.customFields['closedByLocked'] == true ||
+                  (lead.status == CrmStatus.bookingConfirmed && isCpLead);
+              final closedByLabel = (lead.customFields['cpDealsClosedByName'] ??
+                      lead.customFields['closedByName'])
+                  .toString()
+                  .trim();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                'Deals Closed By (Fixed)',
+                                style: TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w500),
+                              ),
+                              if (isLocked) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF4F46E5).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.lock_outline_rounded, size: 11, color: Color(0xFF4F46E5)),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Locked',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF4F46E5),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            closedByLabel,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF4F46E5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isAdmin && isCpLead)
+                      IconButton(
+                        tooltip: 'Admin: Change locked Closed By',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF4F46E5)),
+                        onPressed: () => _showAdminEditClosedByDialog(context, lead, closedByLabel),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
+        ],
         if (previousTelecaller != null && previousTelecaller.toString().isNotEmpty)
           _buildInfoRow('Previously Assigned To', previousTelecaller.toString(), isDark, textMuted, highlight: true, highlightColor: const Color(0xFF8B5CF6)),
 
@@ -1128,5 +1202,147 @@ class _CrmLeadDetailScreenState extends State<CrmLeadDetailScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showAdminEditClosedByDialog(
+    BuildContext context,
+    CrmLead lead,
+    String currentName,
+  ) async {
+    List<CrmSalesUser> employees = [];
+    try {
+      employees = await context.read<CrmRepository>().getHrmsEmployees();
+    } catch (_) {}
+    if (!mounted) return;
+
+    int? selectedEmpId = (lead.customFields['cpDealsClosedByEmployeeId'] as num?)?.toInt();
+    if (selectedEmpId != null && !employees.any((e) => e.employeeId == selectedEmpId)) {
+      selectedEmpId = null;
+    }
+    final reasonCtrl = TextEditingController();
+    bool isSaving = false;
+    String? errorMsg;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: !isSaving,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.lock_person_outlined, color: Color(0xFF4F46E5), size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Admin: Update Locked Closed By',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Current Closed By: $currentName',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      isExpanded: true,
+                      initialValue: selectedEmpId,
+                      decoration: InputDecoration(
+                        labelText: 'Select Employee',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        isDense: true,
+                      ),
+                      items: employees
+                          .map(
+                            (e) => DropdownMenuItem<int?>(
+                              value: e.employeeId,
+                              child: Text(
+                                '${e.fullName} (#${e.employeeId})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (val) => setModalState(() {
+                                selectedEmpId = val;
+                                errorMsg = null;
+                              }),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reasonCtrl,
+                      enabled: !isSaving,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: 'Reason (Audit Trail)',
+                        hintText: 'e.g. Admin correction',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        isDense: true,
+                      ),
+                    ),
+                    if (errorMsg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(errorMsg!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: isSaving || selectedEmpId == null
+                      ? null
+                      : () async {
+                          setModalState(() {
+                            isSaving = true;
+                            errorMsg = null;
+                          });
+                          try {
+                            final updated = await context.read<CrmRepository>().updateLeadClosedBy(
+                                  lead.id,
+                                  employeeId: selectedEmpId,
+                                  reason: reasonCtrl.text.trim(),
+                                );
+                            if (!mounted || !ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            setState(() => _lead = updated);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Updated locked Closed By employee'),
+                                  backgroundColor: Color(0xFF4F46E5),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setModalState(() {
+                              isSaving = false;
+                              errorMsg = e.toString();
+                            });
+                          }
+                        },
+                  child: Text(isSaving ? 'Saving...' : 'Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    reasonCtrl.dispose();
   }
 }

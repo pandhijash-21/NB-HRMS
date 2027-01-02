@@ -589,6 +589,63 @@ export const crmController = {
     }
   },
 
+  async getCpDealsClosedBy(req: Request, res: Response) {
+    try {
+      const data = await crmService.getCpDealsClosedBy(getScope(req));
+      res.json(ok(data));
+    } catch (err: any) {
+      res.status(500).json(fail(err.message || 'Failed to load CP deals closed by setting'));
+    }
+  },
+
+  async setCpDealsClosedBy(req: Request, res: Response) {
+    try {
+      const authUser = (req as any).user;
+      const rawId = req.body?.employeeId;
+      const employeeId =
+        rawId != null && String(rawId).trim() !== '' && Number.isFinite(Number(rawId))
+          ? Number(rawId)
+          : null;
+      const employeeName = req.body?.employeeName ? String(req.body.employeeName).trim() : null;
+      const data = await crmService.setCpDealsClosedBy(
+        { employeeId, employeeName },
+        authUser?.id,
+        getScope(req),
+      );
+      res.json(ok(data));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to save CP deals closed by setting'));
+    }
+  },
+
+  async updateLeadClosedBy(req: Request, res: Response) {
+    try {
+      const authUser = (req as any).user;
+      const leadId = String(req.params.id || '').trim();
+      const rawId = req.body?.employeeId;
+      const employeeId =
+        rawId != null && String(rawId).trim() !== '' && Number.isFinite(Number(rawId))
+          ? Number(rawId)
+          : null;
+      const closedByName = req.body?.closedByName ? String(req.body.closedByName).trim() : null;
+      const reason = req.body?.reason ? String(req.body.reason).trim() : undefined;
+      const updated = await crmService.updateLeadClosedBy(
+        leadId,
+        { employeeId, closedByName, reason },
+        {
+          userId: authUser?.id,
+          employeeId: authUser?.employeeId,
+          role: authUser?.roleName || authUser?.role?.name || authUser?.role,
+          companyAdminGranted: authUser?.companyAdminGranted === true,
+          name: authUser?.name || authUser?.username,
+        },
+      );
+      res.json(ok(updated));
+    } catch (err: any) {
+      res.status(400).json(fail(err.message || 'Failed to update lead Closed By'));
+    }
+  },
+
   async revertExcelImportBatch(req: Request, res: Response) {
     try {
       const authUser = (req as any).user;

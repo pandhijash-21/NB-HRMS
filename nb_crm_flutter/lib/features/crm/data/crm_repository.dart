@@ -701,6 +701,61 @@ class CrmRepository {
     return {'status': 'success'};
   }
 
+  Future<({int? employeeId, String? employeeName})> getCpDealsClosedBy() async {
+    final res = await _dio.dio.get<Map<String, dynamic>>('crm/cp-deals-closed-by');
+    final data = res.data?['data'];
+    if (data is Map) {
+      final rawId = data['employeeId'];
+      final empId = rawId is num ? rawId.toInt() : int.tryParse(rawId?.toString() ?? '');
+      final empName = data['employeeName']?.toString().trim();
+      return (employeeId: empId, employeeName: (empName != null && empName.isNotEmpty) ? empName : null);
+    }
+    return (employeeId: null, employeeName: null);
+  }
+
+  Future<({int? employeeId, String? employeeName})> saveCpDealsClosedBy({
+    int? employeeId,
+    String? employeeName,
+  }) async {
+    final res = await _dio.dio.put<Map<String, dynamic>>(
+      'crm/cp-deals-closed-by',
+      data: {
+        'employeeId': employeeId,
+        if (employeeName != null) 'employeeName': employeeName,
+      },
+    );
+    final data = res.data?['data'];
+    if (data is Map) {
+      final rawId = data['employeeId'];
+      final empId = rawId is num ? rawId.toInt() : int.tryParse(rawId?.toString() ?? '');
+      final empName = data['employeeName']?.toString().trim();
+      return (employeeId: empId, employeeName: (empName != null && empName.isNotEmpty) ? empName : null);
+    }
+    return (employeeId: employeeId, employeeName: employeeName);
+  }
+
+  Future<CrmLead> updateLeadClosedBy(
+    String leadId, {
+    int? employeeId,
+    String? closedByName,
+    String? reason,
+  }) async {
+    final res = await _dio.dio.patch<Map<String, dynamic>>(
+      'crm/leads/$leadId/closed-by',
+      data: {
+        if (employeeId != null) 'employeeId': employeeId,
+        if (closedByName != null && closedByName.trim().isNotEmpty) 'closedByName': closedByName.trim(),
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+    notifyLeadMutated();
+    final data = res.data?['data'];
+    if (data is Map) {
+      return CrmLead.fromJson(Map<String, dynamic>.from(data));
+    }
+    throw Exception('Failed to update Closed By');
+  }
+
   Future<CrmLead> updateLeadStatus(
     String leadId, {
     required String status,

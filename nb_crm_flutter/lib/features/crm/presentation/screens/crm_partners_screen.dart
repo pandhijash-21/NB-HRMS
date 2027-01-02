@@ -40,6 +40,10 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
   bool _savingHubAdmins = false;
   bool _hubAdminsExpanded = false;
   int _newCpLimit = 10;
+  int? _cpDealsClosedByEmployeeId;
+  String? _cpDealsClosedByName;
+  bool _savingCpDealsClosedBy = false;
+  bool _cpDealsClosedByExpanded = false;
 
   // Hierarchy & CP Self-Portal state
   String _viewMode = 'DIRECTORY'; // 'DIRECTORY' | 'HIERARCHY'
@@ -106,9 +110,11 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         repo.getHubAdmins().catchError((_) => (employeeCodes: <String>[], admins: <Map<String, dynamic>>[])),
         repo.getHrmsEmployees().catchError((_) => <CrmSalesUser>[]),
         repo.getNewCpLimit().catchError((_) => 10),
+        repo.getCpDealsClosedBy().catchError((_) => (employeeId: null, employeeName: null)),
       ]);
       if (!mounted) return;
       final admins = results[3] as ({List<String> employeeCodes, List<Map<String, dynamic>> admins});
+      final cpCloser = results[6] as ({int? employeeId, String? employeeName});
       setState(() {
         _partners = results[0] as List<HubPartner>;
         _selectedPartnerIds.removeWhere((id) => !_partners.any((p) => p.id == id));
@@ -118,6 +124,8 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
         _hubAdmins = admins.admins;
         _crmSalesEmployees = results[4] as List<CrmSalesUser>;
         _newCpLimit = results[5] as int;
+        _cpDealsClosedByEmployeeId = cpCloser.employeeId;
+        _cpDealsClosedByName = cpCloser.employeeName;
         _isLoading = false;
         _isHierarchyLoading = false;
       });
@@ -2395,6 +2403,188 @@ class _CrmPartnersScreenState extends State<CrmPartnersScreen> {
               }).toList(),
             ),
           ],
+          ],
+          const Divider(height: 22),
+          InkWell(
+            onTap: () => setState(() => _cpDealsClosedByExpanded = !_cpDealsClosedByExpanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lock_person_outlined,
+                      size: 19,
+                      color: isDark ? gold : const Color(0xFF4F46E5),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'All CP Deals Closed By',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: isDark ? const Color(0xFFF5F0E8) : null,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: (_cpDealsClosedByName != null && _cpDealsClosedByName!.isNotEmpty)
+                                  ? const Color(0xFF4F46E5).withValues(alpha: 0.12)
+                                  : Colors.orange.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              (_cpDealsClosedByName != null && _cpDealsClosedByName!.isNotEmpty)
+                                  ? _cpDealsClosedByName!
+                                  : 'Not set',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: (_cpDealsClosedByName != null && _cpDealsClosedByName!.isNotEmpty)
+                                    ? const Color(0xFF4F46E5)
+                                    : Colors.orange.shade800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_savingCpDealsClosedBy)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      TextButton.icon(
+                        onPressed: () => setState(() => _cpDealsClosedByExpanded = !_cpDealsClosedByExpanded),
+                        icon: Icon(_cpDealsClosedByExpanded ? Icons.expand_less : Icons.edit_outlined, size: 16),
+                        label: Text(_cpDealsClosedByExpanded ? 'Hide' : 'Select Employee'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (_cpDealsClosedByExpanded) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Once any CP deal is closed, this employee\'s name is auto-assigned to "Closed By" and locked for that lead (Admin-only to change later, even if the employee leaves).',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (context) {
+                EmployeeNameOption? currentCloser;
+                if (_cpDealsClosedByEmployeeId != null) {
+                  for (final e in _employees) {
+                    if (e.employeeId == _cpDealsClosedByEmployeeId) {
+                      currentCloser = e;
+                      break;
+                    }
+                  }
+                }
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 260, maxWidth: 420),
+                      child: NbSearchableDropdown<EmployeeNameOption>(
+                        items: _employees,
+                        value: currentCloser,
+                        label: 'Fixed Employee for All CP Closed Deals',
+                        hint: 'Select employee from list...',
+                        prefixIcon: Icons.verified_user_outlined,
+                        itemLabel: (e) => e.fullName,
+                        itemSubtitle: (e) =>
+                            '${e.designationName ?? "Employee"} • Employee ID: ${e.employeeCode ?? e.employeeId}',
+                        onChanged: _savingCpDealsClosedBy
+                            ? null
+                            : (picked) async {
+                                setState(() => _savingCpDealsClosedBy = true);
+                                try {
+                                  final saved = await context.read<CrmRepository>().saveCpDealsClosedBy(
+                                        employeeId: picked?.employeeId,
+                                        employeeName: picked?.fullName,
+                                      );
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _cpDealsClosedByEmployeeId = saved.employeeId;
+                                    _cpDealsClosedByName = saved.employeeName;
+                                    _savingCpDealsClosedBy = false;
+                                  });
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        saved.employeeName != null
+                                            ? 'All CP Deals Closed By set to ${saved.employeeName}'
+                                            : 'All CP Deals Closed By cleared',
+                                      ),
+                                      backgroundColor: const Color(0xFF4F46E5),
+                                    ),
+                                  );
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  setState(() => _savingCpDealsClosedBy = false);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Failed to save: $e'), backgroundColor: Colors.red),
+                                  );
+                                }
+                              },
+                      ),
+                    ),
+                    if (_cpDealsClosedByEmployeeId != null)
+                      OutlinedButton.icon(
+                        onPressed: _savingCpDealsClosedBy
+                            ? null
+                            : () async {
+                                setState(() => _savingCpDealsClosedBy = true);
+                                try {
+                                  await context.read<CrmRepository>().saveCpDealsClosedBy(employeeId: null);
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _cpDealsClosedByEmployeeId = null;
+                                    _cpDealsClosedByName = null;
+                                    _savingCpDealsClosedBy = false;
+                                  });
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  setState(() => _savingCpDealsClosedBy = false);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Failed to clear: $e'), backgroundColor: Colors.red),
+                                  );
+                                }
+                              },
+                        icon: const Icon(Icons.clear, size: 16),
+                        label: const Text('Clear'),
+                      ),
+                  ],
+                );
+              },
+            ),
           ],
         ],
       ),

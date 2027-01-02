@@ -273,6 +273,11 @@ const visitorDeskGuard = (req: any, res: any, next: any) => {
   return requireAnyPermission(modules, actionFor(req.method))(req, res, next);
 };
 
+// Global default "All CP Deals Closed By" & Admin override on closed CP leads
+crmRouter.get('/cp-deals-closed-by', generalCrmGuard, crmController.getCpDealsClosedBy);
+crmRouter.put('/cp-deals-closed-by', generalCrmGuard, crmAdminGuard, crmController.setCpDealsClosedBy);
+crmRouter.patch('/leads/:id/closed-by', generalCrmGuard, crmAdminGuard, crmController.updateLeadClosedBy);
+
 // NB Hub Partners Integration (Read & Manage NB Hub partners, onboarding & profiles via HTTP API)
 crmRouter.use('/partners', generalCrmGuard, hubRouter);
 crmRouter.use('/hub/partners', generalCrmGuard, hubRouter);

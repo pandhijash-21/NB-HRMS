@@ -3342,9 +3342,53 @@ export const crmService = {
     return { resolve };
   },
 
+  async getCpDealsClosedBy(scope: string = 'NB_DEVELOPER') {
+    const settings = await this.getSettings(scope);
+    const rawId = settings.all_cp_deals_closed_by_employee_id;
+    const employeeId =
+      rawId != null && String(rawId).trim() !== '' && Number.isFinite(Number(rawId))
+        ? Number(rawId)
+        : null;
+    const employeeName = settings.all_cp_deals_closed_by_name
+      ? String(settings.all_cp_deals_closed_by_name).trim() || null
+      : null;
+    return { employeeId, employeeName };
+  },
+
+  async setCpDealsClosedBy(
+    input: { employeeId?: number | null; employeeName?: string | null },
+    updatedBy?: string,
+    scope: string = 'NB_DEVELOPER',
+  ) {
+    const employeeId =
+      input.employeeId != null && Number.isFinite(Number(input.employeeId))
+        ? Number(input.employeeId)
+        : null;
+    let employeeName = input.employeeName ? String(input.employeeName).trim() : null;
+    if (employeeId != null) {
+      const emp = await prisma.employee.findUnique({
+        where: { id: employeeId },
+        include: { generalInfo: { select: { fullName: true } }, user: { select: { username: true } } },
+      });
+      if (!emp) throw new Error('Selected employee not found');
+      employeeName = emp.generalInfo?.fullName || emp.user?.username || employeeName || `Employee #${employeeId}`;
+    }
+    await this.updateSettings(
+      {
+        all_cp_deals_closed_by_employee_id: employeeId != null ? String(employeeId) : '',
+        all_cp_deals_closed_by_name: employeeName || '',
+      } as any,
+      updatedBy,
+      scope,
+    );
+    return { employeeId, employeeName };
+  },
+
   async _attachCpClosureDetails(
     lead: {
       id: string;
+      scope?: string | null;
+      leadSource?: string | null;
       hubPartnerId?: string | null;
       channelPartnerName?: string | null;
       assignedToId?: number | null;
@@ -3353,6 +3397,11 @@ export const crmService = {
     customFields: Record<string, any>,
   ): Promise<Record<string, any>> {
     const cf = { ...(customFields || {}) };
+
+    // Only apply CP Deals Closed By auto-assignment & lock to CP leads
+    if (!isCpLeadRecord({ ...lead, customFields: cf })) {
+      return cf;
+    }
 
     let assignedToName: string | null =
       lead.assignedTo?.generalInfo?.fullName ||
@@ -3371,6 +3420,15 @@ export const crmService = {
       (cf.Assisted_By ? String(cf.Assisted_By).trim() : null) ||
       (cf.assistedBy ? String(cf.assistedBy).trim() : null) ||
       null;
+
+    cf.closedAssignedToName = cf.closedAssignedToName || assignedToName;
+    cf.closedAssistedByName = cf.closedAssistedByName || assistedByName;
+
+    // Once locked on close, never overwrite even if the employee leaves the company
+    if (cf.closedByLocked === true && (cf.closedByName || cf.cpDealsClosedByName)) {
+      cf.closedAt = cf.closedAt || new Date().toISOString();
+      return cf;
+    }
 
     let partnerMeta: any = null;
     if (lead.hubPartnerId) {
@@ -3391,15 +3449,15 @@ export const crmService = {
       }
     }
 
-    const cpDealsClosedByEmployeeId: number | null =
-      partnerMeta?.dealsClosedByEmployeeId ?? cf.cpDealsClosedByEmployeeId ?? null;
-    const cpDealsClosedByName: string | null =
-      partnerMeta?.dealsClosedByName ?? cf.cpDealsClosedByName ?? null;
-    const fixedClosedByName: string | null =
-      cpDealsClosedByName || cf.closedByName || assignedToName || null;
+    const globalCloser = await this.getCpDealsClosedBy(lead.scope || 'NB_DEVELOPER');
 
-    cf.closedAssignedToName = assignedToName;
-    cf.closedAssistedByName = assistedByName;
+    const cpDealsClosedByEmployeeId: number | null =
+      partnerMeta?.dealsClosedByEmployeeId ?? globalCloser.employeeId ?? cf.cpDealsClosedByEmployeeId ?? null;
+    const cpDealsClosedByName: string | null =
+      partnerMeta?.dealsClosedByName || globalCloser.employeeName || cf.cpDealsClosedByName || null;
+    const fixedClosedByName: string | null =
+      cpDealsClosedByName || cf.closedByName || null;
+
     if (cpDealsClosedByEmployeeId != null) {
       cf.cpDealsClosedByEmployeeId = cpDealsClosedByEmployeeId;
     }
@@ -3408,10 +3466,91 @@ export const crmService = {
     }
     if (fixedClosedByName) {
       cf.closedByName = fixedClosedByName;
+      cf.closedByLocked = true;
+      cf.closedByLockedAt = cf.closedByLockedAt || new Date().toISOString();
+      cf.closedByAutoAssigned = true;
     }
     cf.closedAt = cf.closedAt || new Date().toISOString();
 
     return cf;
+  },
+
+  async updateLeadClosedBy(
+    leadId: string,
+    input: { employeeId?: number | null; closedByName?: string | null; reason?: string },
+    userContext?: { userId?: string; employeeId?: number; role?: string; companyAdminGranted?: boolean; name?: string },
+  ) {
+    if (!isCrmLeadAdmin(userContext?.role, userContext?.companyAdminGranted)) {
+      throw new Error('Only administrators can change the locked Closed By name on CP leads');
+    }
+    const existing = await prisma.crmLead.findUnique({ where: { id: leadId } });
+    if (!existing) throw new Error('Lead not found');
+
+    const prevCf =
+      existing.customFields && typeof existing.customFields === 'object'
+        ? { ...(existing.customFields as Record<string, any>) }
+        : {};
+    if (!isCpLeadRecord({ ...existing, customFields: prevCf })) {
+      throw new Error('Closed By lock override is only applicable to CP leads');
+    }
+
+    let resolvedEmpId: number | null =
+      input.employeeId != null && Number.isFinite(Number(input.employeeId))
+        ? Number(input.employeeId)
+        : null;
+    let resolvedName = input.closedByName ? String(input.closedByName).trim() : '';
+
+    if (resolvedEmpId != null) {
+      const emp = await prisma.employee.findUnique({
+        where: { id: resolvedEmpId },
+        include: { generalInfo: { select: { fullName: true } }, user: { select: { username: true } } },
+      });
+      if (!emp) throw new Error('Selected employee not found');
+      resolvedName = emp.generalInfo?.fullName || emp.user?.username || resolvedName || `Employee #${resolvedEmpId}`;
+    }
+    if (!resolvedName) {
+      throw new Error('Closed By employee or name is required');
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorLabel =
+      userContext?.name ||
+      (userContext?.employeeId ? `Employee #${userContext.employeeId}` : null) ||
+      userContext?.userId ||
+      'ADMIN';
+
+    const previousClosedBy = prevCf.closedByName || prevCf.cpDealsClosedByName || null;
+    let nextCf: Record<string, any> = {
+      ...prevCf,
+      closedByName: resolvedName,
+      cpDealsClosedByName: resolvedName,
+      ...(resolvedEmpId != null ? { cpDealsClosedByEmployeeId: resolvedEmpId } : {}),
+      closedByLocked: true,
+      closedByLockedAt: prevCf.closedByLockedAt || nowIso,
+      closedByAdminUpdatedAt: nowIso,
+      closedByAdminUpdatedBy: String(actorLabel),
+    };
+    nextCf = appendLeadEvent(nextCf, {
+      type: 'CLOSED_BY_ADMIN_UPDATED',
+      summary: `Admin updated locked Closed By from "${previousClosedBy || 'Unset'}" to "${resolvedName}"${input.reason ? ` (${input.reason})` : ''}`,
+      by: String(actorLabel),
+      at: nowIso,
+      meta: {
+        previousClosedBy,
+        newClosedBy: resolvedName,
+        employeeId: resolvedEmpId,
+        reason: input.reason || null,
+      },
+    });
+
+    return prisma.crmLead.update({
+      where: { id: leadId },
+      data: { customFields: nextCf, updatedAt: new Date() },
+      include: {
+        assignedTo: { include: { generalInfo: { select: { fullName: true } } } },
+        telecaller: { include: { generalInfo: { select: { fullName: true } } } },
+      },
+    });
   },
 
   async previewExcelLeads(
@@ -5345,6 +5484,8 @@ export const crmService = {
       nextCustom = await this._attachCpClosureDetails(
         {
           id: existing.id,
+          scope: existing.scope,
+          leadSource: existing.leadSource,
           hubPartnerId: existing.hubPartnerId,
           channelPartnerName: existing.channelPartnerName,
           assignedToId: safeAssignedId ?? existing.assignedToId,
@@ -5564,6 +5705,24 @@ export const crmService = {
       if (isFinserve) {
         nextCustomFields = stripLoanKeysFromCustomFields(nextCustomFields);
       }
+      // Enforce admin-only lock on Closed By fields for locked CP leads
+      const prevCf = (existing.customFields as Record<string, any>) || {};
+      if (
+        prevCf.closedByLocked === true &&
+        !isCrmLeadAdmin(userContext?.role, userContext?.companyAdminGranted)
+      ) {
+        for (const k of [
+          'closedByName',
+          'cpDealsClosedByName',
+          'cpDealsClosedByEmployeeId',
+          'closedByLocked',
+          'closedByLockedAt',
+          'closedByAutoAssigned',
+        ]) {
+          if (prevCf[k] !== undefined) nextCustomFields[k] = prevCf[k];
+          else delete nextCustomFields[k];
+        }
+      }
     }
 
     if (targetStatus === 'BOOKING_CONFIRMED') {
@@ -5575,6 +5734,8 @@ export const crmService = {
       nextCustomFields = await this._attachCpClosureDetails(
         {
           id: existing.id,
+          scope: existing.scope,
+          leadSource: dto.leadSource ?? existing.leadSource,
           hubPartnerId: existing.hubPartnerId,
           channelPartnerName: dto.channelPartnerName ?? existing.channelPartnerName,
           assignedToId: safeAssignedToId !== undefined ? safeAssignedToId : existing.assignedToId,
